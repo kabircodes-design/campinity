@@ -1,0 +1,31 @@
+# Retention matrix: decisions needed
+
+**Status:** proposal. None of the periods below is implemented. Each needs the owner's decision first; once a period is approved it can join the existing hourly `scheduledRetentionCleanup` job at no extra scheduler cost.
+
+**Already decided and prepared (not deployed):**
+- Expired stories: deleted 7 days after expiry.
+- Radar locations: deleted 1 hour after the last update.
+- Moderation-quarantine photos: deleted after 7 days.
+- Media files: deleted when their message, post, listing or Lost & Found item is deleted.
+- Account deletion: as described in `functions/functions/accountDeletion.js`.
+
+**Not here on purpose:** verification documents. That period also waits for your decision, see `DATA_RETENTION_AUDIT.md`.
+
+Legal note: India's DPDP Act 2023 (and the GDPR, if EU users are expected) favours keeping personal data only as long as needed for its purpose. Moderation and security records can justify longer periods. Confirm the chosen periods with legal advice before publishing them in the Privacy Policy.
+
+| Data | Today | Option A (shorter) | Option B (recommended) | Option C (longer) | What "expire" does | Notes |
+|---|---|---|---|---|---|---|
+| **Reports**: resolved / dismissed | Forever | 6 months after resolution | **12 months after resolution** | 24 months | Delete the report doc; the admin audit-log entry stays | Pending reports are never auto-deleted. Repeat-offender history lives in the audit log and on the user's moderation status. |
+| **Admin audit log** (`moderationActions`) | Forever | 12 months | **24 months** | 5 years | Delete entries older than the period | Security and accountability record. Contains uids and actions, no message content. |
+| **Notifications** (`users/{uid}/notifications`) | Forever | 30 days | **90 days** | 1 year | Delete notifications older than the period | Read and unread alike. Unread counts adjust automatically. |
+| **Points / XP log** (`xpLog/{uid}/entries`) | Forever | 90 days | **12 months** | Keep | Delete entries older than the period. Totals, levels and badges in `userProgress` / `userBadges` are kept. | Entries only serve daily caps and dedupe, so old ones aren't needed. |
+| **Call records**: 1:1 (`calls`) and group (`groupCalls`) | Forever after the call ends | 24 hours after end | **7 days after end** | 30 days | Delete signalling docs and sub-collections | Chat "call" bubbles are separate messages and stay with the chat. |
+| **Marketplace listings** | Forever; no sold state | 60 days after posting | **90 days after posting, owner can renew** | 180 days | Hide on expiry; delete 30 days later (its photo is removed by the delete trigger) | Needs a small UI change: an "expires in N days, renew" notice. |
+| **Lost & Found items** | Forever | 30 days | **60 days after posting, or 14 days after "resolved"** | 120 days | Same as Marketplace | Same UI note. |
+
+## Implementation notes (once periods are approved)
+
+- Each item is a small module in `retentionCleanup.js` with an emulator test, run by the existing hourly job.
+- New queries on timestamp fields (`createdAt`, `resolvedAt`, `endedAt`) use single-field indexes, which Firestore creates automatically, so no new composite indexes are needed.
+- Notifications and XP-log cleanup cut across all users (collection-group queries), so each needs one index override, deployed with the indexes.
+- Cost: reads and deletes proportional to the expired data, inside the free tier at the current scale. No new scheduler jobs.

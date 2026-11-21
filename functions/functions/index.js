@@ -46,7 +46,7 @@
  */
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https')
-const { onDocumentCreated } = require('firebase-functions/v2/firestore')
+const { onDocumentCreated, onDocumentDeleted, onDocumentWritten } = require('firebase-functions/v2/firestore')
 const { setGlobalOptions } = require('firebase-functions/v2')
 const admin = require('firebase-admin')
 const { moderateImage } = require('./moderation/openaiProvider.js')
@@ -2800,21 +2800,71 @@ exports.deleteMyAccount = onCall({ region: 'us-central1', timeoutSeconds: 540, m
 })
 
 // ---------------------------------------------------------------------
-// cleanupExpiredStories — scheduled retention for stories (see
-// storyCleanup.js): deletes stories 7 days after they expire, with their
-// views, likes, comments and media file; keeps any story with a pending
-// report until it is resolved. Idempotent and bounded per run.
+// onStoryLikeWritten — keeps stories/{storyId}.likesCount equal to the real
+// number of likes (recount in a transaction; idempotent under retries). Lets
+// non-owners see the count while storyLikes stay private.
 // ---------------------------------------------------------------------
-exports.cleanupExpiredStories = require('firebase-functions/v2/scheduler').onSchedule(
-  { schedule: 'every 6 hours', region: 'us-central1', timeoutSeconds: 540, memory: '512MiB' },
+exports.onStoryLikeWritten = onDocumentWritten(
+  { document: 'storyLikes/{likeId}', region: 'us-central1', retry: true },
+  (event) => {
+    const { makeStoryLikeCounter } = require('./storyLikeCounter.js')
+    return makeStoryLikeCounter({ db: db() }).onLikeWritten(event)
+  }
+)
+
+// ---------------------------------------------------------------------
+// Media cleanup on delete (mediaCleanup.js): when a message, post,
+// Marketplace listing or Lost & Found item is deleted — by its owner, an
+// admin, or account deletion — delete its own uploaded files. Only files in
+// the owner's own folder that nothing else references; idempotent; retried
+// on failure for up to a day.
+// ---------------------------------------------------------------------
+const MEDIA_EVENT_MAX_AGE_MS = 24 * 60 * 60 * 1000
+function mediaCleanupHandler(kind) {
+  return async (event) => {
+    if (event.time && Date.now() - Date.parse(event.time) > MEDIA_EVENT_MAX_AGE_MS) return
+    const data = event.data && event.data.exists !== false && typeof event.data.data === 'function' ? event.data.data() : null
+    if (!data) return
+    const { makeMediaCleanup } = require('./mediaCleanup.js')
+    const cleaner = makeMediaCleanup({ db: db(), bucket: bucket() })
+    const result = await cleaner[kind]({ ...event.params, data })
+    if (result.deleted.length || result.skipped.length) console.log('[mediaCleanup]', kind, JSON.stringify({ params: event.params, deleted: result.deleted.length, skipped: result.skipped }))
+  }
+}
+exports.onMessageDeletedCleanup = onDocumentDeleted({ document: 'chats/{chatId}/messages/{messageId}', region: 'us-central1', retry: true }, mediaCleanupHandler('onMessageDeleted'))
+exports.onPostDeletedCleanup = onDocumentDeleted({ document: 'posts/{postId}', region: 'us-central1', retry: true }, mediaCleanupHandler('onPostDeleted'))
+exports.onProductDeletedCleanup = onDocumentDeleted({ document: 'products/{productId}', region: 'us-central1', retry: true }, mediaCleanupHandler('onProductDeleted'))
+exports.onLostFoundDeletedCleanup = onDocumentDeleted({ document: 'lostFound/{itemId}', region: 'us-central1', retry: true }, mediaCleanupHandler('onLostFoundDeleted'))
+
+// ---------------------------------------------------------------------
+// scheduledRetentionCleanup — ONE hourly scheduler job for all approved
+// retention cleanups (one Cloud Scheduler job instead of one per cleanup):
+//   - expired stories, 7 days after expiry (storyCleanup.js)
+//   - Radar locations not refreshed for 1 hour (retentionCleanup.js)
+//   - moderation-quarantine photos older than 7 days (retentionCleanup.js)
+// Each part runs independently (one failing doesn't stop the others) and is
+// idempotent and bounded per run.
+// ---------------------------------------------------------------------
+exports.scheduledRetentionCleanup = require('firebase-functions/v2/scheduler').onSchedule(
+  { schedule: 'every 60 minutes', region: 'us-central1', timeoutSeconds: 540, memory: '512MiB' },
   async () => {
     const { makeStoryCleanup } = require('./storyCleanup.js')
-    const result = await makeStoryCleanup({
-      db: db(),
-      bucket: bucket(),
-      log: (msg, details) => console.error('[cleanupExpiredStories]', msg, details)
-    }).run()
-    console.log('[cleanupExpiredStories]', JSON.stringify(result))
+    const { makeRadarCleanup, makeQuarantineCleanup } = require('./retentionCleanup.js')
+    const log = (msg, details) => console.error('[scheduledRetentionCleanup]', msg, details)
+    const parts = {
+      stories: () => makeStoryCleanup({ db: db(), bucket: bucket(), log }).run(),
+      radar: () => makeRadarCleanup({ db: db() }).run(),
+      quarantine: () => makeQuarantineCleanup({ bucket: bucket() }).run()
+    }
+    const result = {}
+    for (const [name, run] of Object.entries(parts)) {
+      try {
+        result[name] = await run()
+      } catch (err) {
+        result[name] = { error: String((err && err.message) || err).slice(0, 200) }
+      }
+    }
+    console.log('[scheduledRetentionCleanup]', JSON.stringify(result))
   }
 )
 
