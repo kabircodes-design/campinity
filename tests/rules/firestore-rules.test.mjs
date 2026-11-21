@@ -87,8 +87,8 @@ describe('radarLocations — exact coordinates are owner-only', () => {
   test('another user cannot list/query the collection (no alternative path)', () =>
     denied(getDocs(query(collection(bob, 'radarLocations'), where('geohash', '>=', 'te7'), where('geohash', '<=', 'te7')))))
   test('signed-out access is denied', () => denied(getDoc(doc(anon, 'radarLocations/alice'))))
-  test('owner can write a well-formed location (existing app builds keep working)', () =>
-    allowed(setDoc(doc(bob, 'radarLocations/bob'), validLocation())))
+  test('even the owner cannot write a location directly (server-write-only: radarNearby checks movement)', () =>
+    denied(setDoc(doc(bob, 'radarLocations/bob'), validLocation())))
   test('owner cannot add extra fields', () =>
     denied(setDoc(doc(bob, 'radarLocations/bob'), { ...validLocation(), displayName: 'x' })))
   test('owner cannot write out-of-range coordinates', () =>

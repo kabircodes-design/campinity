@@ -72,7 +72,7 @@ describe('radarNearby (real Admin SDK, Firestore emulator)', () => {
     const res = await handler({ auth: { uid: 'caller' }, data: { ...BASE, accuracy: 15 } })
     expect(res).toEqual({
       nearby: [
-        { uid: 'visible', distanceMeters: 40 },
+        { uid: 'visible', distanceMeters: 50 },
         { uid: 'legacy', distanceMeters: 150 }
       ]
     })
@@ -93,6 +93,30 @@ describe('radarNearby (real Admin SDK, Firestore emulator)', () => {
     await db.doc('users/hidden').set({ radarVisible: false }, { merge: true })
     await expect(handler({ auth: { uid: 'hidden' }, data: BASE })).resolves.toEqual({ nearby: [] })
     expect((await db.doc('radarLocations/hidden').get()).exists).toBe(false)
+  })
+
+  test('an impossible jump is refused and NOT stored; a plausible move is accepted', async () => {
+    let t = Date.now()
+    const h = radar.makeRadarNearbyHandler({ db, FieldValue, HttpsError, now: () => t })
+    await db.doc('users/mover').set({ displayName: 'Mover' })
+    await db.doc('radarLocations/mover').delete()
+    await h({ auth: { uid: 'mover' }, data: { ...north(0), accuracy: 10 } }) // first fix: accepted
+    const stored = (await db.doc('radarLocations/mover').get()).data()
+    t += 6000
+    await expect(h({ auth: { uid: 'mover' }, data: { ...north(400), accuracy: 10 } })).rejects.toMatchObject({ code: 'failed-precondition', details: { reason: 'implausible-movement' } })
+    const after = (await db.doc('radarLocations/mover').get()).data()
+    expect([after.lat, after.lng]).toEqual([stored.lat, stored.lng]) // rejected fix was not stored
+    t += 6000
+    await expect(h({ auth: { uid: 'mover' }, data: { ...north(40), accuracy: 10 } })).resolves.toHaveProperty('nearby')
+    expect((await db.doc('radarLocations/mover').get()).data().lat).toBeCloseTo(north(40).lat, 6)
+  })
+
+  test('after the previous fix goes stale, any position is accepted again', async () => {
+    let t = Date.now()
+    const h = radar.makeRadarNearbyHandler({ db, FieldValue, HttpsError, now: () => t })
+    await db.doc('users/traveller').set({ displayName: 'Traveller' })
+    await db.doc('radarLocations/traveller').set({ geohash: 'x', lat: 0, lng: 0, accuracy: 5, updatedAt: Timestamp.fromMillis(t - 11 * 60_000) })
+    await expect(h({ auth: { uid: 'traveller' }, data: { ...BASE, accuracy: 10 } })).resolves.toHaveProperty('nearby')
   })
 
   test('unauthenticated and invalid input are refused', async () => {

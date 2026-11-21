@@ -1065,13 +1065,11 @@ service cloud.firestore {
     match /radarLocations/{uid} {
       allow read: if isOwner(uid);
       allow delete: if isOwner(uid);
-      allow create, update: if isOwner(uid) &&
-        request.resource.data.keys().hasOnly(['geohash', 'lat', 'lng', 'accuracy', 'updatedAt']) &&
-        request.resource.data.geohash is string && request.resource.data.geohash.size() <= 12 &&
-        request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90 &&
-        request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180 &&
-        (request.resource.data.accuracy == null || request.resource.data.accuracy is number) &&
-        request.resource.data.updatedAt == request.time;
+      // Server-write-only: positions are stored by radarNearby, which rejects
+      // implausible jumps against the previous stored fix. A client write
+      // could plant a fake "previous position" and bypass that check, so
+      // there is none (the legacy direct-write path is retired).
+      allow create, update: if false;
     }
 
     // PREPARED (not deployed) — private account data. Destination of the

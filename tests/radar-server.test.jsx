@@ -21,8 +21,35 @@ describe('parsePosition', () => {
 })
 
 describe('roundDistance never reveals precise distance', () => {
-  test.each([[1, 10], [14, 10], [16, 20], [99, 100], [124, 100], [126, 150], [290, 300]])('%d m -> %d m', (m, out) => {
+  test.each([[1, 50], [14, 50], [40, 50], [74, 50], [76, 100], [99, 100], [124, 100], [126, 150], [290, 300]])('%d m -> %d m', (m, out) => {
     expect(radar.roundDistance(m)).toBe(out)
+  })
+  test('every result is a multiple of 50 m and at least 50 m', () => {
+    for (let m = 0; m <= 300; m += 3) {
+      const r = radar.roundDistance(m)
+      expect(r % 50).toBe(0)
+      expect(r).toBeGreaterThanOrEqual(50)
+    }
+  })
+})
+
+describe('isImplausibleMove (anti-teleport)', () => {
+  const here = { lat: 19.07, lng: 72.87, accuracy: 10 }
+  const metersNorth = (m, accuracy = 10) => ({ lat: 19.07 + m * 0.000009, lng: 72.87, accuracy })
+  test('no previous fix, or a stale one: never implausible', () => {
+    expect(radar.isImplausibleMove({ prev: null, next: here, elapsedMs: 1000 })).toBe(false)
+    expect(radar.isImplausibleMove({ prev: here, next: metersNorth(5000), elapsedMs: 11 * 60 * 1000 })).toBe(false)
+  })
+  test('walking or GPS jitter is fine', () => {
+    expect(radar.isImplausibleMove({ prev: here, next: metersNorth(60), elapsedMs: 5000 })).toBe(false) // jitter
+    expect(radar.isImplausibleMove({ prev: here, next: metersNorth(150), elapsedMs: 60_000 })).toBe(false) // walking
+  })
+  test('a 300 m jump in 5 s (60 m/s) is rejected', () => {
+    expect(radar.isImplausibleMove({ prev: here, next: metersNorth(300), elapsedMs: 5000 })).toBe(true)
+  })
+  test('poor accuracy widens the allowance, but only up to a cap', () => {
+    expect(radar.isImplausibleMove({ prev: here, next: metersNorth(300, 100), elapsedMs: 5000 })).toBe(false)
+    expect(radar.isImplausibleMove({ prev: here, next: metersNorth(800, 5000), elapsedMs: 5000 })).toBe(true)
   })
 })
 
@@ -33,7 +60,7 @@ describe('selectNearby', () => {
   test('returns only uid + rounded distance, nearest first — never coordinates', () => {
     const out = radar.selectNearby({ ...base, candidates: [loc('far', 250), loc('near', 40)] })
     expect(out).toEqual([
-      { uid: 'near', distanceMeters: 40 },
+      { uid: 'near', distanceMeters: 50 },
       { uid: 'far', distanceMeters: 250 }
     ])
     out.forEach((r) => expect(Object.keys(r).sort()).toEqual(['distanceMeters', 'uid']))
@@ -119,7 +146,7 @@ describe('radarNearby handler', () => {
     const { db, store } = setup()
     const handler = radar.makeRadarNearbyHandler({ db, FieldValue, HttpsError, now: () => NOW })
     const res = await handler({ auth: { uid: 'me' }, data: { lat: 19.07, lng: 72.87, accuracy: 20 } })
-    expect(res).toEqual({ nearby: [{ uid: 'visible', distanceMeters: 30 }] })
+    expect(res).toEqual({ nearby: [{ uid: 'visible', distanceMeters: 50 }] })
     expect(store.get('radarLocations/me')).toMatchObject({ lat: 19.07, lng: 72.87 })
   })
 

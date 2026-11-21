@@ -10,8 +10,13 @@
  *
  * - The caller's position is stored with the Admin SDK; nobody else's
  *   coordinates ever leave the server.
- * - Returned distances are rounded (never below 10 m, then to the
- *   nearest 10/50 m) — enough for "~40m away", not for triangulation.
+ * - Returned distances are rounded to 50 m steps (never below 50 m) —
+ *   enough for "~50m away", too coarse for triangulation.
+ * - Impossible jumps are refused: a new position that would need faster
+ *   than MAX_SPEED_MPS travel from the last stored one (allowing for GPS
+ *   accuracy) is rejected and NOT stored, so a client can't "teleport"
+ *   around a target to triangulate them. radarLocations is server-write-
+ *   only in firestore.rules, so the stored previous position can't be faked.
  * - Hidden users (users.radarVisible === false) are never returned, and
  *   a hidden caller gets nothing back and has their location removed.
  * - Blocking is enforced in BOTH directions (the client can only see
@@ -36,6 +41,11 @@ const MAX_RESULTS = 50
 // calls with shifting fake positions are how proximity services get used
 // to triangulate people; the client refreshes far less often than this.
 const MIN_INTERVAL_MS = 5000
+// Plausible movement between two lookups: up to ~108 km/h, plus a fixed
+// 50 m and each fix's reported accuracy (each capped at 100 m) for GPS noise.
+const MAX_SPEED_MPS = 30
+const JUMP_GRACE_METERS = 50
+const ACCURACY_CAP_METERS = 100
 
 function encodeGeohash(lat, lng, precision) {
   const latRange = [-90, 90]
@@ -107,10 +117,23 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-/** Coarse public distance: >= 10 m, 10 m steps to 100 m, then 50 m steps. */
+/** Coarse public distance: 50 m steps, never below 50 m. */
 function roundDistance(meters) {
-  if (meters < 100) return Math.max(10, Math.round(meters / 10) * 10)
-  return Math.round(meters / 50) * 50
+  return Math.max(50, Math.round(meters / 50) * 50)
+}
+
+/**
+ * Pure: is moving from `prev` to `next` in `elapsedMs` physically implausible?
+ * prev/next: { lat, lng, accuracy|null }. Returns false when there is no
+ * usable previous fix (first lookup, or the previous one is stale).
+ */
+function isImplausibleMove({ prev, next, elapsedMs }) {
+  if (!prev || typeof prev.lat !== 'number' || typeof prev.lng !== 'number') return false
+  if (!(elapsedMs >= 0) || elapsedMs > STALE_MS) return false
+  const moved = haversineMeters(prev.lat, prev.lng, next.lat, next.lng)
+  const noise = JUMP_GRACE_METERS + Math.min(Number(prev.accuracy) || 0, ACCURACY_CAP_METERS) + Math.min(Number(next.accuracy) || 0, ACCURACY_CAP_METERS)
+  const seconds = Math.max(1, elapsedMs / 1000)
+  return moved - noise > MAX_SPEED_MPS * seconds
 }
 
 /** Validates the client-supplied position. Returns a clean object or throws a message. */
@@ -180,6 +203,14 @@ function makeRadarNearbyHandler({ db, FieldValue, HttpsError, now = () => Date.n
       return { nearby: [] }
     }
 
+    if (previous.exists && previousMs) {
+      const p = previous.data()
+      if (isImplausibleMove({ prev: { lat: p.lat, lng: p.lng, accuracy: p.accuracy }, next: position, elapsedMs: now() - previousMs })) {
+        // Not stored: the last plausible position stays the reference.
+        throw new HttpsError('failed-precondition', 'Your location changed too quickly. Radar will refresh in a moment.', { reason: 'implausible-movement' })
+      }
+    }
+
     await locationRef.set({
       geohash: encodeGeohash(position.lat, position.lng, STORE_PRECISION),
       lat: position.lat,
@@ -228,6 +259,8 @@ module.exports = {
   selectNearby,
   parsePosition,
   roundDistance,
+  isImplausibleMove,
+  MAX_SPEED_MPS,
   encodeGeohash,
   neighborhood,
   haversineMeters,
