@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmailAuthProvider, reauthenticateWithCredential, signOut, verifyBeforeUpdateEmail } from 'firebase/auth'
-import { doc, getDoc, updateDoc } from 'firebase/firestore'
+import { deleteField, doc, getDoc, updateDoc } from 'firebase/firestore'
 import { BadgeCheck, MailWarning } from 'lucide-react'
 import SettingsPageShell, { Notice, SectionLabel, fieldCls, primaryBtn } from '../components/settings/SettingsPageShell.jsx'
 import { auth, db } from '../firebase/firebase.js'
@@ -96,11 +96,14 @@ export default function ChangeEmailPage() {
       writePending(fresh.uid, null)
       setPending(null)
       await fresh.getIdToken(true).catch(() => {})
-      // Keep the legacy profile email (if this account still has one) in step with Auth.
+      // PRIVACY: an older account may still carry a legacy `email` on its
+      // public profile (readable by every signed-in user). Never copy the NEW
+      // address there — remove the field instead; Firebase Auth is the only
+      // place the email is needed.
       try {
         const ref = doc(db, 'users', fresh.uid)
         const snap = await getDoc(ref)
-        if (snap.exists() && typeof snap.data().email === 'string' && snap.data().email !== fresh.email) await updateDoc(ref, { email: fresh.email })
+        if (snap.exists() && 'email' in snap.data()) await updateDoc(ref, { email: deleteField() })
       } catch {}
       setNotice({ tone: 'success', text: `Your email is now ${fresh.email}.` })
     }

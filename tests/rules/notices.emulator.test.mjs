@@ -425,11 +425,12 @@ describe('users rule hardening', () => {
     await expect(b.commit()).resolves.toBeUndefined()
   })
 
-  test('legacy email field: no arbitrary edits; may be synced to the caller’s own VERIFIED auth email, or removed', async () => {
+  test('legacy email field: may stay or be removed by its owner, but never set to a new address (not even the owner’s verified one)', async () => {
     await db.doc('users/carol').set({ email: 'old@example.test' }, { merge: true })
     await denied(updateDoc(doc(clientFor('carol'), 'users', 'carol'), { email: 'someone-else@example.test' }))
     await denied(updateDoc(doc(clientFor('carol', { email: 'new@example.test', email_verified: false }), 'users', 'carol'), { email: 'new@example.test' }))
-    await expect(updateDoc(doc(clientFor('carol', { email: 'new@example.test', email_verified: true }), 'users', 'carol'), { email: 'new@example.test' })).resolves.toBeUndefined()
+    await denied(updateDoc(doc(clientFor('carol', { email: 'new@example.test', email_verified: true }), 'users', 'carol'), { email: 'new@example.test' }))
+    await expect(updateDoc(doc(clientFor('carol'), 'users', 'carol'), { bio: 'unrelated edit keeps the legacy field' })).resolves.toBeUndefined()
     const { deleteField } = await import('firebase/firestore')
     await expect(updateDoc(doc(clientFor('carol'), 'users', 'carol'), { email: deleteField() })).resolves.toBeUndefined()
   })
@@ -442,9 +443,11 @@ describe('users rule hardening', () => {
     // …nor an unreserved free one, nor someone else's email.
     await denied(setDoc(doc(mallory, 'users', 'mallory'), { ...signupDoc, uid: 'mallory', username: 'free_name_xyz' }))
     await denied(setDoc(doc(mallory, 'users', 'mallory'), { ...signupDoc, uid: 'mallory', email: 'alice@example.test' }))
-    // Shipped signup (production build at HEAD) writes its own Auth email, unverified — allowed.
+    // The OLD signup (production web build before this release) wrote its own Auth email onto the
+    // public profile — now refused, so no new address is ever exposed. Requires the new web build
+    // to be live before (or with) these rules.
     const dave = clientFor('dave', { email: 'dave@example.test', email_verified: false })
-    await expect(setDoc(doc(dave, 'users', 'dave'), { ...signupDoc, uid: 'dave', email: 'dave@example.test' }, { merge: true })).resolves.toBeUndefined()
+    await denied(setDoc(doc(dave, 'users', 'dave'), { ...signupDoc, uid: 'dave', email: 'dave@example.test' }, { merge: true }))
     // Current signup writes no email at all — allowed.
     const erin = clientFor('erin', { email: 'erin@example.test' })
     await expect(setDoc(doc(erin, 'users', 'erin'), { ...signupDoc, uid: 'erin' }, { merge: true })).resolves.toBeUndefined()

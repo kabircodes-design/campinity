@@ -158,7 +158,9 @@ service cloud.firestore {
         !('moderationStatus' in request.resource.data) &&
         (request.resource.data.get('username', '') == '' ||
           getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == request.auth.uid) &&
-        (request.resource.data.get('email', '') == '' || request.resource.data.email == request.auth.token.email);
+        // No email on the public profile, ever (it's readable by every
+        // signed-in user); Firebase Auth holds the address.
+        !('email' in request.resource.data);
       // A CHANGED username must be one this user has reserved in usernames/{name}
       // (reserveUsername() writes both in one transaction, so getAfter sees it).
       // Unchanged / cleared usernames need no extra read.
@@ -167,12 +169,12 @@ service cloud.firestore {
         return next == resource.data.get('username', '') || next == '' ||
           getAfter(/databases/$(database)/documents/usernames/$(next)).data.uid == request.auth.uid;
       }
-      // Legacy `email` field: may stay, be removed, or be synced ONLY to the
-      // caller's own verified Firebase Auth email (after a verified email change).
+      // Legacy `email` field (older accounts): may stay unchanged until the
+      // reviewed migration removes it, or be removed by its owner. It can
+      // never be ADDED or changed — no new address is ever made public.
       function emailFieldIsTrusted() {
         let next = request.resource.data.get('email', null);
-        return next == resource.data.get('email', null) || next == null ||
-          (request.auth.token.email_verified == true && next == request.auth.token.email);
+        return next == resource.data.get('email', null) || next == null;
       }
       allow update: if
         (isOwner(uid) && request.resource.data.get('verifiedCampus', false) == resource.data.get('verifiedCampus', false) &&
