@@ -45,11 +45,14 @@ const DOCS = {
   }
 }
 
-export default function LegalPage() {
+export default function LegalPage({ publicView = false }) {
   const { doc: key } = useParams()
   const d = DOCS[key] || DOCS.guidelines
+  // Public view: back to wherever the visitor came from (login, sign-up,
+  // landing), or the landing page when opened directly in a new tab.
+  const back = publicView ? (window.history.length > 1 ? -1 : '/') : '/settings/help'
   return (
-    <SettingsPageShell title={d.title} back="/settings/help">
+    <SettingsPageShell title={d.title} back={back}>
       <p className="px-4 pt-3 text-[14px] leading-relaxed text-gray-600 dark:text-gray-300">{d.intro}</p>
       <div className="px-4 pt-4 space-y-4">
         {d.sections.map(([h, body]) => (

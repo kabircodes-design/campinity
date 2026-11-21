@@ -136,3 +136,18 @@ describe('About', () => {
     expect(screen.getByTestId('where').textContent).toBe('/settings/legal/terms')
   })
 })
+
+describe('Public legal pages', () => {
+  test('policy summaries render without an account and say they are summaries', async () => {
+    const { default: LegalPage } = await import(`${SRC}/pages/LegalPage.jsx`)
+    render(
+      <MemoryRouter initialEntries={['/legal/privacy']}>
+        <Routes>
+          <Route path="/legal/:doc" element={<LegalPage publicView />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/privacy/i)
+    expect(screen.getByText(/summary, not the full legal policy/i)).toBeTruthy()
+  })
+})

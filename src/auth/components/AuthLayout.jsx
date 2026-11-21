@@ -122,13 +122,13 @@ export default function AuthLayout({
 
             <motion.p variants={item} className="hidden xs:block mt-4 text-center text-2xs text-ink-faint dark:text-gray-500">
               By continuing you agree to Campinity's{' '}
-              <a href="#" className="text-ink-soft hover:text-accent dark:text-gray-400 dark:hover:text-blue-400 transition-colors duration-200">
+              <Link to="/legal/terms" className="text-ink-soft hover:text-accent dark:text-gray-400 dark:hover:text-blue-400 transition-colors duration-200">
                 Terms
-              </a>{' '}
+              </Link>{' '}
               and{' '}
-              <a href="#" className="text-ink-soft hover:text-accent dark:text-gray-400 dark:hover:text-blue-400 transition-colors duration-200">
+              <Link to="/legal/privacy" className="text-ink-soft hover:text-accent dark:text-gray-400 dark:hover:text-blue-400 transition-colors duration-200">
                 Privacy Policy
-              </a>
+              </Link>
               .
             </motion.p>
           </motion.div>

@@ -113,6 +113,9 @@ export default function App() {
     <Suspense fallback={<AppNavigationLoader />}>
       <Routes>
         <Route path="/" element={<RootRoute landing={<LandingPage />} />} />
+        {/* Public (no sign-in) copies of the policy summaries, linked from the
+            landing footer and the login/sign-up "By continuing you agree" line. */}
+        <Route path="/legal/:doc" element={<LegalPage publicView />} />
 
         <Route
           path="/login"

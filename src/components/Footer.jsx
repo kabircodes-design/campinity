@@ -9,8 +9,8 @@ const socials = [
 ]
 
 const legal = [
-  { label: 'Privacy Policy', href: '#' },
-  { label: 'Terms', href: '#' }
+  { label: 'Privacy Policy', href: '/legal/privacy' },
+  { label: 'Terms', href: '/legal/terms' }
 ]
 
 /**
