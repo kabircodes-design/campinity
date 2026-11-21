@@ -17,13 +17,12 @@ const TIER_COLOR = { high: 'text-emerald-600 bg-emerald-50', medium: 'text-blue-
 /**
  * Approximate only — never the raw distanceMeters value or anything
  * derivable back to lat/lng, per the explicit "never expose raw
- * coordinates, use approximate distance" requirement. Rounded to the
- * nearest 10m band; radarLocationService.js's RADAR_RADIUS_METERS
- * (300) already bounds the max value this ever receives.
+ * coordinates, use approximate distance" requirement. The server already
+ * rounds to 50 m bands (never below 50 m); this re-rounds defensively.
  */
 function formatDistance(meters) {
-  if (meters < 15) return 'Right nearby'
-  const rounded = Math.round(meters / 10) * 10
+  const rounded = Math.max(50, Math.round(meters / 50) * 50)
+  if (rounded <= 50) return 'Within 50m'
   return `~${rounded}m away`
 }
 

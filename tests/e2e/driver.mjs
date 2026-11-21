@@ -170,7 +170,7 @@ if (flows.includes('radar')) {
     await send('Emulation.setGeolocationOverride', { latitude: 19.2111, longitude: 72.8734, accuracy: 10 })
     await sleep(6500)
     await go('/radar')
-    check('radar', 'nearby student shown with an approximate distance', await waitFor(`/~\\d+m away/.test(__e2e.text())`, 30000), await h(`(__e2e.text().match(/[^\\n]*~\\d+m away[^\\n]*/) || [''])[0]`))
+    check('radar', 'nearby student shown with an approximate distance', await waitFor(`/(~\\d+m away|Within 50m)/.test(__e2e.text())`, 30000), await h(`(__e2e.text().match(/[^\\n]*(~\\d+m away|Within 50m)[^\\n]*/) || [''])[0]`))
   }
   await shot('radar')
 }
