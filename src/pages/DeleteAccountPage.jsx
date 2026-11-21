@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft } from 'lucide-react'
-import { deleteAccount } from '../firebase/accountService.js'
+import { accountUsesPassword, deleteAccount } from '../firebase/accountService.js'
 
 const CONFIRM_PHRASE = 'DELETE'
 
@@ -13,7 +13,9 @@ export default function DeleteAccountPage() {
   const [error, setError] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
 
-  const canSubmit = password.trim().length > 0 && confirmText.trim() === CONFIRM_PHRASE && !isDeleting
+  // Google-only accounts have no password; they confirm with Google instead.
+  const [usesPassword] = useState(() => accountUsesPassword())
+  const canSubmit = (!usesPassword || password.trim().length > 0) && confirmText.trim() === CONFIRM_PHRASE && !isDeleting
 
   const handleDelete = async (event) => {
     event.preventDefault()
@@ -29,6 +31,12 @@ export default function DeleteAccountPage() {
         setError('That password is incorrect.')
       } else if (err?.code === 'not-signed-in') {
         setError('You need to be signed in to do this.')
+      } else if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
+        setError('Google confirmation was cancelled. Nothing was deleted.')
+      } else if (err?.code === 'requires-recent-login') {
+        setError('For your security, confirm again and retry.')
+      } else if (err?.retryable) {
+        setError('Deleting your account did not finish. Nothing is lost — tap Delete again to complete it.')
       } else {
         setError(err?.message || 'Could not delete your account. Please try again.')
       }
@@ -61,11 +69,14 @@ export default function DeleteAccountPage() {
               <p className="text-sm font-semibold text-red-700">This action is permanent</p>
               <p className="mt-1 text-[13px] text-red-600 leading-relaxed">
                 Deleting your account permanently removes your profile, posts, comments, likes, follows,
-                messages, and notifications. This cannot be undone.
+                stories, listings, saved items, Radar location, uploaded files and the messages you sent.
+                Other people keep their own messages in your conversations, and reports you made are kept
+                without your name. This cannot be undone.
               </p>
             </div>
           </div>
 
+          {usesPassword ? (
           <div>
             <label
               htmlFor="delete-password"
@@ -83,6 +94,9 @@ export default function DeleteAccountPage() {
               className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-red-400 focus:ring-4 focus:ring-red-50 transition-all duration-300 disabled:opacity-60"
             />
           </div>
+          ) : (
+            <p className="text-[13px] text-gray-600 leading-relaxed">You signed up with Google, so you'll confirm with Google when you tap Delete.</p>
+          )}
 
           <div>
             <label

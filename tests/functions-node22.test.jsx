@@ -41,6 +41,8 @@ const ADMIN_CONTROL = ['adminGetDashboard', 'adminSearchUsers', 'adminGetUserDet
 // Admin device authorization (API v2): new endpoints (not deployed).
 // Notice Board (notices.js): new admin endpoints (not deployed).
 const NOTICES = ['adminListNotices', 'adminSaveNotice', 'adminSetNoticeState', 'adminDeleteNotice', 'adminUploadNoticeImage']
+// Account integrity: server-side, resumable account deletion (not deployed).
+const ACCOUNT = ['deleteMyAccount']
 const DEVICE_AUTH = ['adminLoginFinish', 'adminGetCapabilities', 'adminEnrollDeviceStart', 'adminEnrollDeviceFinish', 'adminListDevices', 'adminRevokeDevice', 'adminCreateEnrollmentCode']
 
 describe(`crypto output is identical to Node 20 (running on ${process.version})`, () => {
@@ -78,8 +80,8 @@ describe('Functions codebase loads and is unchanged in shape', () => {
   const mod = require(`${FUNCTIONS_DIR}/index.js`)
   const names = Object.keys(mod).sort()
 
-  test('exports exactly the 39 committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth and 5 Notice Board ones', () => {
-    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES].sort())
+  test('exports exactly the 39 committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board and 1 account-deletion ones', () => {
+    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT].sort())
   })
   test('every export is a 2nd-gen function in us-central1', () => {
     for (const name of names) {
@@ -89,9 +91,9 @@ describe('Functions codebase loads and is unchanged in shape', () => {
       expect(ep.region, name).toEqual(['us-central1'])
     }
   })
-  test('trigger mix: 55 callable + 3 Firestore onCreate', () => {
+  test('trigger mix: 56 callable + 3 Firestore onCreate', () => {
     const callable = names.filter((n) => mod[n].__endpoint.callableTrigger).length
     const events = names.filter((n) => mod[n].__endpoint.eventTrigger).length
-    expect({ callable, events }).toEqual({ callable: 55, events: 3 })
+    expect({ callable, events }).toEqual({ callable: 56, events: 3 })
   })
 })

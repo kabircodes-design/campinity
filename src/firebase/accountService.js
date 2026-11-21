@@ -1,47 +1,13 @@
 import {
   EmailAuthProvider,
-  deleteUser,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   signOut,
   updatePassword
 } from 'firebase/auth'
-import {
-  collection,
-  collectionGroup,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  increment,
-  query,
-  where,
-  writeBatch
-} from 'firebase/firestore'
-import { ref, deleteObject, listAll } from 'firebase/storage'
 import { Capacitor } from '@capacitor/core'
-import { auth, db, storage } from './firebase.js'
+import { auth, googleProvider } from './firebase.js'
 import { disableDevice, getOrCreateDeviceId } from './deviceService.js'
-
-const BATCH_LIMIT = 400 // stay comfortably under Firestore's 500-operation batch cap
-
-/**
- * Commits an array of "batch operations" (each a function that receives
- * a WriteBatch and adds work to it) in chunks of BATCH_LIMIT, so this
- * never exceeds Firestore's per-batch operation cap regardless of how
- * many documents are involved. Each chunk commits independently — if
- * one chunk fails partway through the overall cleanup, everything
- * already committed stays committed (this is what "idempotent" means
- * here: re-running the whole deletion afterward just finds fewer
- * documents left to clean up and safely does less work).
- */
-async function commitInChunks(operations) {
-  for (let i = 0; i < operations.length; i += BATCH_LIMIT) {
-    const chunk = operations.slice(i, i + BATCH_LIMIT)
-    const batch = writeBatch(db)
-    chunk.forEach((op) => op(batch))
-    await batch.commit()
-  }
-}
 
 /**
  * Re-authenticates the current user with their password. Firebase
@@ -103,50 +69,34 @@ export async function logOut() {
 }
 
 /**
- * Deletes every Storage file under a given folder path (profile photos,
- * post images, etc.) for one user. Missing folders are not an error —
- * listAll() on a path with nothing in it just returns an empty list.
+ * True when the account can confirm with a password (email/password
+ * sign-in). Google-only accounts confirm with Google instead.
  */
-async function deleteStorageFolder(path) {
-  const folderRef = ref(storage, path)
-  let result
-  try {
-    result = await listAll(folderRef)
-  } catch {
-    return // folder doesn't exist — nothing to delete
+export function accountUsesPassword(user = auth.currentUser) {
+  return Boolean(user?.providerData?.some((p) => p.providerId === 'password'))
+}
+
+/** Fresh sign-in proof for sensitive actions (password, or Google for Google-only accounts). */
+export async function confirmIdentity(password) {
+  const user = auth.currentUser
+  if (!user) {
+    const err = new Error('Not signed in.')
+    err.code = 'not-signed-in'
+    throw err
   }
-  await Promise.all(result.items.map((itemRef) => deleteObject(itemRef).catch(() => {})))
+  if (accountUsesPassword(user)) await reauthenticate(password)
+  else await reauthenticateWithPopup(user, googleProvider)
 }
 
 /**
- * Deletes a single, known Storage file if it exists. Used for
- * single-file paths (profile photo, student id) rather than folders.
- */
-async function deleteStorageFileIfExists(path) {
-  if (!path) return
-  try {
-    await deleteObject(ref(storage, path))
-  } catch {
-    // Doesn't exist, or already deleted — not an error for this purpose.
-  }
-}
-
-/**
- * The full account deletion flow. Order matters:
+ * Permanently deletes the signed-in account.
  *
- *   1. Re-authenticate (required before deleteUser() later, and this is
- *      the earliest safe point to fail loudly if the password is wrong,
- *      before any data has been touched).
- *   2. Delete everything Firestore-side while still authenticated —
- *      every one of these writes needs request.auth.uid to be this
- *      user, which stops being true the moment step 3 succeeds.
- *   3. Delete Storage files.
- *   4. Delete the Firebase Auth account itself, last.
- *   5. Sign out locally / clear cached state.
- *
- * Every Firestore step re-queries fresh rather than assuming a previous
- * step's results — if this function is called again after a partial
- * failure, each step simply finds less (or nothing) left to clean up.
+ * The work happens on the server (Cloud Function deleteMyAccount, see
+ * functions/functions/accountDeletion.js for the full deletion policy). The
+ * old client-side cascade could never finish: one of its queries is not
+ * allowed by the security rules, and it tried to delete other people's
+ * messages. The server run is resumable — if it stops part-way it reports a
+ * retryable error and the person, still signed in, can simply try again.
  */
 export async function deleteAccount(password) {
   const user = auth.currentUser
@@ -155,154 +105,28 @@ export async function deleteAccount(password) {
     err.code = 'not-signed-in'
     throw err
   }
-  const uid = user.uid
 
-  // 1. Re-authenticate.
-  await reauthenticate(password)
+  // 1. Fresh sign-in proof (the server rejects sign-ins older than 5 minutes).
+  await confirmIdentity(password)
+  await user.getIdToken(true)
 
-  // Read the profile once up front — needed for username + collegeId-free cleanup.
-  const profileSnap = await getDoc(doc(db, 'users', uid))
-  const profileData = profileSnap.exists() ? profileSnap.data() : null
-  const username = profileData?.username || null
-
-  // 2a. Delete every post authored by this user, including each post's
-  // own comments subcollection (Firestore never cascade-deletes
-  // subcollections automatically).
-  const ownPostsSnap = await getDocs(
-    query(collection(db, 'posts'), where('userId', '==', uid), where('visibility', '==', 'public'))
-  )
-  for (const postDoc of ownPostsSnap.docs) {
-    const commentsSnap = await getDocs(collection(db, 'posts', postDoc.id, 'comments'))
-    await commitInChunks(commentsSnap.docs.map((c) => (batch) => batch.delete(c.ref)))
-    await deleteDoc(postDoc.ref)
+  // 2. Server-side deletion.
+  const { getFunctions, httpsCallable } = await import('firebase/functions')
+  try {
+    await httpsCallable(getFunctions(), 'deleteMyAccount', { timeout: 540000 })({})
+  } catch (err) {
+    const e = new Error(err?.message || 'Could not delete your account. Please try again.')
+    e.code = err?.details?.reason === 'requires-recent-login' ? 'requires-recent-login' : err?.code || 'unknown'
+    e.retryable = Boolean(err?.details?.retryable) || e.code === 'functions/aborted'
+    throw e
   }
 
-  // 2b. Delete every comment this user left on OTHER people's posts, and
-  // decrement each parent post's commentsCount. collectionGroup() finds
-  // comments across every post regardless of who owns the post.
-  const ownCommentsSnap = await getDocs(
-    query(collectionGroup(db, 'comments'), where('userId', '==', uid))
-  )
-  await commitInChunks(
-    ownCommentsSnap.docs.map((commentDoc) => (batch) => {
-      batch.delete(commentDoc.ref)
-      const parentPostRef = commentDoc.ref.parent.parent
-      if (parentPostRef) batch.update(parentPostRef, { commentsCount: increment(-1) })
-    })
-  )
-
-  // 2c. Remove this user's like from every post they've liked, and
-  // recalculate each post's likesCount.
-  const likedPostsSnap = await getDocs(
-    query(
-      collection(db, 'posts'),
-      where('visibility', '==', 'public'),
-      where('likedBy', 'array-contains', uid)
-    )
-  )
-  await commitInChunks(
-    likedPostsSnap.docs.map((postDoc) => (batch) => {
-      const data = postDoc.data()
-      const likedBy = Array.isArray(data.likedBy) ? data.likedBy : []
-      const nextLikedBy = likedBy.filter((id) => id !== uid)
-      const nextCount = Math.max((data.likesCount || 0) - 1, 0)
-      batch.update(postDoc.ref, { likedBy: nextLikedBy, likesCount: nextCount })
-    })
-  )
-
-  // 2d. Unfollow everyone this user follows, decrementing each of their
-  // followersCount.
-  const followingSnap = await getDocs(query(collection(db, 'follows'), where('followerId', '==', uid)))
-  await commitInChunks(
-    followingSnap.docs.map((followDoc) => (batch) => {
-      batch.delete(followDoc.ref)
-      const followingId = followDoc.data().followingId
-      if (followingId) {
-        batch.update(doc(db, 'users', followingId), { followersCount: increment(-1) })
-      }
-    })
-  )
-
-  // 2e. Remove every follower of this user, decrementing each of their
-  // followingCount. (Requires the rule extension letting either side of
-  // a follow relationship delete it and update the matching counter.)
-  const followersSnap = await getDocs(query(collection(db, 'follows'), where('followingId', '==', uid)))
-  await commitInChunks(
-    followersSnap.docs.map((followDoc) => (batch) => {
-      batch.delete(followDoc.ref)
-      const followerId = followDoc.data().followerId
-      if (followerId) {
-        batch.update(doc(db, 'users', followerId), { followingCount: increment(-1) })
-      }
-    })
-  )
-
-  // 2f. Delete every chat this user is part of, including each chat's
-  // messages subcollection — no orphaned conversations left behind for
-  // the other participant to load.
-  const chatsSnap = await getDocs(query(collection(db, 'chats'), where('participants', 'array-contains', uid)))
-  for (const chatDoc of chatsSnap.docs) {
-    const messagesSnap = await getDocs(collection(db, 'chats', chatDoc.id, 'messages'))
-    await commitInChunks(messagesSnap.docs.map((m) => (batch) => batch.delete(m.ref)))
-    await deleteDoc(chatDoc.ref)
-  }
-
-  // 2g. Delete every notification in this user's own inbox.
-  const notificationsSnap = await getDocs(collection(db, 'users', uid, 'notifications'))
-  await commitInChunks(notificationsSnap.docs.map((n) => (batch) => batch.delete(n.ref)))
-
-  // 2h. Release the username reservation, if any.
-  if (username) {
-    await deleteDoc(doc(db, 'usernames', username)).catch(() => {})
-  }
-  // …and any previous names still held as 30-day aliases after a username
-  // change (usernameService.reserveUsername), so they free up immediately
-  // instead of pointing at a deleted account.
-  const aliasSnap = await getDocs(query(collection(db, 'usernames'), where('uid', '==', uid))).catch(() => ({ docs: [] }))
-  await commitInChunks(aliasSnap.docs.map((a) => (batch) => batch.delete(a.ref)))
-  // Notice Board read markers (users/{uid}/noticeReads).
-  const noticeReadsSnap = await getDocs(collection(db, 'users', uid, 'noticeReads')).catch(() => ({ docs: [] }))
-  await commitInChunks(noticeReadsSnap.docs.map((r) => (batch) => batch.delete(r.ref)))
-
-  // 2i. Radar location + this user's own blockedUsers subcollection —
-  // both added after this function was first written (radarLocations
-  // per radarLocationService.js, blockedUsers per blockService.js);
-  // neither was cleaned up before this pass, which would have left
-  // real data behind for a "deleted" account.
-  await deleteDoc(doc(db, 'radarLocations', uid)).catch(() => {})
-  const ownBlockedSnap = await getDocs(collection(db, 'users', uid, 'blockedUsers')).catch(() => ({ docs: [] }))
-  await commitInChunks(ownBlockedSnap.docs.map((b) => (batch) => batch.delete(b.ref)))
-
-  // 2j. Stories this user authored, and this user's own story likes.
-  // storyViews is deliberately excluded — firestore.rules makes that
-  // collection permanently undeletable, even by the viewer who
-  // created the record (allow update, delete: if false, by design —
-  // see storyViews' rule comment), so attempting it here would fail
-  // the whole batch atomically and break account deletion outright.
-  const ownStoriesSnap = await getDocs(query(collection(db, 'stories'), where('userId', '==', uid))).catch(() => ({ docs: [] }))
-  await commitInChunks(ownStoriesSnap.docs.map((s) => (batch) => batch.delete(s.ref)))
-  const ownStoryLikesSnap = await getDocs(query(collection(db, 'storyLikes'), where('uid', '==', uid))).catch(() => ({ docs: [] }))
-  await commitInChunks(ownStoryLikesSnap.docs.map((l) => (batch) => batch.delete(l.ref)))
-
-  // 2k. Delete the Firestore profile document itself.
-  await deleteDoc(doc(db, 'users', uid)).catch(() => {})
-
-  // 3. Delete Storage files: profile photo, cover photo, any student-id
-  // upload, and every post image under this user's folder.
-  await deleteStorageFileIfExists(`profileImages/${uid}`)
-  await deleteStorageFileIfExists(`studentIds/${uid}`)
-  await deleteStorageFolder(`postImages/${uid}`)
-  await deleteStorageFolder(`postDocuments/${uid}`)
-
-  // 4. Delete the Firebase Auth account. Must be last — every step above
-  // needs request.auth.uid to still resolve to this user.
-  await deleteUser(user)
-
-  // 5. Clear anything cached locally.
+  // 3. The Auth account no longer exists on the server; end the local session.
   try {
     window.localStorage.removeItem('campinity:recentSearches')
     window.localStorage.removeItem('campinity:theme')
   } catch {
     // Storage unavailable — not fatal.
   }
+  await signOut(auth).catch(() => {})
 }

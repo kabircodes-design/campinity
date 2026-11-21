@@ -340,6 +340,9 @@ export default function ChatPage() {
   const isPending = chat?.status === 'pending'
   const isMyRequest = isPending && chat?.requestedBy === currentUid
   const pendingLimitReached = isMyRequest && (chat?.pendingMessageCount || 0) >= 1
+  // The other person deleted their account (deleteMyAccount marks it); the
+  // rules refuse new messages, so say so instead of offering a composer.
+  const otherAccountDeleted = !isGroup && (chat?.deletedParticipants || []).some((uid) => uid !== currentUid)
   // Live presence (listener + 30s re-check). otherProfile itself is a
   // one-time fetch, so reading lastActiveAt from it froze the header on
   // whatever status the person had when the chat was opened.
@@ -639,7 +642,7 @@ export default function ChatPage() {
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-gray-900 truncate">{displayName}</p>
+                          <p className="text-sm font-semibold text-gray-900 truncate">{otherAccountDeleted ? 'Deleted account' : displayName}</p>
                           {otherPresence.label && (
                             <p className={`text-[11px] truncate ${otherOnline ? 'text-emerald-600 font-medium' : 'text-gray-400'}`}>
                               {otherPresence.label}
@@ -652,7 +655,7 @@ export default function ChatPage() {
                         aria-label="Voice call"
                         title="Voice call"
                         onClick={() => handleCall('voice')}
-                        disabled={isBusy}
+                        disabled={isBusy || otherAccountDeleted}
                         className="w-9 h-9 flex-shrink-0 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-transparent transition-all duration-200"
                       >
                         <Phone className="w-4.5 h-4.5" />
@@ -662,7 +665,7 @@ export default function ChatPage() {
                         aria-label="Video call"
                         title="Video call"
                         onClick={() => handleCall('video')}
-                        disabled={isBusy}
+                        disabled={isBusy || otherAccountDeleted}
                         className="w-9 h-9 flex-shrink-0 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-transparent transition-all duration-200"
                       >
                         <Video className="w-4.5 h-4.5" />
@@ -742,7 +745,7 @@ export default function ChatPage() {
                   )}
                 </div>
 
-                {isMyRequest && (
+                {isMyRequest && !otherAccountDeleted && (
                   <div className="flex items-center gap-1.5 px-4 py-2 bg-amber-50 border-t border-amber-100">
                     <Clock className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
                     <p className="text-[12px] text-amber-700">
@@ -889,7 +892,11 @@ export default function ChatPage() {
               />
 
               <div className="flex-shrink-0 border-t border-gray-100 bg-white" style={{ paddingBottom: 'var(--app-safe-bottom, env(safe-area-inset-bottom))' }}>
-                {pendingLimitReached ? (
+                {otherAccountDeleted ? (
+                  <p role="status" className="px-4 py-3.5 text-center text-xs text-gray-500">
+                    This account has been deleted. You can still read your conversation, but you can't send new messages.
+                  </p>
+                ) : pendingLimitReached ? (
                   <p className="px-4 py-3.5 text-center text-xs text-gray-400">
                     You've sent your message — you can reply again once they accept.
                   </p>

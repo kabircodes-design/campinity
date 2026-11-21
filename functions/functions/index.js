@@ -2777,6 +2777,28 @@ exports.createGroupCallPushNotifications = onDocumentCreated(
 // ---------------------------------------------------------------------
 const { makeRadarNearbyHandler } = require('./radar.js')
 
+// ---------------------------------------------------------------------
+// deleteMyAccount — server-side, resumable account deletion (see
+// accountDeletion.js for the full deletion policy). Requires a sign-in
+// within the last 5 minutes; deletes the Auth user last so a failed run
+// can simply be retried.
+// ---------------------------------------------------------------------
+let accountDeletionInstance = null
+exports.deleteMyAccount = onCall({ region: 'us-central1', timeoutSeconds: 540, memory: '512MiB' }, (request) => {
+  if (!accountDeletionInstance) {
+    const { makeAccountDeletion } = require('./accountDeletion.js')
+    accountDeletionInstance = makeAccountDeletion({
+      db: db(),
+      bucket: bucket(),
+      auth: admin.auth(),
+      FieldValue: require('firebase-admin/firestore').FieldValue,
+      HttpsError,
+      log: (msg, details) => console.error('[deleteMyAccount]', msg, details)
+    })
+  }
+  return accountDeletionInstance.handle(request)
+})
+
 exports.radarNearby = onCall({ region: 'us-central1' }, (request) =>
   // FieldValue from the modular entry point: identical object in production,
   // and (unlike admin.firestore.FieldValue) defined in the Functions emulator.

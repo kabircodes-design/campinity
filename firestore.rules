@@ -614,6 +614,9 @@ service cloud.firestore {
         allow create: if isSignedIn() && notSuspended() &&
           request.resource.data.senderId == request.auth.uid &&
           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+          // No new messages into a 1:1 chat whose other person deleted their
+          // account (deleteMyAccount marks deletedParticipants).
+          get(/databases/$(database)/documents/chats/$(chatId)).data.get('deletedParticipants', []).size() == 0 &&
           (
             get(/databases/$(database)/documents/chats/$(chatId)).data.status != 'pending' ||
             (
@@ -1201,6 +1204,14 @@ service cloud.firestore {
     // without a compound query. Same rationale as above.
     match /emailVerificationActiveTokens/{uid} {
       allow read, write: if false;
+    }
+
+    // accountDeletions/{uid} — server-only job record for deleteMyAccount
+    // (status, attempts, last failed step; no personal data). The owner may
+    // read it to show progress; only the Admin SDK writes.
+    match /accountDeletions/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
     }
 
     // Deny everything else by default — Firestore is NOT public.
