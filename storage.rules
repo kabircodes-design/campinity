@@ -160,32 +160,54 @@ service firebase.storage {
       allow write: if isVerified();
     }
 
-    // chatMedia/{chatId}/{uid}/{file} — chatService.js. NOT verification-
-    // gated (only starting a NEW conversation is restricted per this
-    // task's own scope — see firestore.rules' chats/{chatId} create rule
-    // comment); the {uid} path segment must match the uploader, so only
-    // a chat's own participant can write under their own folder.
-    // KNOWN LIMITATION, stated rather than hidden: `read` here is any
-    // signed-in user, not a true participant-only check — replicating
-    // chats/{chatId}'s participant list would need a firestore.get() on
-    // the parent chat doc, which this pass didn't add given the
-    // real-world exposure is low (the exact file path includes a
-    // per-upload timestamp, so it isn't guessable/listable without
-    // already having it from within the chat itself) — but it is not
-    // truly participant-scoped the way the Firestore messages
-    // subcollection already is. Tightening this is a reasonable follow-up,
-    // not something this pass silently pretends is already solved.
+    // chatMedia/{chatId}/{uid}/{file} — photos, files, voice notes and group
+    // photos. PRIVATE TO THE CONVERSATION: only current participants of
+    // chats/{chatId} may read by path (cross-service rule: 1 Firestore read,
+    // cached for the request). Uploads only into your OWN folder of a chat
+    // you're in. Delete: your own files (message/account cleanup).
+    // Note: getDownloadURL() links stored in messages are bearer URLs; the
+    // app only ever obtains them from messages, which Firestore restricts
+    // to participants.
+    function isChatParticipant(chatId) {
+      return isSignedIn() &&
+        request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
+    }
     match /chatMedia/{chatId}/{uid}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isOwner(uid);
+      allow get: if isChatParticipant(chatId);
+      allow list: if false; // no enumeration of conversation folders
+      allow create, update: if isOwner(uid) && isChatParticipant(chatId);
+      allow delete: if isOwner(uid);
     }
 
-    // stories/{uid}/{file} — storyService.js. Not in this task's
-    // restricted-action list; left exactly as permissive as every other
-    // currently-working upload path, not newly restricted.
+    // stories/{ownerUid}/{storyId}/{file} — story media (current uploads).
+    // Readable by path only by the owner or someone in the story's audience,
+    // mirroring firestore.rules' stories read rule within Storage's limit of
+    // 2 Firestore documents per evaluation: the story doc + (followers) the
+    // follow doc, or (closeFriends) the owner's closeFriends entry. The
+    // story must belong to the owner named in the path, so a file can't
+    // borrow someone else's public story to become readable.
+    function storyAudienceIncludesMe(ownerUid, storyId) {
+      let story = firestore.get(/databases/(default)/documents/stories/$(storyId)).data;
+      return story.userId == ownerUid && (
+        story.get('visibility', 'public') == 'public' ||
+        (story.visibility == 'followers' &&
+          firestore.exists(/databases/(default)/documents/follows/$(request.auth.uid + '_' + ownerUid))) ||
+        (story.visibility == 'closeFriends' &&
+          firestore.exists(/databases/(default)/documents/users/$(ownerUid)/closeFriends/$(request.auth.uid)))
+      );
+    }
+    match /stories/{ownerUid}/{storyId}/{fileName} {
+      allow get: if isOwner(ownerUid) || (isSignedIn() && storyAudienceIncludesMe(ownerUid, storyId));
+      allow list: if isOwner(ownerUid);
+      allow write, delete: if isOwner(ownerUid);
+    }
+
+    // stories/{uid}/{file} — LEGACY flat path (uploads by older app builds).
+    // No story id in the path, so the audience can't be checked: owner-only
+    // by path. Viewers keep seeing these through the story's stored
+    // download URL, which only the story's audience can read in Firestore.
     match /stories/{uid}/{fileName} {
-      allow read: if isSignedIn();
-      allow write, delete: if isOwner(uid);
+      allow read, write, delete: if isOwner(uid);
     }
 
     // Deny everything else by default — Storage is NOT public.

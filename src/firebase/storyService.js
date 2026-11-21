@@ -23,17 +23,27 @@ const STORY_LIFETIME_MS = 24 * 60 * 60 * 1000
  * is what confirms this is the real intended schema, not a fresh design.
  */
 
-export async function uploadStoryMedia(uid, file) {
-  const path = `stories/${uid}/${Date.now()}-${file.name}`
+/**
+ * Reserves the story's id up front so its media can live under
+ * stories/{uid}/{storyId}/ — that lets storage.rules check the story's
+ * audience (public / followers / close friends) before serving the file by
+ * path. Pass the returned id to uploadStoryMedia and createStory.
+ */
+export function newStoryId() {
+  return doc(collection(db, COLLECTION)).id
+}
+
+export async function uploadStoryMedia(uid, file, storyId = newStoryId()) {
+  const path = `stories/${uid}/${storyId}/${Date.now()}-${file.name}`
   const fileRef = ref(storage, path)
   await uploadBytes(fileRef, file)
   const mediaUrl = await getDownloadURL(fileRef)
-  return { mediaUrl, storagePath: path }
+  return { mediaUrl, storagePath: path, storyId }
 }
 
 const STORY_VISIBILITY_VALUES = ['public', 'followers', 'closeFriends']
 
-export async function createStory({ uid, mediaUrl, storagePath, mediaType, author, visibility = 'public' }) {
+export async function createStory({ uid, storyId, mediaUrl, storagePath, mediaType, author, visibility = 'public' }) {
   const now = Date.now()
   const payload = {
     userId: uid,
@@ -47,7 +57,8 @@ export async function createStory({ uid, mediaUrl, storagePath, mediaType, autho
     createdAt: serverTimestamp(),
     expiresAt: Timestamp.fromMillis(now + STORY_LIFETIME_MS)
   }
-  const docRef = await addDoc(collection(db, COLLECTION), payload)
+  const docRef = storyId ? doc(db, COLLECTION, storyId) : doc(collection(db, COLLECTION))
+  await setDoc(docRef, payload)
 
   // Gamification — story_uploaded was already defined in XP_REWARDS
   // but nothing ever called it, so stories gave zero XP despite the

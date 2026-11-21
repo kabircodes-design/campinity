@@ -64,8 +64,8 @@ export default function StoryComposer({ onClose, onCreated }) {
     setUploading(true)
     setError('')
     try {
-      const { mediaUrl, storagePath } = await uploadStoryMedia(uid, file)
-      await createStory({ uid, mediaUrl, storagePath, mediaType, author, visibility })
+      const { mediaUrl, storagePath, storyId } = await uploadStoryMedia(uid, file)
+      await createStory({ uid, storyId, mediaUrl, storagePath, mediaType, author, visibility })
       onCreated?.()
       onClose()
     } catch (err) {

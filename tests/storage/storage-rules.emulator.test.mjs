@@ -1,0 +1,133 @@
+// storage.rules — private media (chat media, story media) against the
+// Storage + Firestore emulators together (cross-service rules). Demo project.
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import { initializeApp, deleteApp } from 'firebase/app'
+import { connectStorageEmulator, deleteObject, getBytes, getStorage, listAll, ref, uploadBytes } from 'firebase/storage'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const require = createRequire(path.join(here, '..', '..', 'functions', 'functions', 'index.js'))
+const PROJECT = process.env.GCLOUD_PROJECT || 'demo-campinity-storage'
+const BUCKET = `${PROJECT}.appspot.com`
+const FS_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8389'
+const ST_HOST = process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0.0.1:9399'
+process.env.FIRESTORE_EMULATOR_HOST = FS_HOST
+process.env.FIREBASE_STORAGE_EMULATOR_HOST = ST_HOST
+const admin = require('firebase-admin')
+const adminApp = admin.initializeApp({ projectId: PROJECT, storageBucket: BUCKET }, 'storage-rules-seed')
+const adb = adminApp.firestore()
+const abucket = adminApp.storage().bucket(BUCKET)
+
+const apps = []
+function as(uid) {
+  const a = initializeApp({ projectId: PROJECT, apiKey: 'k', storageBucket: BUCKET }, `st-${uid || 'anon'}-${apps.length}`)
+  apps.push(a)
+  const s = getStorage(a)
+  const [host, port] = ST_HOST.split(':')
+  connectStorageEmulator(s, host, Number(port), uid ? { mockUserToken: { user_id: uid, sub: uid } } : undefined)
+  return s
+}
+const read = (uid, p) => getBytes(ref(as(uid), p))
+const denied = (p) => expect(p).rejects.toMatchObject({ code: 'storage/unauthorized' })
+const allowed = (p) => expect(p).resolves.toBeTruthy()
+const BYTES = new Uint8Array([1, 2, 3])
+const put = (p) => abucket.file(p).save(Buffer.from('secret-bytes'), { contentType: 'image/jpeg' })
+
+beforeAll(async () => {
+  await fetch(`http://${FS_HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' })
+  await adb.doc('chats/alice_bob').set({ type: 'direct', participants: ['alice', 'bob'], status: 'accepted' })
+  await adb.doc('chats/grp').set({ type: 'group', participants: ['alice', 'bob', 'cy'], admins: ['alice'] })
+  await adb.doc('stories/pub1').set({ userId: 'alice', visibility: 'public' })
+  await adb.doc('stories/cf1').set({ userId: 'alice', visibility: 'closeFriends' })
+  await adb.doc('stories/fol1').set({ userId: 'alice', visibility: 'followers' })
+  await adb.doc('stories/mal1').set({ userId: 'mallory', visibility: 'closeFriends' })
+  await adb.doc('users/alice/closeFriends/cy').set({ uid: 'cy' })
+  await adb.doc('follows/bob_alice').set({ followerId: 'bob', followingId: 'alice' })
+  await Promise.all([
+    'chatMedia/alice_bob/alice/1-photo.jpg', 'chatMedia/grp/alice/2-voice.webm', 'chatMedia/nochat/alice/3.jpg',
+    'stories/alice/pub1/1.jpg', 'stories/alice/cf1/2.jpg', 'stories/alice/fol1/3.jpg', 'stories/alice/legacy-flat.jpg',
+    'stories/mallory/pub1/evil.jpg', 'stories/alice/missing-story/4.jpg'
+  ].map(put))
+})
+afterAll(async () => { await Promise.all(apps.map((a) => deleteApp(a))); await adminApp.delete() })
+
+describe('chat media: conversation participants only', () => {
+  test('the uploader can read', () => allowed(read('alice', 'chatMedia/alice_bob/alice/1-photo.jpg')))
+  test('the other participant can read', () => allowed(read('bob', 'chatMedia/alice_bob/alice/1-photo.jpg')))
+  test('a non-participant cannot read, even with the exact path', () => denied(read('cy', 'chatMedia/alice_bob/alice/1-photo.jpg')))
+  test('signed-out users cannot read', () => denied(read(null, 'chatMedia/alice_bob/alice/1-photo.jpg')))
+  test('group members can read group media; outsiders cannot', async () => {
+    await allowed(read('cy', 'chatMedia/grp/alice/2-voice.webm'))
+    await denied(read('mallory', 'chatMedia/grp/alice/2-voice.webm'))
+  })
+  test('a member who left the group loses access', async () => {
+    await adb.doc('chats/grp').update({ participants: ['alice', 'bob'] })
+    await denied(read('cy', 'chatMedia/grp/alice/2-voice.webm'))
+    await adb.doc('chats/grp').update({ participants: ['alice', 'bob', 'cy'] })
+  })
+  test('media of a chat that does not exist is unreadable', () => denied(read('alice', 'chatMedia/nochat/alice/3.jpg')))
+  test('nobody can list a conversation folder, not even a participant', async () => {
+    await denied(listAll(ref(as('cy'), 'chatMedia/alice_bob/alice')))
+    await denied(listAll(ref(as('bob'), 'chatMedia/alice_bob/alice')))
+  })
+  test("participants upload only into their own folder", async () => {
+    await allowed(uploadBytes(ref(as('bob'), 'chatMedia/alice_bob/bob/up.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('bob'), 'chatMedia/alice_bob/alice/forged.jpg'), BYTES))
+  })
+  test('a non-participant cannot upload into a conversation', () =>
+    denied(uploadBytes(ref(as('cy'), 'chatMedia/alice_bob/cy/x.jpg'), BYTES)))
+  test("files can only be deleted by their uploader", async () => {
+    await denied(deleteObject(ref(as('bob'), 'chatMedia/alice_bob/alice/1-photo.jpg')))
+    await allowed(deleteObject(ref(as('bob'), 'chatMedia/alice_bob/bob/up.jpg')).then(() => true))
+  })
+  test('deeper or odd paths do not match any rule', () => denied(read('alice', 'chatMedia/alice_bob/alice/sub/1-photo.jpg')))
+})
+
+describe('story media: the story audience only', () => {
+  test('public story: any signed-in user; not signed-out', async () => {
+    await allowed(read('mallory', 'stories/alice/pub1/1.jpg'))
+    await denied(read(null, 'stories/alice/pub1/1.jpg'))
+  })
+  test('close friends story: owner and close friends only', async () => {
+    await allowed(read('alice', 'stories/alice/cf1/2.jpg'))
+    await allowed(read('cy', 'stories/alice/cf1/2.jpg'))
+    await denied(read('bob', 'stories/alice/cf1/2.jpg')) // a follower, but not a close friend
+    await denied(read('mallory', 'stories/alice/cf1/2.jpg'))
+    await denied(read(null, 'stories/alice/cf1/2.jpg'))
+  })
+  test('followers story: followers only', async () => {
+    await allowed(read('bob', 'stories/alice/fol1/3.jpg'))
+    await denied(read('cy', 'stories/alice/fol1/3.jpg'))
+  })
+  test("malicious path: a file can't borrow someone else's public story id", () =>
+    denied(read('bob', 'stories/mallory/pub1/evil.jpg')))
+  test('a story id that does not exist: owner only', async () => {
+    await allowed(read('alice', 'stories/alice/missing-story/4.jpg'))
+    await denied(read('bob', 'stories/alice/missing-story/4.jpg'))
+  })
+  test('legacy flat story files: owner only by path', async () => {
+    await allowed(read('alice', 'stories/alice/legacy-flat.jpg'))
+    await denied(read('cy', 'stories/alice/legacy-flat.jpg'))
+  })
+  test('uploads only into your own stories folder', async () => {
+    await allowed(uploadBytes(ref(as('alice'), 'stories/alice/newstory/x.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('bob'), 'stories/alice/newstory/y.jpg'), BYTES))
+  })
+  test("only the owner can list a story's folder (not even its audience)", async () => {
+    await denied(listAll(ref(as('cy'), 'stories/alice/cf1')))
+    await denied(listAll(ref(as('mallory'), 'stories/alice/pub1')))
+    await allowed(listAll(ref(as('alice'), 'stories/alice/cf1')))
+  })
+})
+
+describe('download URLs (documented limitation)', () => {
+  test('a stored download URL with its token is a bearer link: it works without signing in', async () => {
+    const p = 'chatMedia/alice_bob/alice/1-photo.jpg'
+    await abucket.file(p).setMetadata({ metadata: { firebaseStorageDownloadTokens: 'test-token-123' } })
+    const url = `http://${ST_HOST}/v0/b/${BUCKET}/o/${encodeURIComponent(p)}?alt=media&token=test-token-123`
+    expect((await fetch(url)).status).toBe(200)
+    expect((await fetch(url.replace('test-token-123', 'wrong'))).status).not.toBe(200)
+  })
+})
