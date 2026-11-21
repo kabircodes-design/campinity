@@ -58,7 +58,8 @@ vi.mock('firebase/firestore', async (orig) => ({
   ...(await orig()),
   doc: (...p) => ({ path: p.slice(1).join('/') }),
   getDoc: async () => ({ exists: () => Boolean(m.userDoc), data: () => m.userDoc }),
-  updateDoc: async (ref, data) => m.calls.push(['updateDoc', ref.path, data])
+  updateDoc: async (ref, data) => m.calls.push(['updateDoc', ref.path, data]),
+  deleteField: () => '__deleteField__'
 }))
 vi.mock(`${SRC}/firebase/reportService.js`, () => ({
   submitReport: async (r) => {
@@ -340,7 +341,7 @@ describe('Change email', () => {
     expect(await screen.findByText('Enter a valid email address.')).toBeTruthy()
     expect(m.calls.some((c) => c[0] === 'reauth')).toBe(false)
   })
-  test('completion: once Firebase reports the new email, the session refreshes and the legacy profile field syncs', async () => {
+  test('completion: once Firebase reports the new email, the session refreshes and a legacy public email field is REMOVED (never re-exposed)', async () => {
     localStorage.setItem('campinity:pendingEmailChange:u1', JSON.stringify({ email: 'new@example.test', sentAt: T }))
     m.userDoc = { email: 'asha@example.test' }
     m.auth.currentUser = mkUser({
@@ -351,7 +352,8 @@ describe('Change email', () => {
     renderAt(<ChangeEmailPage />)
     expect(await screen.findByText('Your email is now new@example.test.')).toBeTruthy()
     expect(m.auth.currentUser.getIdToken).toHaveBeenCalledWith(true)
-    expect(m.calls).toContainEqual(['updateDoc', 'users/u1', { email: 'new@example.test' }])
+    expect(m.calls).toContainEqual(['updateDoc', 'users/u1', { email: '__deleteField__' }])
+    expect(JSON.stringify(m.calls)).not.toContain('"email":"new@example.test"')
     expect(localStorage.getItem('campinity:pendingEmailChange:u1')).toBeNull()
   })
   test('session revoked by the email change → signed out and sent to log in', async () => {
