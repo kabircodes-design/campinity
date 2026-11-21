@@ -160,16 +160,17 @@ if (flows.includes('storyview')) {
 }
 if (flows.includes('radar')) {
   await send('Browser.grantPermissions', { origin: BASE, permissions: ['geolocation'] })
-  await send('Emulation.setGeolocationOverride', { latitude: 19.2073, longitude: 72.8723, accuracy: 25 })
+  // With E2E_RADAR_NEAR=1 Alice starts ~27 m from Bob's seeded position (a
+  // jump there from elsewhere would be refused by radarNearby's
+  // anti-teleport check, by design).
+  const near = process.env.E2E_RADAR_NEAR === '1'
+  await send('Emulation.setGeolocationOverride', near ? { latitude: 19.2111, longitude: 72.8734, accuracy: 10 } : { latitude: 19.2073, longitude: 72.8723, accuracy: 25 })
   await go('/radar')
   check('radar', 'radar page renders', await waitFor(`__e2e.text().length > 50`))
   check('radar', 'location acquired (emulated, local only)', await waitFor(`/Location on/i.test(__e2e.text())`, 25000), await h(`__e2e.text().slice(0,220).replace(/\\s+/g,' ')`))
-  // Secure Radar (default): with a fresh location for Bob ~27 m away, Alice
-  // gets an approximate distance from radarNearby — never coordinates.
-  if (process.env.E2E_RADAR_NEAR === '1') {
-    await send('Emulation.setGeolocationOverride', { latitude: 19.2111, longitude: 72.8734, accuracy: 10 })
-    await sleep(6500)
-    await go('/radar')
+  // Secure Radar (default): Alice gets an approximate distance for Bob from
+  // radarNearby — never coordinates.
+  if (near) {
     check('radar', 'nearby student shown with an approximate distance', await waitFor(`/(~\\d+m away|Within 50m)/.test(__e2e.text())`, 30000), await h(`(__e2e.text().match(/[^\\n]*(~\\d+m away|Within 50m)[^\\n]*/) || [''])[0]`))
   }
   await shot('radar')
