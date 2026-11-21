@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, Timestamp, where } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, Timestamp, where } from 'firebase/firestore'
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, storage } from './firebase.js'
 import { getUserProfile, getCloseFriendsOfMe } from './profileService.js'
@@ -258,9 +258,10 @@ function storyLikeDoc(storyId, uid) {
   return doc(db, 'storyLikes', `${storyId}_${uid}`)
 }
 
-export async function likeStory(storyId, uid) {
+export async function likeStory(storyId, uid, storyOwnerUid) {
   if (!storyId || !uid) return
-  await setDoc(storyLikeDoc(storyId, uid), { storyId, uid, createdAt: serverTimestamp() })
+  // storyOwnerUid lets the owner (and only the owner) see who liked it.
+  await setDoc(storyLikeDoc(storyId, uid), { storyId, uid, ...(storyOwnerUid ? { storyOwnerUid } : {}), createdAt: serverTimestamp() })
 }
 
 export async function unlikeStory(storyId, uid) {
@@ -274,10 +275,15 @@ export async function hasLikedStory(storyId, uid) {
   return snap.exists()
 }
 
+/**
+ * The like count is maintained by the server (onStoryLikeWritten) on the
+ * story document itself, so anyone who can see the story sees the count
+ * without being able to read who liked it.
+ */
 export async function getStoryLikeCount(storyId) {
   if (!storyId) return 0
-  const snap = await getCountFromServer(query(collection(db, 'storyLikes'), where('storyId', '==', storyId)))
-  return snap.data().count
+  const snap = await getDoc(doc(db, COLLECTION, storyId))
+  return snap.exists() ? Math.max(0, Number(snap.data().likesCount) || 0) : 0
 }
 
 /**

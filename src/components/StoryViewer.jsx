@@ -306,7 +306,7 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
     setLikeCount((prev) => Math.max(0, prev + (nextLiked ? 1 : -1)))
     try {
       if (nextLiked) {
-        await likeStory(current.id, currentUid)
+        await likeStory(current.id, currentUid, current.userId)
         createStoryLikeNotification({
           targetUid: current.userId,
           actorUid: currentUid,

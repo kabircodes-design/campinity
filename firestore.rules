@@ -413,8 +413,12 @@ service cloud.firestore {
           !chatIsBlocked(request.auth.uid, resource.data.userId)
         )
       );
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && notSuspended();
-      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && notSuspended();
+      // likesCount is maintained by the server (onStoryLikeWritten): a story
+      // starts at 0 and its owner can't edit the count.
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && notSuspended() &&
+        request.resource.data.get('likesCount', 0) == 0;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && notSuspended() &&
+        request.resource.data.get('likesCount', 0) == resource.data.get('likesCount', 0);
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
 
       // stories/{storyId}/comments/{commentId} — same shape and same
@@ -464,9 +468,38 @@ service cloud.firestore {
     // is allowed for the like's own owner; no update — a like is a
     // binary exists/doesn't-exist relationship, same reasoning as
     // follows/{followId} elsewhere in this file.
+    // Same audience test as stories/{storyId}'s read rule.
+    function storyVisibleToMe(storyId) {
+      let story = get(/databases/$(database)/documents/stories/$(storyId)).data;
+      return story.userId == request.auth.uid ||
+        story.visibility == 'public' ||
+        (story.visibility == 'followers' &&
+          exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + story.userId)) &&
+          !chatIsBlocked(request.auth.uid, story.userId)) ||
+        (story.visibility == 'closeFriends' &&
+          exists(/databases/$(database)/documents/users/$(story.userId)/closeFriends/$(request.auth.uid)) &&
+          !chatIsBlocked(request.auth.uid, story.userId));
+    }
+
+    // storyLikes/{storyId}_{uid} — WHO liked a story is private to the person
+    // who liked it and the story's owner. Everyone else sees only the
+    // server-maintained stories/{storyId}.likesCount. One like per person per
+    // story (deterministic id, no updates); you can only like a story you can
+    // actually see.
     match /storyLikes/{likeId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow read: if isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        resource.data.get('storyOwnerUid', '') == request.auth.uid
+      );
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid &&
+        likeId == request.resource.data.storyId + '_' + request.auth.uid &&
+        request.resource.data.keys().hasOnly(['storyId', 'uid', 'storyOwnerUid', 'createdAt']) &&
+        exists(/databases/$(database)/documents/stories/$(request.resource.data.storyId)) &&
+        storyVisibleToMe(request.resource.data.storyId) &&
+        (
+          !('storyOwnerUid' in request.resource.data) ||
+          request.resource.data.storyOwnerUid == get(/databases/$(database)/documents/stories/$(request.resource.data.storyId)).data.userId
+        );
       allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
       allow update: if false;
     }
