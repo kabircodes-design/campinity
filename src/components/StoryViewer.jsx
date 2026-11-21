@@ -126,7 +126,7 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
   // owner isn't a viewer of their own story).
   useEffect(() => {
     if (!current || isOwn || !currentUid) return
-    recordStoryView(current.id, currentUid).catch(() => {})
+    recordStoryView(current.id, currentUid, current.userId).catch(() => {})
     onViewed?.(current.id)
   }, [current?.id, isOwn, currentUid, onViewed])
 

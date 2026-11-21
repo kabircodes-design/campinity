@@ -436,9 +436,23 @@ service cloud.firestore {
     // as an unnecessary restriction for a low-sensitivity read: seeing
     // that someone viewed a public story is not private information).
     // Create restricted to the viewer recording their own view.
+    // storyViews/{storyId}_{viewerUid} — WHO viewed a story is private:
+    // readable only by the viewer (their own "seen" state) and the story's
+    // owner. storyOwnerUid is checked against the real story at creation, so
+    // it can't be pointed at someone else. Views written by older app builds
+    // (no storyOwnerUid) stay readable by their viewer only.
     match /storyViews/{viewId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && request.resource.data.viewerUid == request.auth.uid;
+      allow read: if isSignedIn() && (
+        resource.data.viewerUid == request.auth.uid ||
+        resource.data.get('storyOwnerUid', '') == request.auth.uid
+      );
+      allow create: if isSignedIn() && request.resource.data.viewerUid == request.auth.uid &&
+        viewId == request.resource.data.storyId + '_' + request.auth.uid &&
+        request.resource.data.keys().hasOnly(['storyId', 'viewerUid', 'storyOwnerUid', 'viewedAt']) &&
+        (
+          !('storyOwnerUid' in request.resource.data) ||
+          request.resource.data.storyOwnerUid == get(/databases/$(database)/documents/stories/$(request.resource.data.storyId)).data.userId
+        );
       allow update, delete: if false;
     }
 

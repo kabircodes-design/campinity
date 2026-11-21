@@ -1,6 +1,6 @@
 import { addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, Timestamp, where } from 'firebase/firestore'
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
-import { db, storage } from './firebase.js'
+import { auth, db, storage } from './firebase.js'
 import { getUserProfile, getCloseFriendsOfMe } from './profileService.js'
 import { getProfileIdentityImage } from '../avatar/profileIdentity.js'
 import { awardXP, getUserProgress, hasReachedDailyCap } from '../gamification/xpService.js'
@@ -180,11 +180,14 @@ export async function getFeedStories(viewerUid) {
  * document rather than creating a second one, satisfying "do not
  * create unnecessary documents for every render."
  */
-export async function recordStoryView(storyId, viewerUid) {
+export async function recordStoryView(storyId, viewerUid, storyOwnerUid) {
   if (!storyId || !viewerUid) return
   await setDoc(doc(db, 'storyViews', `${storyId}_${viewerUid}`), {
     storyId,
     viewerUid,
+    // Lets firestore.rules show this view to the story's owner (and only
+    // them); verified against the story document on create.
+    ...(storyOwnerUid ? { storyOwnerUid } : {}),
     viewedAt: serverTimestamp()
   })
 }
@@ -210,8 +213,11 @@ export async function getViewedStoryIds(viewerUid) {
  * profile/avatar, username/display name" requires. Bounded by however
  * many people actually viewed this one story, not an unbounded scan.
  */
-export async function getStoryViewers(storyId) {
-  const snap = await getDocs(query(collection(db, 'storyViews'), where('storyId', '==', storyId)))
+export async function getStoryViewers(storyId, ownerUid = auth.currentUser?.uid) {
+  if (!storyId || !ownerUid) return []
+  // The storyOwnerUid filter is what lets the rules prove this query only
+  // returns the caller's own stories' viewers.
+  const snap = await getDocs(query(collection(db, 'storyViews'), where('storyId', '==', storyId), where('storyOwnerUid', '==', ownerUid)))
   const views = snap.docs.map((d) => d.data())
   const enriched = await Promise.all(
     views.map(async (view) => {
