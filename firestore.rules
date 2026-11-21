@@ -572,6 +572,18 @@ service cloud.firestore {
       allow update: if isSignedIn() && request.auth.uid in resource.data.participants &&
         request.resource.data.get('requestedBy', null) == resource.data.get('requestedBy', null) &&
         (resource.data.get('type', 'direct') == 'group' || request.resource.data.participants == resource.data.participants) &&
+        // Group membership: admins manage members; anyone else may only
+        // LEAVE (the list minus exactly their own uid). An ordinary member
+        // can no longer remove everyone else or add strangers.
+        (
+          resource.data.get('type', 'direct') != 'group' ||
+          request.auth.uid in resource.data.get('admins', []) ||
+          request.resource.data.participants == resource.data.participants ||
+          (
+            request.resource.data.participants.size() == resource.data.participants.size() - 1 &&
+            request.resource.data.participants.toSet() == resource.data.participants.toSet().difference([request.auth.uid].toSet())
+          )
+        ) &&
         (
           resource.data.get('type', 'direct') != 'group' ||
           request.auth.uid in resource.data.get('admins', []) ||
@@ -609,7 +621,15 @@ service cloud.firestore {
           (onlyChanged(['deletedFor']) && request.auth.uid in request.resource.data.deletedFor)
         );
 
-      allow delete: if isSignedIn() && request.auth.uid in resource.data.participants;
+      // Hard delete only for a still-PENDING 1:1 message request, by either
+      // side (recipient declines / requester withdraws) — RequestsPage's
+      // "Delete request". Accepted conversations and groups are never
+      // deleted by a client: "Delete chat" hides it for the caller only
+      // (deletedFor), leaving other participants' history intact, and
+      // account deletion runs server-side.
+      allow delete: if isSignedIn() && request.auth.uid in resource.data.participants &&
+        resource.data.get('type', 'direct') != 'group' &&
+        resource.data.status == 'pending';
 
       // chats/{chatId}/messages/{messageId} — participant-only in every
       // direction; create requires the sender field to match the
@@ -661,7 +681,15 @@ service cloud.firestore {
             (onlyChanged(['reactions']) &&
               request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([request.auth.uid]))
           );
-        allow delete: if isSignedIn() && resource.data.senderId == request.auth.uid;
+        allow delete: if isSignedIn() && (
+          resource.data.senderId == request.auth.uid ||
+          // Declining a pending 1:1 request removes its message(s) too.
+          (
+            request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+            get(/databases/$(database)/documents/chats/$(chatId)).data.get('type', 'direct') != 'group' &&
+            get(/databases/$(database)/documents/chats/$(chatId)).data.status == 'pending'
+          )
+        );
       }
 
       // chats/{chatId}/typing/{uid} — ephemeral typing-presence only,
