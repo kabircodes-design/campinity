@@ -163,14 +163,15 @@ export async function findNearbyUserLocations(currentUid, lat, lng, { pageSize =
 }
 
 /**
- * Secure proximity (prepared; OFF unless built with VITE_SECURE_RADAR=true).
- * The Cloud Function `radarNearby` stores this user's position server-side
- * and returns only { uid, distanceMeters } for nearby, visible, non-blocked
- * people — no one else's coordinates ever reach this device. Enable only
- * after the function and the matching firestore.rules are deployed (see
- * RADAR_SECURITY_PLAN.md).
+ * Secure proximity — the DEFAULT. The Cloud Function `radarNearby` stores
+ * this user's position server-side and returns only { uid, distanceMeters }
+ * for nearby, visible, non-blocked people; no one else's coordinates ever
+ * reach this device. The release firestore.rules make radarLocations
+ * owner-read-only, so the old direct-read path below can no longer see
+ * anyone else anyway. VITE_SECURE_RADAR=false restores the legacy path,
+ * only for a build that must run against the OLD (pre-release) rules.
  */
-export const SECURE_RADAR = import.meta.env.VITE_SECURE_RADAR === 'true'
+export const SECURE_RADAR = import.meta.env.VITE_SECURE_RADAR !== 'false'
 
 // radarNearby allows one lookup per user every 5s; position updates can
 // arrive faster, so reuse the last answer briefly instead of hitting the

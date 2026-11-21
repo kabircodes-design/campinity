@@ -2778,7 +2778,9 @@ exports.createGroupCallPushNotifications = onDocumentCreated(
 const { makeRadarNearbyHandler } = require('./radar.js')
 
 exports.radarNearby = onCall({ region: 'us-central1' }, (request) =>
-  makeRadarNearbyHandler({ db: db(), FieldValue: admin.firestore.FieldValue, HttpsError })(request)
+  // FieldValue from the modular entry point: identical object in production,
+  // and (unlike admin.firestore.FieldValue) defined in the Functions emulator.
+  makeRadarNearbyHandler({ db: db(), FieldValue: require('firebase-admin/firestore').FieldValue, HttpsError })(request)
 )
 
 // ---------------------------------------------------------------------

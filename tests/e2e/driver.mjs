@@ -164,6 +164,14 @@ if (flows.includes('radar')) {
   await go('/radar')
   check('radar', 'radar page renders', await waitFor(`__e2e.text().length > 50`))
   check('radar', 'location acquired (emulated, local only)', await waitFor(`/Location on/i.test(__e2e.text())`, 25000), await h(`__e2e.text().slice(0,220).replace(/\\s+/g,' ')`))
+  // Secure Radar (default): with a fresh location for Bob ~27 m away, Alice
+  // gets an approximate distance from radarNearby — never coordinates.
+  if (process.env.E2E_RADAR_NEAR === '1') {
+    await send('Emulation.setGeolocationOverride', { latitude: 19.2111, longitude: 72.8734, accuracy: 10 })
+    await sleep(6500)
+    await go('/radar')
+    check('radar', 'nearby student shown with an approximate distance', await waitFor(`/~\\d+m away/.test(__e2e.text())`, 30000), await h(`(__e2e.text().match(/[^\\n]*~\\d+m away[^\\n]*/) || [''])[0]`))
+  }
   await shot('radar')
 }
 console.log('console exceptions:', consoleErrors.length ? consoleErrors.slice(0, 5) : 'none')
