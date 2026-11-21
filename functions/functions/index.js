@@ -2799,6 +2799,25 @@ exports.deleteMyAccount = onCall({ region: 'us-central1', timeoutSeconds: 540, m
   return accountDeletionInstance.handle(request)
 })
 
+// ---------------------------------------------------------------------
+// cleanupExpiredStories — scheduled retention for stories (see
+// storyCleanup.js): deletes stories 7 days after they expire, with their
+// views, likes, comments and media file; keeps any story with a pending
+// report until it is resolved. Idempotent and bounded per run.
+// ---------------------------------------------------------------------
+exports.cleanupExpiredStories = require('firebase-functions/v2/scheduler').onSchedule(
+  { schedule: 'every 6 hours', region: 'us-central1', timeoutSeconds: 540, memory: '512MiB' },
+  async () => {
+    const { makeStoryCleanup } = require('./storyCleanup.js')
+    const result = await makeStoryCleanup({
+      db: db(),
+      bucket: bucket(),
+      log: (msg, details) => console.error('[cleanupExpiredStories]', msg, details)
+    }).run()
+    console.log('[cleanupExpiredStories]', JSON.stringify(result))
+  }
+)
+
 exports.radarNearby = onCall({ region: 'us-central1' }, (request) =>
   // FieldValue from the modular entry point: identical object in production,
   // and (unlike admin.firestore.FieldValue) defined in the Functions emulator.

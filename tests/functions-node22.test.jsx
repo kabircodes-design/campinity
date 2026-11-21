@@ -43,6 +43,8 @@ const ADMIN_CONTROL = ['adminGetDashboard', 'adminSearchUsers', 'adminGetUserDet
 const NOTICES = ['adminListNotices', 'adminSaveNotice', 'adminSetNoticeState', 'adminDeleteNotice', 'adminUploadNoticeImage']
 // Account integrity: server-side, resumable account deletion (not deployed).
 const ACCOUNT = ['deleteMyAccount']
+// Data retention: scheduled cleanup (not deployed).
+const RETENTION = ['cleanupExpiredStories']
 const DEVICE_AUTH = ['adminLoginFinish', 'adminGetCapabilities', 'adminEnrollDeviceStart', 'adminEnrollDeviceFinish', 'adminListDevices', 'adminRevokeDevice', 'adminCreateEnrollmentCode']
 
 describe(`crypto output is identical to Node 20 (running on ${process.version})`, () => {
@@ -80,8 +82,8 @@ describe('Functions codebase loads and is unchanged in shape', () => {
   const mod = require(`${FUNCTIONS_DIR}/index.js`)
   const names = Object.keys(mod).sort()
 
-  test('exports exactly the 39 committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board and 1 account-deletion ones', () => {
-    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT].sort())
+  test('exports exactly the 39 committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion and 1 retention ones', () => {
+    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION].sort())
   })
   test('every export is a 2nd-gen function in us-central1', () => {
     for (const name of names) {
@@ -91,9 +93,10 @@ describe('Functions codebase loads and is unchanged in shape', () => {
       expect(ep.region, name).toEqual(['us-central1'])
     }
   })
-  test('trigger mix: 56 callable + 3 Firestore onCreate', () => {
+  test('trigger mix: 56 callable + 3 Firestore onCreate + 1 scheduled', () => {
     const callable = names.filter((n) => mod[n].__endpoint.callableTrigger).length
     const events = names.filter((n) => mod[n].__endpoint.eventTrigger).length
-    expect({ callable, events }).toEqual({ callable: 56, events: 3 })
+    const scheduled = names.filter((n) => mod[n].__endpoint.scheduleTrigger).length
+    expect({ callable, events, scheduled }).toEqual({ callable: 56, events: 3, scheduled: 1 })
   })
 })
