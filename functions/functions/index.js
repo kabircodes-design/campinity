@@ -45,7 +45,24 @@
  *      failure.
  */
 
-const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https')
+const { onCall: baseOnCall, onRequest, HttpsError } = require('firebase-functions/v2/https')
+
+// ---------------------------------------------------------------------
+// App Check for app callables (docs/APP_CHECK_ROLLOUT.md). OFF until the
+// owner approves: set APP_CHECK_ENFORCE=true in functions/.env.<project>.
+// While off, a small sample of calls WITHOUT an App Check token is logged
+// ("appCheck":"missing") so readiness can be measured before enforcing.
+// Admin-app functions use onAdminCall instead: they already require the
+// device-bound admin signature, and the admin APK has no App Check provider.
+// ---------------------------------------------------------------------
+const APP_CHECK_ENFORCE = process.env.APP_CHECK_ENFORCE === 'true'
+function onCall(opts, handler) {
+  return baseOnCall({ ...opts, enforceAppCheck: APP_CHECK_ENFORCE }, (request) => {
+    if (!APP_CHECK_ENFORCE && !request.app && Math.random() < 0.02) console.log(JSON.stringify({ appCheck: 'missing', sampled: true }))
+    return handler(request)
+  })
+}
+const onAdminCall = baseOnCall
 const { onDocumentCreated, onDocumentDeleted, onDocumentWritten } = require('firebase-functions/v2/firestore')
 const { setGlobalOptions } = require('firebase-functions/v2')
 const admin = require('firebase-admin')
@@ -236,7 +253,7 @@ async function handleModerateProfilePhoto(request) {
  * server round-trip per privileged action just to know whether to
  * show the admin nav item at all.
  */
-exports.checkAdminStatus = onCall({ region: 'us-central1' }, async (request) => {
+exports.checkAdminStatus = onAdminCall({ region: 'us-central1' }, async (request) => {
   const uid = request.auth?.uid
   if (!uid) {
     throw new HttpsError('unauthenticated', 'You need to be signed in.')
@@ -308,7 +325,7 @@ function hashPasscode(passcode, salt) {
  * V1 UI per "keep it simple," but the function itself supports it
  * safely since it's already gated by requirePlatformAdmin either way).
  */
-exports.setAdminPasscode = onCall({ region: 'us-central1' }, async (request) => {
+exports.setAdminPasscode = onAdminCall({ region: 'us-central1' }, async (request) => {
   const uid = request.auth?.uid
   if (!uid) {
     throw new HttpsError('unauthenticated', 'You need to be signed in.')
@@ -345,7 +362,7 @@ exports.setAdminPasscode = onCall({ region: 'us-central1' }, async (request) => 
  * "Enter your admin passcode" lock screen, without ever revealing
  * anything about the passcode itself.
  */
-exports.checkAdminPasscodeExists = onCall({ region: 'us-central1' }, async (request) => {
+exports.checkAdminPasscodeExists = onAdminCall({ region: 'us-central1' }, async (request) => {
   const uid = request.auth?.uid
   if (!uid) {
     throw new HttpsError('unauthenticated', 'You need to be signed in.')
@@ -379,7 +396,7 @@ exports.checkAdminPasscodeExists = onCall({ region: 'us-central1' }, async (requ
  * platformAdmin provide meaningful practical friction without adding
  * new moving parts.
  */
-exports.verifyAdminPasscode = onCall({ region: 'us-central1' }, async (request) => {
+exports.verifyAdminPasscode = onAdminCall({ region: 'us-central1' }, async (request) => {
   const uid = request.auth?.uid
   if (!uid) {
     throw new HttpsError('unauthenticated', 'You need to be signed in.')
@@ -499,7 +516,7 @@ function deviceAuth() {
  * be able to open /admin." Only reveals whether setup has happened,
  * never anything about the password itself.
  */
-exports.checkAdminPasswordExists = onCall({ region: 'us-central1' }, async (request) => {
+exports.checkAdminPasswordExists = onAdminCall({ region: 'us-central1' }, async (request) => {
   if (!request.auth?.uid) {
     throw new HttpsError('unauthenticated', 'You need to be signed in.')
   }
@@ -521,7 +538,7 @@ exports.checkAdminPasswordExists = onCall({ region: 'us-central1' }, async (requ
  * requested, and adding one now would be exactly the
  * over-engineering the brief warns against).
  */
-exports.setAdminPassword = onCall({ region: 'us-central1' }, async (request) => {
+exports.setAdminPassword = onAdminCall({ region: 'us-central1' }, async (request) => {
   console.log('[setAdminPassword][1] callable entered')
   const uid = request.auth?.uid
   if (!uid) {
@@ -576,18 +593,18 @@ exports.setAdminPassword = onCall({ region: 'us-central1' }, async (request) => 
  * short-lived session token. This token, not any Firebase role, is
  * what every subsequent privileged admin action actually requires.
  */
-exports.adminLogin = onCall({ region: 'us-central1' }, (request) => deviceAuth().login(request))
+exports.adminLogin = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().login(request))
 
 /**
  * Step 2 of admin sign-in: the enrolled device signs the single-use
  * challenge from adminLogin; only then is a session issued.
  */
-exports.adminLoginFinish = onCall({ region: 'us-central1' }, (request) => deviceAuth().loginFinish(request))
+exports.adminLoginFinish = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().loginFinish(request))
 
 /**
  * adminLogout — explicit session invalidation (session stored hashed).
  */
-exports.adminLogout = onCall({ region: 'us-central1' }, (request) => deviceAuth().logout(request))
+exports.adminLogout = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().logout(request))
 
 /**
  * adminResolveReport — the first real privileged admin action built
@@ -603,7 +620,7 @@ exports.adminLogout = onCall({ region: 'us-central1' }, (request) => deviceAuth(
  * (reporterUid, targetType, status, reviewedBy, reviewedAt,
  * moderationAction) — not invented independently of it.
  */
-exports.adminResolveReport = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminResolveReport = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, reportId, status, moderationAction } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
 
@@ -657,7 +674,7 @@ exports.adminResolveReport = onCall({ region: 'us-central1' }, async (request) =
  * the read side silently broken for exactly the audience this whole
  * pivot was for.
  */
-exports.adminListReports = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListReports = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, status, pageSize, cursor } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
 
@@ -864,7 +881,7 @@ async function applyModerationReputationPenalty(uid, status) {
  * so AdminOverviewPage.jsx's older-if-not-yet-redeployed callers keep
  * working exactly as before.
  */
-exports.adminGetOverviewCounts = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminGetOverviewCounts = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
 
@@ -941,7 +958,7 @@ exports.adminGetOverviewCounts = onCall({ region: 'us-central1' }, async (reques
  * fallback — a genuinely pending request for a not-yet-verified user is
  * completely unaffected.
  */
-exports.adminListVerificationRequests = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListVerificationRequests = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
@@ -1017,7 +1034,7 @@ exports.adminListVerificationRequests = onCall({ region: 'us-central1' }, async 
  * whatever `documentPath` already points at, regardless of when it was
  * submitted.
  */
-exports.adminGetVerificationDocumentUrl = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminGetVerificationDocumentUrl = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, documentPath } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   if (!documentPath || typeof documentPath !== 'string') {
@@ -1049,7 +1066,7 @@ exports.adminGetVerificationDocumentUrl = onCall({ region: 'us-central1' }, asyn
   }
 })
 
-exports.adminReviewVerificationRequest = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminReviewVerificationRequest = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, requestId, decision, reason } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!requestId || !['approved', 'rejected'].includes(decision)) {
@@ -1144,7 +1161,7 @@ async function sendSystemNotification(uid, data) {
   }
 }
 
-exports.adminListAchievementSubmissions = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListAchievementSubmissions = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, status, pageSize } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
@@ -1196,7 +1213,7 @@ exports.adminListAchievementSubmissions = onCall({ region: 'us-central1' }, asyn
   }
 })
 
-exports.adminReviewAchievementSubmission = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminReviewAchievementSubmission = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, uid, submissionId, decision, reason } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!uid || !submissionId || !['approved', 'rejected'].includes(decision)) {
@@ -1308,7 +1325,7 @@ function parseLocationServer(location) {
   return { city: '', state: '' }
 }
 
-exports.adminListCollegeRequests = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListCollegeRequests = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
@@ -1322,7 +1339,7 @@ exports.adminListCollegeRequests = onCall({ region: 'us-central1' }, async (requ
   }
 })
 
-exports.adminReviewCollegeRequest = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminReviewCollegeRequest = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, requestId, decision } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!requestId || !['approved', 'rejected'].includes(decision)) {
@@ -1387,7 +1404,7 @@ exports.adminReviewCollegeRequest = onCall({ region: 'us-central1' }, async (req
  * cases outside the normal queue, does).
  * =====================================================================
  */
-exports.adminSetUserVerification = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminSetUserVerification = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, uid, verified } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!uid || typeof verified !== 'boolean') {
@@ -1460,7 +1477,7 @@ exports.adminSetUserVerification = onCall({ region: 'us-central1' }, async (requ
  * system, just a richer action available on the same data.
  * =====================================================================
  */
-exports.adminModerateContent = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminModerateContent = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, reportId, moderationAction, targetType, targetId, targetOwnerUid, parentPostId } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   const VALID_ACTIONS = ['resolved', 'dismissed', 'content_removed', 'restricted', 'suspended']
@@ -1536,7 +1553,7 @@ exports.adminModerateContent = onCall({ region: 'us-central1' }, async (request)
  * status-based over destructive moderation.
  * =====================================================================
  */
-exports.adminListLostFound = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListLostFound = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, status, pageSize } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
@@ -1555,7 +1572,7 @@ exports.adminListLostFound = onCall({ region: 'us-central1' }, async (request) =
   }
 })
 
-exports.adminModerateLostFoundItem = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminModerateLostFoundItem = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, itemId, action } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!itemId || !['remove', 'restore'].includes(action)) {
@@ -1603,7 +1620,7 @@ exports.adminModerateLostFoundItem = onCall({ region: 'us-central1' }, async (re
  * Lost & Found above.
  * =====================================================================
  */
-exports.adminListMarketplaceProducts = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListMarketplaceProducts = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
@@ -1626,7 +1643,7 @@ exports.adminListMarketplaceProducts = onCall({ region: 'us-central1' }, async (
   }
 })
 
-exports.adminModerateProduct = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminModerateProduct = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, productId, action } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!productId || !['hide', 'unhide'].includes(action)) {
@@ -1674,7 +1691,7 @@ exports.adminModerateProduct = onCall({ region: 'us-central1' }, async (request)
  * existing report — same field, same allowed values, no new schema.
  * =====================================================================
  */
-exports.adminSetUserModerationStatus = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminSetUserModerationStatus = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, uid, status } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   const VALID_STATUSES = ['active', 'restricted', 'suspended']
@@ -1726,7 +1743,7 @@ exports.adminSetUserModerationStatus = onCall({ region: 'us-central1' }, async (
  * Admin SDK instead of duplicating a second moderation model.
  * =====================================================================
  */
-exports.adminListCommunities = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListCommunities = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
@@ -1741,7 +1758,7 @@ exports.adminListCommunities = onCall({ region: 'us-central1' }, async (request)
 })
 
 /** Members of one community, newest first, enriched with displayName/username the same way adminListVerificationRequests enriches its queue. */
-exports.adminListCommunityMembers = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListCommunityMembers = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, communityId, pageSize } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   if (!communityId) throw new HttpsError('invalid-argument', 'Missing communityId.')
@@ -1776,7 +1793,7 @@ exports.adminListCommunityMembers = onCall({ region: 'us-central1' }, async (req
   }
 })
 
-exports.adminModerateCommunityMember = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminModerateCommunityMember = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, communityId, targetUid, action } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   const VALID_ACTIONS = ['remove', 'ban', 'unban']
@@ -1868,7 +1885,7 @@ exports.adminModerateCommunityMember = onCall({ region: 'us-central1' }, async (
  *   per-user fan-out below is byte-for-byte the same batched write this
  *   function already did.
  */
-exports.adminSendNotification = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminSendNotification = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, message, targetUsername, collegeId, title, pinned, priority, expiresAt } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   const trimmed = (message || '').trim()
@@ -1946,7 +1963,7 @@ exports.adminSendNotification = onCall({ region: 'us-central1' }, async (request
 })
 
 /** Toggle pin on a campus announcement — same admin-session pattern as every other admin write here. */
-exports.adminSetAnnouncementPinned = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminSetAnnouncementPinned = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, announcementId, pinned } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!announcementId) throw new HttpsError('invalid-argument', 'Missing announcementId.')
@@ -1971,7 +1988,7 @@ exports.adminSetAnnouncementPinned = onCall({ region: 'us-central1' }, async (re
 })
 
 /** Remove a campus announcement — the notifications already sent are unaffected, only the persisted "Campus Notice" record is deleted. */
-exports.adminDeleteAnnouncement = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminDeleteAnnouncement = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, announcementId } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!announcementId) throw new HttpsError('invalid-argument', 'Missing announcementId.')
@@ -1993,7 +2010,7 @@ exports.adminDeleteAnnouncement = onCall({ region: 'us-central1' }, async (reque
 })
 
 /** adminListAuditLog — read side of logAdminAction() above, the actual "Audit Log" admin section. */
-exports.adminListAuditLog = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListAuditLog = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize, cursor } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 50, 1), 200)
@@ -2896,13 +2913,13 @@ function contentModeration() {
 }
 const EVIDENCE_URL_TTL_MS = 5 * 60 * 1000
 
-exports.adminListEvidence = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminListEvidence = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, targetType, limit } = request.data || {}
   await requireValidAdminSession(sessionToken, request)
   return { cases: await evidenceStore().list({ limit: Number(limit) || 50, targetType: typeof targetType === 'string' ? targetType : null }) }
 })
 
-exports.adminGetEvidence = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminGetEvidence = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, caseId } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!caseId || typeof caseId !== 'string') throw new HttpsError('invalid-argument', 'Missing caseId.')
@@ -2919,7 +2936,7 @@ exports.adminGetEvidence = onCall({ region: 'us-central1' }, async (request) => 
   return { evidence: { ...record, media } }
 })
 
-exports.adminSetEvidenceHold = onCall({ region: 'us-central1' }, async (request) => {
+exports.adminSetEvidenceHold = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, caseId, hold, reason } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   if (!caseId || typeof hold !== 'boolean') throw new HttpsError('invalid-argument', 'Missing caseId or hold.')
@@ -3047,22 +3064,22 @@ const adminControl = () => makeAdminControlHandlers({
   }
 })
 
-exports.adminGetDashboard = onCall({ region: 'us-central1', timeoutSeconds: 120 }, (request) => adminControl().getDashboard(request))
-exports.adminSearchUsers = onCall({ region: 'us-central1' }, (request) => adminControl().searchUsers(request))
-exports.adminGetUserDetail = onCall({ region: 'us-central1' }, (request) => adminControl().getUserDetail(request))
-exports.adminGetReportContext = onCall({ region: 'us-central1' }, (request) => adminControl().getReportContext(request))
-exports.adminGetSystemHealth = onCall({ region: 'us-central1' }, (request) => adminControl().getSystemHealth(request))
+exports.adminGetDashboard = onAdminCall({ region: 'us-central1', timeoutSeconds: 120 }, (request) => adminControl().getDashboard(request))
+exports.adminSearchUsers = onAdminCall({ region: 'us-central1' }, (request) => adminControl().searchUsers(request))
+exports.adminGetUserDetail = onAdminCall({ region: 'us-central1' }, (request) => adminControl().getUserDetail(request))
+exports.adminGetReportContext = onAdminCall({ region: 'us-central1' }, (request) => adminControl().getReportContext(request))
+exports.adminGetSystemHealth = onAdminCall({ region: 'us-central1' }, (request) => adminControl().getSystemHealth(request))
 
 // ===================================================================
 // ADMIN DEVICE AUTHORIZATION (adminDevice.js) — enrollment, device
 // management and a public capability probe.
 // ===================================================================
-exports.adminGetCapabilities = onCall({ region: 'us-central1' }, () => deviceAuth().getCapabilities())
-exports.adminEnrollDeviceStart = onCall({ region: 'us-central1' }, (request) => deviceAuth().enrollStart(request))
-exports.adminEnrollDeviceFinish = onCall({ region: 'us-central1' }, (request) => deviceAuth().enrollFinish(request))
-exports.adminListDevices = onCall({ region: 'us-central1' }, (request) => deviceAuth().listDevices(request))
-exports.adminRevokeDevice = onCall({ region: 'us-central1' }, (request) => deviceAuth().revokeDevice(request))
-exports.adminCreateEnrollmentCode = onCall({ region: 'us-central1' }, (request) => deviceAuth().createEnrollmentCode(request))
+exports.adminGetCapabilities = onAdminCall({ region: 'us-central1' }, () => deviceAuth().getCapabilities())
+exports.adminEnrollDeviceStart = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().enrollStart(request))
+exports.adminEnrollDeviceFinish = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().enrollFinish(request))
+exports.adminListDevices = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().listDevices(request))
+exports.adminRevokeDevice = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().revokeDevice(request))
+exports.adminCreateEnrollmentCode = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().createEnrollmentCode(request))
 
 // ===================================================================
 // CAMPINITY NOTICE BOARD (notices.js) — admin-published, audience-targeted
@@ -3077,8 +3094,8 @@ function notices() {
   }
   return noticeHandlers
 }
-exports.adminListNotices = onCall({ region: 'us-central1' }, (request) => notices().listNotices(request))
-exports.adminSaveNotice = onCall({ region: 'us-central1' }, (request) => notices().saveNotice(request))
-exports.adminSetNoticeState = onCall({ region: 'us-central1' }, (request) => notices().setNoticeState(request))
-exports.adminDeleteNotice = onCall({ region: 'us-central1' }, (request) => notices().deleteNotice(request))
-exports.adminUploadNoticeImage = onCall({ region: 'us-central1' }, (request) => notices().uploadNoticeImage(request))
+exports.adminListNotices = onAdminCall({ region: 'us-central1' }, (request) => notices().listNotices(request))
+exports.adminSaveNotice = onAdminCall({ region: 'us-central1' }, (request) => notices().saveNotice(request))
+exports.adminSetNoticeState = onAdminCall({ region: 'us-central1' }, (request) => notices().setNoticeState(request))
+exports.adminDeleteNotice = onAdminCall({ region: 'us-central1' }, (request) => notices().deleteNotice(request))
+exports.adminUploadNoticeImage = onAdminCall({ region: 'us-central1' }, (request) => notices().uploadNoticeImage(request))

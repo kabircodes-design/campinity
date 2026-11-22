@@ -61,4 +61,10 @@ if (import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true
   console.warn('[Campinity] Using LOCAL Firebase emulators (test environment).');
 }
 
+// App Check (monitoring only until enforcement is approved). Skipped with
+// the emulators; a no-op unless a reCAPTCHA Enterprise site key is set.
+if (!(import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true')) {
+  import('./appCheck.js').then(({ setupAppCheck }) => setupAppCheck(app)).catch(() => {});
+}
+
 export default app;
