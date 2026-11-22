@@ -48,6 +48,8 @@ describe('migrate-public-email.cjs', () => {
     expect(r.stdout).toMatch(/conflict:private-email-differs: 1/)
     expect(r.stdout).toMatch(/u4 \(private-email-differs\)/) // uid only, for manual review
     expect(r.stdout).toMatch(/Nothing was written/)
+    expect(r.stdout).toMatch(/accounts whose email is currently public: 3/)
+    expect(r.stdout).toMatch(/credentials=emulator/)
     noEmailsIn(r.stdout + r.stderr)
     expect(await priv('u1')).toBeUndefined()
     expect(await pub('u1')).toBe('one@campus.test')

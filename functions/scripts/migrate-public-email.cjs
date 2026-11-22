@@ -18,8 +18,9 @@
  *   - Writing needs BOTH --execute and --confirm=<projectId>.
  *   - Never prints email addresses (counts and uids only).
  *   - Pages through users by document id, 300 at a time; batched writes.
- *   - Requires Admin credentials (GOOGLE_APPLICATION_CREDENTIALS) — it does
- *     not use any app/client credentials.
+ *   - Credentials (first that works): --emulator=<host:port>; Application
+ *     Default Credentials (gcloud auth application-default login); the
+ *     Firebase CLI login on this machine (firebase login). Never printed.
  *
  * Usage (from the repo root):
  *   node functions/scripts/migrate-public-email.cjs --project=campinity-app --phase=copy
@@ -41,7 +42,8 @@ function parseArgs(argv) {
     project: typeof args.project === 'string' ? args.project : null,
     phase: args.phase,
     execute: args.execute === true,
-    confirm: typeof args.confirm === 'string' ? args.confirm : null
+    confirm: typeof args.confirm === 'string' ? args.confirm : null,
+    emulator: typeof args.emulator === 'string' ? args.emulator : null
   }
 }
 
@@ -83,13 +85,13 @@ async function main() {
     throw new Error(`Refusing to write: add --confirm=${opts.project} to confirm the target project.`)
   }
 
-  // firebase-admin from the Functions package (not an app dependency).
-  const admin = require(path.join(__dirname, '..', 'functions', 'node_modules', 'firebase-admin'))
-  admin.initializeApp({ projectId: opts.project })
-  const db = admin.firestore()
-  const { FieldValue, FieldPath } = admin.firestore
+  // Credentials: --emulator, Application Default Credentials, or the
+  // Firebase CLI login (lib/firestoreForScripts.cjs). Never printed.
+  const { firestoreForScripts } = require(path.join(__dirname, 'lib', 'firestoreForScripts.cjs'))
+  const { db, kind } = firestoreForScripts({ project: opts.project, emulator: opts.emulator })
+  const { FieldValue, FieldPath } = require(path.join(__dirname, '..', 'functions', 'node_modules', '@google-cloud', 'firestore'))
 
-  console.log(`${writing ? 'EXECUTING' : 'DRY RUN'} phase=${opts.phase} project=${opts.project}`)
+  console.log(`${writing ? 'EXECUTING' : 'DRY RUN'} phase=${opts.phase} project=${opts.project} credentials=${kind}`)
   const totals = {}
   const flagged = []
   let last = null
@@ -126,7 +128,9 @@ async function main() {
     if (page.size < PAGE_SIZE) break
   }
 
+  const exposed = (totals.copy || 0) + (totals['skip:already-copied'] || 0) + (totals['conflict:private-email-differs'] || 0) + (totals.remove || 0) + (totals['blocked:no-private-copy'] || 0) + (totals['blocked:copy-mismatch'] || 0)
   console.log('Result (counts only — no email addresses are printed):')
+  if (opts.phase !== 'restore') console.log(`  accounts whose email is currently public: ${exposed}`)
   Object.entries(totals).forEach(([k, v]) => console.log(`  ${k}: ${v}`))
   if (flagged.length) {
     console.log(`Needs manual review (${flagged.length}) — not changed:`)
