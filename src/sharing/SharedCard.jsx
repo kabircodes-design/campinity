@@ -4,6 +4,7 @@ import { Heart, ImageOff, Play } from 'lucide-react'
 import { getPostById } from '../firebase/postService.js'
 import { getStoryById } from '../firebase/storyService.js'
 import { getCanonicalUrl } from './shareTypes.js'
+import { PrivateMedia } from '../media/privateMedia.jsx'
 
 /**
  * ONE reusable component, registry-driven by message.type. Adding a
@@ -83,10 +84,10 @@ const SHARE_REGISTRY = {
       >
         <div className="relative w-full h-32 bg-gray-900">
           {story.mediaType === 'image' ? (
-            <img src={story.mediaUrl} alt="" className="w-full h-full object-cover" />
+            <PrivateMedia source={story.storagePath || story.mediaUrl} alt="" className="w-full h-full object-cover" />
           ) : (
             <>
-              <video src={story.mediaUrl} muted playsInline className="w-full h-full object-cover" />
+              <PrivateMedia kind="video" source={story.storagePath || story.mediaUrl} muted playsInline className="w-full h-full object-cover" />
               <span className="absolute inset-0 flex items-center justify-center bg-black/20">
                 <Play className="w-6 h-6 text-white" fill="white" />
               </span>

@@ -399,7 +399,26 @@ service cloud.firestore {
       // now genuinely fails at the rules layer instead of just not
       // being surfaced by the feed query.
     match /stories/{storyId} {
-      allow read: if isSignedIn() && (
+      // Single-story reads enforce blocks in BOTH directions for every
+      // audience, including public stories.
+      allow get: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (resource.data.visibility == 'public' && !chatIsBlocked(request.auth.uid, resource.data.userId)) ||
+        (
+          resource.data.visibility == 'followers' &&
+          exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + resource.data.userId)) &&
+          !chatIsBlocked(request.auth.uid, resource.data.userId)
+        ) ||
+        (
+          resource.data.visibility == 'closeFriends' &&
+          exists(/databases/$(database)/documents/users/$(resource.data.userId)/closeFriends/$(request.auth.uid)) &&
+          !chatIsBlocked(request.auth.uid, resource.data.userId)
+        )
+      );
+      // Feed QUERIES can't evaluate a per-owner block lookup (rules must be
+      // provable from the query), so public stories stay listable; their
+      // MEDIA is still refused to blocked users by getPrivateMediaUrls.
+      allow list: if isSignedIn() && (
         resource.data.visibility == 'public' ||
         resource.data.userId == request.auth.uid ||
         (
@@ -472,7 +491,7 @@ service cloud.firestore {
     function storyVisibleToMe(storyId) {
       let story = get(/databases/$(database)/documents/stories/$(storyId)).data;
       return story.userId == request.auth.uid ||
-        story.visibility == 'public' ||
+        (story.visibility == 'public' && !chatIsBlocked(request.auth.uid, story.userId)) ||
         (story.visibility == 'followers' &&
           exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + story.userId)) &&
           !chatIsBlocked(request.auth.uid, story.userId)) ||

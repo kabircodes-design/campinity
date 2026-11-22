@@ -2,6 +2,17 @@ import { useEffect, useState } from 'react'
 import { Download, FileText, X } from 'lucide-react'
 import { getChatMediaMessages } from '../firebase/chatService.js'
 import { useBackToClose } from '../navigation/overlayBackStack.js'
+import { usePrivateMediaUrl } from '../media/privateMedia.jsx'
+
+// Private media: each tile resolves its own short-lived URL (batched).
+function PrivateLink({ source, children, ...props }) {
+  const { url } = usePrivateMediaUrl(source)
+  return (
+    <a href={url || undefined} aria-disabled={!url} target="_blank" rel="noopener noreferrer" {...props}>
+      {children(url)}
+    </a>
+  )
+}
 
 function formatFileSize(bytes) {
   if (!bytes) return ''
@@ -67,15 +78,9 @@ export default function ChatMediaModal({ chatId, onClose }) {
                   <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Photos</p>
                   <div className="grid grid-cols-3 gap-1.5">
                     {images.map((m) => (
-                      <a
-                        key={m.id}
-                        href={m.imageUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="aspect-square rounded-lg overflow-hidden bg-gray-100"
-                      >
-                        <img src={m.imageUrl} alt="" className="w-full h-full object-cover" />
-                      </a>
+                      <PrivateLink key={m.id} source={m.imageUrl} className="aspect-square rounded-lg overflow-hidden bg-gray-100">
+                        {(url) => url && <img src={url} alt="" className="w-full h-full object-cover" />}
+                      </PrivateLink>
                     ))}
                   </div>
                 </div>
@@ -85,13 +90,13 @@ export default function ChatMediaModal({ chatId, onClose }) {
                   <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Files</p>
                   <div className="space-y-1.5">
                     {files.map((m) => (
-                      <a
+                      <PrivateLink
                         key={m.id}
-                        href={m.fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        source={m.fileUrl}
                         className="flex items-center gap-2.5 rounded-xl border border-gray-100 px-3 py-2.5 hover:bg-gray-50 transition-colors duration-150"
                       >
+                        {() => (
+                        <>
                         <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
                           <FileText className="w-4 h-4" />
                         </span>
@@ -100,7 +105,9 @@ export default function ChatMediaModal({ chatId, onClose }) {
                           <p className="text-[11px] text-gray-400">{formatFileSize(m.fileSize)}</p>
                         </div>
                         <Download className="w-4 h-4 text-gray-300 flex-shrink-0" />
-                      </a>
+                        </>
+                        )}
+                      </PrivateLink>
                     ))}
                   </div>
                 </div>

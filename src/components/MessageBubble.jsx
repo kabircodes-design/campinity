@@ -19,6 +19,7 @@ import {
   X
 } from 'lucide-react'
 import SharedCard from '../sharing/SharedCard.jsx'
+import { usePrivateMediaUrl } from '../media/privateMedia.jsx'
 import { useSystemBarsOverride } from '../theme/systemBars.js'
 
 const REACTION_EMOJIS = ['❤️', '😂', '👍', '😮', '😢', '🙏']
@@ -77,7 +78,10 @@ let currentlyPlayingAudioEl = null
  * still be undecodable WebM — they now fail the same honest way (retry
  * state below) rather than erroring out from an extra runtime hack.
  */
-function VoiceMessagePlayer({ url, isMine, durationSec }) {
+function VoiceMessagePlayer({ url: source, isMine, durationSec }) {
+  // Private media: the message stores a Storage path (or a legacy link);
+  // play through a short-lived, server-authorised URL.
+  const { url } = usePrivateMediaUrl(source)
   const audioRef = useRef(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -221,6 +225,9 @@ export default function MessageBubble({
   useSystemBarsOverride('dark', enlarged)
   const [imageLoaded, setImageLoaded] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
+  // Private media → short-lived URLs (see src/media/privateMedia.jsx).
+  const image = usePrivateMediaUrl(type === 'image' ? message.imageUrl : null)
+  const file = usePrivateMediaUrl(type === 'file' ? message.fileUrl : null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(message.text || '')
@@ -456,7 +463,8 @@ export default function MessageBubble({
           ) : type === 'file' ? (
             <div>
               <a
-                href={message.fileUrl}
+                href={file.url || undefined}
+                aria-disabled={!file.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 -mx-1 transition-colors duration-200 ${
@@ -480,20 +488,22 @@ export default function MessageBubble({
             <VoiceMessagePlayer url={message.fileUrl} isMine={isMine} durationSec={message.durationSec} />
           ) : type === 'image' ? (
             <div>
-              {imageFailed ? (
+              {imageFailed || image.failed ? (
                 <div className="w-48 h-32 rounded-xl flex items-center justify-center bg-black/10 text-xs">
                   Couldn't load image
                 </div>
               ) : (
                 <button type="button" onClick={() => setEnlarged(true)} className="block relative">
                   {!imageLoaded && <div className="w-48 h-32 rounded-xl bg-black/10 animate-pulse" />}
+                  {image.url && (
                   <img
-                    src={message.imageUrl}
+                    src={image.url}
                     alt=""
                     onLoad={() => setImageLoaded(true)}
                     onError={() => setImageFailed(true)}
                     className={`max-w-[220px] rounded-xl ${imageLoaded ? 'block' : 'hidden'}`}
                   />
+                  )}
                 </button>
               )}
               {message.text && (
@@ -569,7 +579,7 @@ export default function MessageBubble({
             >
               <X className="w-6 h-6" />
             </button>
-            <img src={message.imageUrl} alt="" className="max-w-full max-h-full object-contain rounded-lg" />
+            {image.url && <img src={image.url} alt="" className="max-w-full max-h-full object-contain rounded-lg" />}
           </div>,
           document.body
         )}

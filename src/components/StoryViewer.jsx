@@ -26,6 +26,7 @@ import VerificationGate from '../access/VerificationGate.jsx'
 import { FEATURES } from '../access/permissions.js'
 import { useSystemBarsOverride } from '../theme/systemBars.js'
 import { useBackToClose } from '../navigation/overlayBackStack.js'
+import { PrivateMedia, usePrivateMediaUrl } from '../media/privateMedia.jsx'
 
 const STORY_DURATION_MS = 5000
 
@@ -82,6 +83,12 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
   const group = groups[groupIndex]
   const stories = group?.stories || []
   const current = stories[index]
+  // Private media: a short-lived URL from the server (audience + blocks
+  // checked); never the stored permanent link.
+  const media = usePrivateMediaUrl(current ? current.storagePath || current.mediaUrl : null)
+  useEffect(() => {
+    if (media.failed) setMediaStatus('error')
+  }, [media.failed, current?.id])
   const currentUid = auth.currentUser?.uid
   // Always-black full-screen viewer: light status/navigation-bar icons
   // regardless of the app theme while a story is showing.
@@ -346,7 +353,7 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
         sharedPayload: {
           referenceId: current.id,
           referenceType: 'story',
-          preview: { title: `${group.label}'s story`, image: current.mediaType === 'image' ? current.mediaUrl : null }
+          preview: { title: `${group.label}'s story`, image: current.mediaType === 'image' ? current.storagePath || current.mediaUrl : null }
         }
       })
       setReplyText('')
@@ -401,7 +408,7 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
             ) : current.mediaType === 'video' ? (
               <video
                 key={current.id}
-                src={current.mediaUrl}
+                src={media.url || undefined}
                 autoPlay
                 muted
                 playsInline
@@ -414,7 +421,7 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
             ) : (
               <img
                 key={current.id}
-                src={current.mediaUrl}
+                src={media.url || undefined}
                 alt=""
                 onLoad={() => setMediaStatus('ready')}
                 onError={() => setMediaStatus('error')}
@@ -435,9 +442,9 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
               rendered visibly, never more than one story ahead. */}
           {nextStory && (
             nextStory.mediaType === 'video' ? (
-              <video src={nextStory.mediaUrl} preload="auto" muted className="hidden" aria-hidden="true" />
+              <PrivateMedia kind="video" source={nextStory.storagePath || nextStory.mediaUrl} preload="auto" muted className="hidden" aria-hidden="true" />
             ) : (
-              <img src={nextStory.mediaUrl} alt="" className="hidden" aria-hidden="true" />
+              <PrivateMedia source={nextStory.storagePath || nextStory.mediaUrl} alt="" className="hidden" aria-hidden="true" />
             )
           )}
 

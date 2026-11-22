@@ -53,6 +53,7 @@ import { useMessages } from '../hooks/useMessages.js'
 import { useCallActions } from '../context/CallContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { displayNameOf } from '../identity/identity.js'
+import { PrivateMedia } from '../media/privateMedia.jsx'
 
 function dayLabelFor(timestamp) {
   if (!timestamp?.toDate) return ''
@@ -526,7 +527,7 @@ export default function ChatPage() {
                     <>
                       <button type="button" onClick={() => navigate(`/messages/${chatId}/info`)} className="flex items-center gap-2 flex-1 min-w-0 text-left">
                         {chat?.groupAvatar ? (
-                          <img src={chat.groupAvatar} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
+                          <PrivateMedia source={chat.groupAvatar} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center flex-shrink-0">
                             <Users className="w-4 h-4 text-white" />

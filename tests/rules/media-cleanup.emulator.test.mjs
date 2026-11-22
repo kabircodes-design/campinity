@@ -79,6 +79,14 @@ describe('messages', () => {
     expect(r.deleted).toEqual([])
     expect(bucket.files.has('chatMedia/c1/bob/bob.jpg')).toBe(true)
   })
+  test('new messages store a bare Storage path: cleaned up the same way, same safety checks', async () => {
+    const r = await mc.onMessageDeleted({ chatId: 'c1', messageId: 'p1', data: { senderId: 'alice', imageUrl: 'chatMedia/c1/alice/photo.jpg', fileUrl: 'chatMedia/c1/bob/bob.jpg' } })
+    expect(r.deleted).toEqual(['chatMedia/c1/alice/photo.jpg'])
+    expect(bucket.files.has('chatMedia/c1/bob/bob.jpg')).toBe(true)
+    await db.doc('chats/grp').update({ groupAvatar: 'chatMedia/grp/alice/group-avatar.png' })
+    const r2 = await mc.onMessageDeleted({ chatId: 'grp', messageId: 'p2', data: { senderId: 'alice', imageUrl: 'chatMedia/grp/alice/group-avatar.png' } })
+    expect(r2.deleted).toEqual([])
+  })
   test('text messages have nothing to delete', async () => {
     expect(await mc.onMessageDeleted({ chatId: 'c1', messageId: 'm6', data: { senderId: 'alice', text: 'hi' } })).toEqual({ deleted: [], skipped: [] })
   })

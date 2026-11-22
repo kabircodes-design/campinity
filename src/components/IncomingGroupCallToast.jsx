@@ -1,4 +1,5 @@
 import { Phone, PhoneOff, Users, Video } from 'lucide-react'
+import { PrivateMedia } from '../media/privateMedia.jsx'
 
 /**
  * Incoming group call — same compact, non-blocking toast pattern as
@@ -18,7 +19,7 @@ export default function IncomingGroupCallToast({ call }) {
       <div className="rounded-2xl bg-white border border-gray-100 shadow-[0_12px_32px_rgba(15,23,42,0.14)] p-4">
         <div className="flex items-center gap-3">
           {incomingGroupCall.groupAvatar ? (
-            <img src={incomingGroupCall.groupAvatar} alt="" className="w-11 h-11 rounded-full object-cover flex-shrink-0" />
+            <PrivateMedia source={incomingGroupCall.groupAvatar} alt="" className="w-11 h-11 rounded-full object-cover flex-shrink-0" />
           ) : (
             <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center flex-shrink-0">
               <Users className="w-5 h-5 text-white" />

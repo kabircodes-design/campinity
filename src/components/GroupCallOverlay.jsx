@@ -9,6 +9,7 @@ import { applySinkId, useAudioOutputDevices } from '../hooks/useAudioOutputDevic
 import { useSystemBarsOverride } from '../theme/systemBars.js'
 import { useBackToClose } from '../navigation/overlayBackStack.js'
 import { displayNameOf } from '../identity/identity.js'
+import { PrivateMedia } from '../media/privateMedia.jsx'
 
 /**
  * ROOT-CAUSE FIX — group VOICE calls had no remote audio at all, and a
@@ -202,7 +203,7 @@ export default function GroupCallOverlay({ call }) {
     <div className="fixed inset-0 z-[10000] bg-gray-900 flex flex-col text-white">
       <div className="flex-shrink-0 px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center gap-2.5 bg-black/20">
         {activeGroupCall?.groupAvatar ? (
-          <img src={activeGroupCall.groupAvatar} alt="" className="w-9 h-9 rounded-full object-cover flex-shrink-0" />
+          <PrivateMedia source={activeGroupCall.groupAvatar} alt="" className="w-9 h-9 rounded-full object-cover flex-shrink-0" />
         ) : (
           <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center flex-shrink-0">
             <Users className="w-4 h-4 text-white" />

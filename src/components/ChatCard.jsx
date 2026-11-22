@@ -11,6 +11,7 @@ import ChatActionSheet from './ChatActionSheet.jsx'
 import { useAuthorProfile } from '../hooks/useAuthorEnrichment.js'
 import { resolveIdentity } from '../identity/identity.js'
 import { displayNameOf } from '../identity/identity.js'
+import { PrivateMedia } from '../media/privateMedia.jsx'
 
 const LONG_PRESS_MS = 500
 
@@ -146,7 +147,7 @@ export default function ChatCard({ chat, profile }) {
         <div className="relative flex-shrink-0">
           {isGroup ? (
             chat.groupAvatar ? (
-              <img src={chat.groupAvatar} alt="" className="w-11 h-11 rounded-full object-cover" />
+              <PrivateMedia source={chat.groupAvatar} alt="" className="w-11 h-11 rounded-full object-cover" placeholder={<span className="block w-11 h-11 rounded-full bg-gray-100" />} fallback={<span className="block w-11 h-11 rounded-full bg-gray-100" />} />
             ) : (
               <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center">
                 <Users className="w-5 h-5 text-white" />

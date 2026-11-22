@@ -53,60 +53,44 @@ beforeAll(async () => {
 })
 afterAll(async () => { await Promise.all(apps.map((a) => deleteApp(a))); await adminApp.delete() })
 
-describe('chat media: conversation participants only', () => {
-  test('the uploader can read', () => allowed(read('alice', 'chatMedia/alice_bob/alice/1-photo.jpg')))
-  test('the other participant can read', () => allowed(read('bob', 'chatMedia/alice_bob/alice/1-photo.jpg')))
+describe('chat media: uploader-only by path (everyone else via getPrivateMediaUrls)', () => {
+  test('the uploader can read their own file', () => allowed(read('alice', 'chatMedia/alice_bob/alice/1-photo.jpg')))
+  test('the other participant cannot read by path (must use a short-lived URL)', () => denied(read('bob', 'chatMedia/alice_bob/alice/1-photo.jpg')))
   test('a non-participant cannot read, even with the exact path', () => denied(read('cy', 'chatMedia/alice_bob/alice/1-photo.jpg')))
   test('signed-out users cannot read', () => denied(read(null, 'chatMedia/alice_bob/alice/1-photo.jpg')))
-  test('group members can read group media; outsiders cannot', async () => {
-    await allowed(read('cy', 'chatMedia/grp/alice/2-voice.webm'))
-    await denied(read('mallory', 'chatMedia/grp/alice/2-voice.webm'))
-  })
-  test('a member who left the group loses access', async () => {
-    await adb.doc('chats/grp').update({ participants: ['alice', 'bob'] })
-    await denied(read('cy', 'chatMedia/grp/alice/2-voice.webm'))
-    await adb.doc('chats/grp').update({ participants: ['alice', 'bob', 'cy'] })
-  })
-  test('media of a chat that does not exist is unreadable', () => denied(read('alice', 'chatMedia/nochat/alice/3.jpg')))
+  test('group members cannot read group media by path either', () => denied(read('cy', 'chatMedia/grp/alice/2-voice.webm')))
   test('nobody can list a conversation folder, not even a participant', async () => {
     await denied(listAll(ref(as('cy'), 'chatMedia/alice_bob/alice')))
     await denied(listAll(ref(as('bob'), 'chatMedia/alice_bob/alice')))
   })
-  test("participants upload only into their own folder", async () => {
+  test('participants upload only into their own folder', async () => {
     await allowed(uploadBytes(ref(as('bob'), 'chatMedia/alice_bob/bob/up.jpg'), BYTES, { contentType: 'image/jpeg' }))
     await denied(uploadBytes(ref(as('bob'), 'chatMedia/alice_bob/alice/forged.jpg'), BYTES))
   })
   test('a non-participant cannot upload into a conversation', () =>
     denied(uploadBytes(ref(as('cy'), 'chatMedia/alice_bob/cy/x.jpg'), BYTES)))
-  test("files can only be deleted by their uploader", async () => {
+  test('a member who left the group can no longer upload into it', async () => {
+    await adb.doc('chats/grp').update({ participants: ['alice', 'bob'] })
+    await denied(uploadBytes(ref(as('cy'), 'chatMedia/grp/cy/late.jpg'), BYTES))
+    await adb.doc('chats/grp').update({ participants: ['alice', 'bob', 'cy'] })
+  })
+  test('files can only be deleted by their uploader', async () => {
     await denied(deleteObject(ref(as('bob'), 'chatMedia/alice_bob/alice/1-photo.jpg')))
     await allowed(deleteObject(ref(as('bob'), 'chatMedia/alice_bob/bob/up.jpg')).then(() => true))
   })
   test('deeper or odd paths do not match any rule', () => denied(read('alice', 'chatMedia/alice_bob/alice/sub/1-photo.jpg')))
 })
 
-describe('story media: the story audience only', () => {
-  test('public story: any signed-in user; not signed-out', async () => {
-    await allowed(read('mallory', 'stories/alice/pub1/1.jpg'))
-    await denied(read(null, 'stories/alice/pub1/1.jpg'))
-  })
-  test('close friends story: owner and close friends only', async () => {
+describe('story media: owner-only by path (audience via getPrivateMediaUrls)', () => {
+  test('the owner can read; nobody else can by path, whatever the audience', async () => {
     await allowed(read('alice', 'stories/alice/cf1/2.jpg'))
-    await allowed(read('cy', 'stories/alice/cf1/2.jpg'))
-    await denied(read('bob', 'stories/alice/cf1/2.jpg')) // a follower, but not a close friend
-    await denied(read('mallory', 'stories/alice/cf1/2.jpg'))
-    await denied(read(null, 'stories/alice/cf1/2.jpg'))
-  })
-  test('followers story: followers only', async () => {
-    await allowed(read('bob', 'stories/alice/fol1/3.jpg'))
-    await denied(read('cy', 'stories/alice/fol1/3.jpg'))
+    await denied(read('mallory', 'stories/alice/pub1/1.jpg'))
+    await denied(read('cy', 'stories/alice/cf1/2.jpg')) // close friend: via short-lived URL only
+    await denied(read('bob', 'stories/alice/fol1/3.jpg')) // follower: via short-lived URL only
+    await denied(read(null, 'stories/alice/pub1/1.jpg'))
   })
   test("malicious path: a file can't borrow someone else's public story id", () =>
     denied(read('bob', 'stories/mallory/pub1/evil.jpg')))
-  test('a story id that does not exist: owner only', async () => {
-    await allowed(read('alice', 'stories/alice/missing-story/4.jpg'))
-    await denied(read('bob', 'stories/alice/missing-story/4.jpg'))
-  })
   test('legacy flat story files: owner only by path', async () => {
     await allowed(read('alice', 'stories/alice/legacy-flat.jpg'))
     await denied(read('cy', 'stories/alice/legacy-flat.jpg'))
@@ -115,10 +99,26 @@ describe('story media: the story audience only', () => {
     await allowed(uploadBytes(ref(as('alice'), 'stories/alice/newstory/x.jpg'), BYTES, { contentType: 'image/jpeg' }))
     await denied(uploadBytes(ref(as('bob'), 'stories/alice/newstory/y.jpg'), BYTES))
   })
-  test("only the owner can list a story's folder (not even its audience)", async () => {
+  test('only the owner can list a story folder', async () => {
     await denied(listAll(ref(as('cy'), 'stories/alice/cf1')))
-    await denied(listAll(ref(as('mallory'), 'stories/alice/pub1')))
     await allowed(listAll(ref(as('alice'), 'stories/alice/cf1')))
+  })
+})
+
+describe('moderation evidence: no client access at all', () => {
+  test('nobody (not even the content owner) can read, list or write evidence', async () => {
+    await put('moderationEvidence/case1/abc-photo.jpg')
+    await denied(read('alice', 'moderationEvidence/case1/abc-photo.jpg'))
+    await denied(listAll(ref(as('alice'), 'moderationEvidence/case1')))
+    await denied(uploadBytes(ref(as('alice'), 'moderationEvidence/case1/x.jpg'), BYTES))
+  })
+})
+
+describe('why tokens must be stripped', () => {
+  test('a client SDK upload gets a permanent download token attached by Firebase', async () => {
+    await uploadBytes(ref(as('alice'), 'stories/alice/tok/up.jpg'), BYTES, { contentType: 'image/jpeg' })
+    const [meta] = await abucket.file('stories/alice/tok/up.jpg').getMetadata()
+    expect(typeof meta.metadata?.firebaseStorageDownloadTokens).toBe('string')
   })
 })
 

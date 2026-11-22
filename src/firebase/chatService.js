@@ -21,7 +21,7 @@ import {
   writeBatch
 } from 'firebase/firestore'
 import { db, storage } from './firebase.js'
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
+import { ref, uploadBytes } from 'firebase/storage'
 import { checkIsFollowing, getUserProfile } from './profileService.js'
 import { isBlockedByMe } from './blockService.js'
 import { createMessageRequestNotification, createMessageRequestAcceptedNotification } from './notificationService.js'
@@ -648,11 +648,17 @@ export async function getOlderMessages(chatId, cursor, { pageSize = 50 } = {}) {
  * by reading it directly), so this upload helper is the only new
  * piece actually needed on the service layer.
  */
+// PRIVATE MEDIA: chat uploads return the Storage PATH, never a permanent
+// download URL. The path is stored on the message (imageUrl / fileUrl /
+// groupAvatar keep their names; they now hold a path for new uploads) and
+// shown through short-lived URLs from getPrivateMediaUrls — see
+// src/media/privateMedia.jsx. The server also strips the upload's download
+// token (onPrivateMediaFinalized).
 export async function uploadChatImage(chatId, uid, file) {
   const path = `chatMedia/${chatId}/${uid}/${Date.now()}-${file.name}`
   const fileRef = ref(storage, path)
-  await uploadBytes(fileRef, file)
-  return getDownloadURL(fileRef)
+  await uploadBytes(fileRef, file, { contentType: file.type || undefined })
+  return path
 }
 
 /**
@@ -666,9 +672,8 @@ export async function uploadChatImage(chatId, uid, file) {
 export async function uploadChatFile(chatId, uid, file) {
   const path = `chatMedia/${chatId}/${uid}/${Date.now()}-${file.name}`
   const fileRef = ref(storage, path)
-  await uploadBytes(fileRef, file)
-  const url = await getDownloadURL(fileRef)
-  return { url, name: file.name, size: file.size, mimeType: file.type }
+  await uploadBytes(fileRef, file, { contentType: file.type || undefined })
+  return { url: path, name: file.name, size: file.size, mimeType: file.type }
 }
 
 /**
@@ -690,7 +695,7 @@ export async function uploadChatVoice(chatId, uid, blob, mimeType) {
   const path = `chatMedia/${chatId}/${uid}/${Date.now()}-voice.${ext}`
   const fileRef = ref(storage, path)
   await uploadBytes(fileRef, blob, { contentType: mimeType || 'audio/webm' })
-  return getDownloadURL(fileRef)
+  return path
 }
 
 export async function markChatRead(chatId, uid) {
@@ -986,6 +991,6 @@ export async function demoteGroupAdmin(chatId, requesterUid, targetUid) {
 export async function uploadGroupAvatar(chatId, uid, file) {
   const path = `chatMedia/${chatId}/${uid}/${Date.now()}-group-avatar-${file.name}`
   const fileRef = ref(storage, path)
-  await uploadBytes(fileRef, file)
-  return getDownloadURL(fileRef)
+  await uploadBytes(fileRef, file, { contentType: file.type || undefined })
+  return path
 }

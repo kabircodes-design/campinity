@@ -18,9 +18,14 @@
  */
 
 function makeMediaCleanup({ db, bucket, log = () => {} }) {
-  /** Storage object path from a Firebase download URL (…/o/<encoded path>?…). */
+  /**
+   * Storage object path from a Firebase download URL (…/o/<encoded path>?…),
+   * or the value itself when it is already a bare Storage path (new private
+   * uploads store paths, not links).
+   */
   function pathFromUrl(url) {
     if (typeof url !== 'string') return null
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url) && /^[A-Za-z][\w-]*\//.test(url)) return url
     const m = url.match(/\/v0\/b\/([^/]+)\/o\/([^?#]+)/)
     if (!m) return null
     if (bucket && bucket.name && m[1] !== bucket.name) return null // another bucket: not ours to delete

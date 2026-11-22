@@ -1,7 +1,8 @@
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, Timestamp, where } from 'firebase/firestore'
-import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
+import { deleteObject, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, storage } from './firebase.js'
 import { getUserProfile, getCloseFriendsOfMe } from './profileService.js'
+import { getBlockedUsers } from './blockService.js'
 import { getProfileIdentityImage } from '../avatar/profileIdentity.js'
 import { awardXP, getUserProgress, hasReachedDailyCap } from '../gamification/xpService.js'
 import { checkAndAwardBadges } from '../gamification/badgeService.js'
@@ -25,9 +26,9 @@ const STORY_LIFETIME_MS = 24 * 60 * 60 * 1000
 
 /**
  * Reserves the story's id up front so its media can live under
- * stories/{uid}/{storyId}/ — that lets storage.rules check the story's
- * audience (public / followers / close friends) before serving the file by
- * path. Pass the returned id to uploadStoryMedia and createStory.
+ * stories/{uid}/{storyId}/ — that lets the server (getPrivateMediaUrls)
+ * tie the file to its story and check the audience + blocks before serving
+ * it. Pass the returned id to uploadStoryMedia and createStory.
  */
 export function newStoryId() {
   return doc(collection(db, COLLECTION)).id
@@ -37,8 +38,9 @@ export async function uploadStoryMedia(uid, file, storyId = newStoryId()) {
   const path = `stories/${uid}/${storyId}/${Date.now()}-${file.name}`
   const fileRef = ref(storage, path)
   await uploadBytes(fileRef, file)
-  const mediaUrl = await getDownloadURL(fileRef)
-  return { mediaUrl, storagePath: path, storyId }
+  // PRIVATE MEDIA: the Storage path, not a permanent download URL; viewers
+  // get short-lived URLs from getPrivateMediaUrls (audience + blocks checked).
+  return { mediaUrl: path, storagePath: path, storyId }
 }
 
 const STORY_VISIBILITY_VALUES = ['public', 'followers', 'closeFriends']
@@ -156,9 +158,13 @@ export async function getFeedStories(viewerUid) {
     }
   }
 
+  // Hide stories of people I've blocked (the server also refuses their media
+  // to me, and mine to them, in both directions).
+  const blocked = new Set((await getBlockedUsers(viewerUid).catch(() => [])).map((b) => b.blockedUid || b.uid).filter(Boolean))
   const byUser = new Map()
   ;[...publicSnap.docs, ...closeFriendDocs].forEach((docSnap) => {
     const data = docSnap.data()
+    if (blocked.has(data.userId)) return
     const story = { id: docSnap.id, ...data }
     if (!byUser.has(data.userId)) {
       byUser.set(data.userId, {

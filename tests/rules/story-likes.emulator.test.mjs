@@ -123,3 +123,18 @@ describe('server-maintained count', () => {
     expect(await counter.onLikeWritten(stale)).toBeNull()
   })
 })
+
+describe('blocks on stories (both directions, public included)', () => {
+  test('a blocked user cannot open or like a public story; unblock restores', async () => {
+    await adb.doc('users/alice/blockedUsers/dee').set({ blockedUid: 'dee' })
+    await denied(getDoc(doc(as('dee'), 'stories/pub')))
+    await denied(like('dee', 'pub'))
+    await adb.doc('users/alice/blockedUsers/dee').delete()
+    await expect(getDoc(doc(as('dee'), 'stories/pub'))).resolves.toBeTruthy()
+  })
+  test('blocking the story owner works the same way', async () => {
+    await adb.doc('users/dee/blockedUsers/alice').set({ blockedUid: 'alice' })
+    await denied(getDoc(doc(as('dee'), 'stories/pub')))
+  })
+  test('the owner always reads their own story', () => expect(getDoc(doc(as('alice'), 'stories/pub'))).resolves.toBeTruthy())
+})

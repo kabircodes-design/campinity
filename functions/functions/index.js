@@ -45,7 +45,7 @@
  *      failure.
  */
 
-const { onCall, HttpsError } = require('firebase-functions/v2/https')
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https')
 const { onDocumentCreated, onDocumentDeleted, onDocumentWritten } = require('firebase-functions/v2/firestore')
 const { setGlobalOptions } = require('firebase-functions/v2')
 const admin = require('firebase-admin')
@@ -2798,6 +2798,47 @@ exports.deleteMyAccount = onCall({ region: 'us-central1', timeoutSeconds: 540, m
   }
   return accountDeletionInstance.handle(request)
 })
+
+// ---------------------------------------------------------------------
+// Private media (privateMedia.js): short-lived, server-authorised access to
+// chat and story media instead of permanent download links.
+//   getPrivateMediaUrls  callable: checks participant / audience / blocks /
+//                        suspension per path, returns 10-minute URLs
+//   mediaProxy           HTTPS: serves proxy-token URLs (used whenever the
+//                        Functions service account cannot sign URLs)
+//   onPrivateMediaFinalized  Storage trigger: strips the permanent download
+//                        token from every new chat/story/evidence upload
+// ---------------------------------------------------------------------
+const PROJECT_ID = process.env.GCLOUD_PROJECT || (process.env.FIREBASE_CONFIG ? JSON.parse(process.env.FIREBASE_CONFIG).projectId : '')
+let privateMediaInstance = null
+function privateMedia() {
+  if (!privateMediaInstance) {
+    const { makePrivateMedia } = require('./privateMedia.js')
+    privateMediaInstance = makePrivateMedia({ db: db(), bucket: bucket(), HttpsError, log: (m, d) => console.error('[privateMedia]', m, d) })
+  }
+  return privateMediaInstance
+}
+exports.getPrivateMediaUrls = onCall({ region: 'us-central1' }, (request) => {
+  const { proxyBaseFor } = require('./privateMedia.js')
+  return privateMedia().handle(request, { proxyBase: proxyBaseFor(request, PROJECT_ID) })
+})
+exports.mediaProxy = onRequest({ region: 'us-central1', timeoutSeconds: 300, memory: '256MiB', concurrency: 40 }, (req, res) => privateMedia().serveProxy(req, res))
+// The Storage trigger must run in the bucket's region: set
+// STORAGE_TRIGGER_REGION in functions/functions/.env.<project> to the
+// default bucket's location before deploying (see SECURITY docs).
+exports.onPrivateMediaFinalized = require('firebase-functions/v2/storage').onObjectFinalized(
+  {
+    region: process.env.STORAGE_TRIGGER_REGION || 'us-central1',
+    // Default bucket from the deployed Firebase config (always set in
+    // production); STORAGE_TRIGGER_BUCKET overrides; demo fallback for tests.
+    bucket: process.env.STORAGE_TRIGGER_BUCKET || (process.env.FIREBASE_CONFIG && JSON.parse(process.env.FIREBASE_CONFIG).storageBucket) || `${PROJECT_ID}.appspot.com`,
+    retry: true
+  },
+  async (event) => {
+    const { stripDownloadToken } = require('./privateMediaTokens.js')
+    await stripDownloadToken({ bucket: admin.storage().bucket(event.data.bucket), object: event.data })
+  }
+)
 
 // ---------------------------------------------------------------------
 // onStoryLikeWritten — keeps stories/{storyId}.likesCount equal to the real

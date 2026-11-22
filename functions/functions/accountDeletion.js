@@ -134,7 +134,7 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
         await chat.ref.collection('typing').doc(uid).delete().catch(() => {})
         // 2. Their chat media, except a group photo still shown to the group.
         const avatar = typeof data.groupAvatar === 'string' ? data.groupAvatar : ''
-        out.files += await deleteFiles(`chatMedia/${chat.id}/${uid}/`, (name) => avatar && avatar.includes(encodeURIComponent(name)))
+        out.files += await deleteFiles(`chatMedia/${chat.id}/${uid}/`, (name) => avatar && (avatar === name || avatar.includes(encodeURIComponent(name))))
         const blankPreview = data.lastSenderId === uid ? { lastMessage: '', lastMessagePreview: '', lastSenderId: null } : {}
 
         if (isGroup) {

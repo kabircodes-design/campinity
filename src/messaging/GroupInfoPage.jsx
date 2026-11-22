@@ -7,6 +7,7 @@ import { auth } from '../firebase/firebase.js'
 import { getAvatarColor, getInitials } from '../firebase/postService.js'
 import { getUserProfile, searchUsersForShare } from '../firebase/profileService.js'
 import { getProfileIdentityImage } from '../avatar/profileIdentity.js'
+import { PrivateMedia } from '../media/privateMedia.jsx'
 import {
   getChat,
   addGroupMembers,
@@ -208,7 +209,7 @@ export default function GroupInfoPage() {
         <div className="flex flex-col items-center py-6">
           <div className="relative">
             {chat.groupAvatar ? (
-              <img src={chat.groupAvatar} alt="" className="w-20 h-20 rounded-full object-cover" />
+              <PrivateMedia source={chat.groupAvatar} alt="" className="w-20 h-20 rounded-full object-cover" placeholder={<span className="block w-20 h-20 rounded-full bg-gray-100" />} fallback={<span className="block w-20 h-20 rounded-full bg-gray-100" />} />
             ) : (
               <div className="w-20 h-20 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center">
                 <Users className="w-8 h-8 text-white" />
