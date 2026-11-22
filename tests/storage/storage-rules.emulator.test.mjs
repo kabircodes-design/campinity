@@ -131,3 +131,29 @@ describe('download URLs (documented limitation)', () => {
     expect((await fetch(url.replace('test-token-123', 'wrong'))).status).not.toBe(200)
   })
 })
+
+describe('revoke-media-tokens.cjs (prepared; never run against production)', () => {
+  const { execFileSync } = require('node:child_process')
+  const script = (...args) => execFileSync(process.execPath, [path.join(here, '..', '..', 'functions', 'scripts', 'revoke-media-tokens.cjs'), `--project=${PROJECT}`, `--bucket=${BUCKET}`, `--emulator=${ST_HOST}`, ...args], { encoding: 'utf8' })
+  test('dry run counts permanent links, writes nothing, prints no names; execute revokes them; public files untouched', async () => {
+    await abucket.file('chatMedia/alice_bob/alice/legacy.jpg').save(Buffer.from('x'), { metadata: { metadata: { firebaseStorageDownloadTokens: 'legacy-token' } } })
+    await abucket.file('campusAvatars/alice/a.jpg').save(Buffer.from('x'), { metadata: { metadata: { firebaseStorageDownloadTokens: 'avatar-token' } } })
+    const dry = script()
+    expect(dry).toMatch(/DRY RUN/)
+    expect(dry).toMatch(/withPermanentLink: [1-9]/)
+    expect(dry).not.toMatch(/legacy\.jpg|legacy-token|alice_bob/)
+    expect((await abucket.file('chatMedia/alice_bob/alice/legacy.jpg').getMetadata())[0].metadata.firebaseStorageDownloadTokens).toBe('legacy-token')
+    expect(() => script('--execute')).toThrow()
+    const run = script('--execute', `--confirm=${PROJECT}`)
+    expect(run).toMatch(/revoked: [1-9]/)
+    // EMULATOR LIMITATION: the Storage emulator manages download tokens itself
+    // (null doesn't delete the key; a new value is APPENDED), so whether the
+    // old link stops working can't be proven here. Production Cloud Storage
+    // treats this as ordinary metadata (the console's "revoke" uses it); the
+    // deploy plan verifies on one test object first. Here: the script marked it.
+    const after = (await abucket.file('chatMedia/alice_bob/alice/legacy.jpg').getMetadata())[0].metadata?.firebaseStorageDownloadTokens
+    expect(after === undefined || String(after).includes('revoked-')).toBe(true)
+    expect((await abucket.file('campusAvatars/alice/a.jpg').getMetadata())[0].metadata.firebaseStorageDownloadTokens).toBe('avatar-token')
+    expect(script()).toMatch(/withPermanentLink: 0/)
+  })
+})

@@ -20,6 +20,8 @@
  * disclosed in the Privacy Policy.
  */
 
+const { removeDownloadTokens } = require('./privateMediaTokens.js')
+
 const RETENTION_MS = 180 * 24 * 60 * 60 * 1000
 const MAX_TEXT = 5000
 
@@ -50,7 +52,8 @@ function makeModerationEvidence({ db, bucket, now = () => Date.now(), log = () =
       const dest = `moderationEvidence/${caseId}/${i}-${safeName(original)}`
       await src.copy(bucket.file(dest))
       // No bearer link may exist for evidence; tag the object with its case.
-      await bucket.file(dest).setMetadata({ metadata: { firebaseStorageDownloadTokens: null, evidenceCase: caseId } })
+      await bucket.file(dest).setMetadata({ metadata: { evidenceCase: caseId } })
+      await removeDownloadTokens(bucket.file(dest), (await bucket.file(dest).getMetadata())[0]?.metadata?.firebaseStorageDownloadTokens || null)
       const [meta] = await bucket.file(dest).getMetadata()
       media.push({ original, path: dest, md5Hash: meta.md5Hash || null, crc32c: meta.crc32c || null, size: Number(meta.size) || 0, contentType: meta.contentType || null })
     }

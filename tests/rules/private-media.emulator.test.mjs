@@ -197,7 +197,7 @@ describe('mediaProxy', () => {
 describe('download-token stripping on upload', () => {
   test('private uploads lose their permanent token; public paths keep theirs', async () => {
     const calls = []
-    const bucket = { file: (n) => ({ setMetadata: async (m) => calls.push([n, m]) }) }
+    const bucket = { file: (n) => ({ setMetadata: async (m) => calls.push([n, m]), getMetadata: async () => [{ metadata: {} }] }) }
     expect(await stripDownloadToken({ bucket, object: { name: 'chatMedia/c/u/a.jpg', metadata: { firebaseStorageDownloadTokens: 'tok' } } })).toEqual({ stripped: true })
     expect(await stripDownloadToken({ bucket, object: { name: 'stories/u/s/a.jpg', metadata: { firebaseStorageDownloadTokens: 'tok' } } })).toEqual({ stripped: true })
     expect((await stripDownloadToken({ bucket, object: { name: 'campusAvatars/u/a.jpg', metadata: { firebaseStorageDownloadTokens: 'tok' } } })).stripped).toBe(false)
