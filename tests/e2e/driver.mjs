@@ -1,6 +1,6 @@
 // End-to-end driver for the LOCAL emulator environment (demo-campinity-e2e).
 // Drives headless Chrome over CDP like a user: taps, types, uploads files.
-// Usage: node tests/e2e/driver.mjs <flow...>   (flows: login identity chat product story radar)
+// Usage: node tests/e2e/driver.mjs <flow...>   (flows: login identity chat media product story storyview radar notifications)
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -193,6 +193,82 @@ if (flows.includes('storyview')) {
   await sleep(2500)
   check('storyview', 'tap own story opens the viewer (not the composer)', await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /9299|mediaProxy/.test(i.src)) && !/Share to Your Story/.test(__e2e.text())`, 20000), await h(`__e2e.text().slice(0,160).replace(/\s+/g,' ')`))
   await shot('storyview')
+}
+if (flows.includes('notifications')) {
+  // Server-created notifications: Bob likes Alice's post and follows her
+  // (written straight to the emulator); the Functions emulator's real
+  // triggers create Alice's notifications. Alice (signed in) sees them.
+  const { createRequire } = await import('node:module')
+  process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8189'
+  const req = createRequire(path.resolve('functions/functions/index.js'))
+  const admin = req('firebase-admin')
+  const app = admin.apps.find((a) => a.name === 'e2e-notify') || admin.initializeApp({ projectId: 'demo-campinity-e2e' }, 'e2e-notify')
+  const adb = app.firestore()
+  // Fresh state for a repeatable run.
+  const old = await adb.collection('users/alice/notifications').get()
+  await Promise.all(old.docs.map((d) => d.ref.delete()))
+  await adb.doc('posts/alice-post').update({ likedBy: [] })
+  await adb.doc('follows/bob_alice').delete()
+  await go('/home')
+  await sleep(1500)
+  await adb.doc('posts/alice-post').update({ likedBy: admin.firestore.FieldValue.arrayUnion('bob') })
+  await adb.doc('follows/bob_alice').set({ followerId: 'bob', followingId: 'alice', createdAt: admin.firestore.FieldValue.serverTimestamp() })
+  const created = await (async () => { for (let i = 0; i < 60; i++) { const s = await adb.collection('users/alice/notifications').get(); if (s.size >= 2) return s.docs.map((d) => d.data()); await sleep(1000) } return null })()
+  check('notifications', 'server triggers created the notifications', created && created.some((n) => n.type === 'like') && created.some((n) => n.type === 'follow'), created ? created.map((n) => n.type + ':' + n.actorName).join(', ') : 'none after 60 s')
+  check('notifications', 'real name from the server, not the client', created && created.every((n) => n.actorName === 'Bob Dsouza' && n.server === true))
+  const badge = await waitFor(`(() => { const b = document.querySelector('[data-testid=notif-badge]'); return b ? b.textContent.trim() : false })()`, 20000)
+  check('notifications', 'bell shows the unread count', badge === '2', badge)
+  await go('/notifications')
+  const likeText = `/Bob Dsouza\\s*liked your post/.test(__e2e.text())`
+  let likeShown = await waitFor(likeText, 20000)
+  if (!likeShown) {
+    await go('/notifications') // emulator first-connection stall: reload once
+    likeShown = await waitFor(likeText, 20000)
+  }
+  check('notifications', 'feed shows "Bob Dsouza liked your post"', likeShown, await h(`__e2e.text().slice(0, 300).replace(/\\s+/g, ' ')`))
+  check('notifications', 'feed shows the follow', await waitFor(`/Bob Dsouza\\s*started following you/.test(__e2e.text())`))
+  await shot('notifications-feed')
+  const tapped = await h(`(() => { const el = [...document.querySelectorAll('[role=button]')].find((x) => /liked your post/.test(x.textContent)); if (!el) return 'none'; el.click(); return 'ok' })()`)
+  check('notifications', 'tapping it opens the post', tapped === 'ok' && (await waitFor(`location.pathname === '/post/alice-post'`, 15000)), await ev('location.pathname'))
+  const readNow = await (async () => { for (let i = 0; i < 20; i++) { const s = await adb.collection('users/alice/notifications').where('type', '==', 'like').get(); if (s.docs[0]?.data().read === true) return true; await sleep(500) } return false })()
+  check('notifications', 'opening it marks it read', readNow)
+  // A like after Alice has read the entry reuses it, fresh and unread
+  // (Instagram-style); likes while it's unread group together.
+  const likeEntry = async (want) => { for (let i = 0; i < 40; i++) { const s = await adb.collection('users/alice/notifications').where('type', '==', 'like').get(); const d = s.docs[0]?.data(); if (s.size === 1 && d && want(d)) return d; await sleep(1000) } return null }
+  for (const [uid, name, username] of [['cy', 'Cy Rao', 'cy_r'], ['dan', 'Dan Iyer', 'dan_i']]) {
+    await adb.doc(`users/${uid}`).set({ displayName: name, username, collegeId: 'thakur-college-science-commerce' }, { merge: true })
+  }
+  await adb.doc('posts/alice-post').update({ likedBy: admin.firestore.FieldValue.arrayUnion('cy') })
+  const fresh = await likeEntry((d) => d.read === false && d.actorUid === 'cy')
+  check('notifications', 'a like after reading: same entry, unread again, one actor', fresh && fresh.actorCount === 1, fresh ? `${fresh.actorName} count=${fresh.actorCount}` : 'none')
+  await adb.doc('posts/alice-post').update({ likedBy: admin.firestore.FieldValue.arrayUnion('dan') })
+  const grouped = await likeEntry((d) => d.actorCount === 2)
+  check('notifications', 'likes while unread group into one entry', Boolean(grouped), grouped ? `${grouped.actorName} +${grouped.actorCount - 1}` : '')
+  await go('/notifications')
+  const groupedText = `/Dan Iyer and Cy Rao\\s*liked your post/.test(__e2e.text())`
+  let groupedShown = await waitFor(groupedText, 20000)
+  if (!groupedShown) {
+    await go('/notifications') // emulator first-connection stall: reload once
+    groupedShown = await waitFor(groupedText, 20000)
+  }
+  check('notifications', 'grouped text "Dan Iyer and Cy Rao liked your post"', groupedShown, await h(`__e2e.text().slice(0, 300).replace(/\\s+/g, ' ')`))
+  await shot('notifications-grouped')
+  // Category filter: Social keeps likes/follows; Messages has none here.
+  const tab = (name) => h(`(() => { const t = [...document.querySelectorAll('[role=tab]')].find((x) => x.textContent.trim().startsWith(${JSON.stringify(name)})); if (!t) return 'NO TAB'; t.click(); return 'ok' })()`)
+  await tab('Messages')
+  check('notifications', 'category filter (Messages) hides social notifications', await waitFor(`/Nothing here yet/.test(__e2e.text()) && !/liked your post/.test(__e2e.text())`, 8000))
+  await tab('Social')
+  check('notifications', 'category filter (Social) shows likes and follows', await waitFor(`/liked your post/.test(__e2e.text()) && /started following you/.test(__e2e.text())`, 8000))
+  // Preferences: turning Likes off stops new like notifications.
+  await adb.doc('users/alice/settings/notifications').set({ likes: false })
+  await adb.doc('users/bob/blockedUsers/alice').delete().catch(() => {})
+  const before = (await adb.collection('users/alice/notifications').get()).size
+  await adb.doc('users/eve').set({ displayName: 'Eve Shah', username: 'eve_s' }, { merge: true })
+  await adb.doc('posts/alice-post').update({ likedBy: admin.firestore.FieldValue.arrayUnion('eve') })
+  await sleep(8000)
+  const likeDoc = (await adb.collection('users/alice/notifications').where('type', '==', 'like').get()).docs[0]?.data()
+  check('notifications', 'Likes switched off: no new like notification', (await adb.collection('users/alice/notifications').get()).size === before && !(likeDoc?.actorUids || []).includes('eve'))
+  await adb.doc('users/alice/settings/notifications').delete()
 }
 if (flows.includes('radar')) {
   await send('Browser.grantPermissions', { origin: BASE, permissions: ['geolocation'] })

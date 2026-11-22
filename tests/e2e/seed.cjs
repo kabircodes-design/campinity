@@ -26,6 +26,8 @@ const people = [
   }
   // A post whose author account no longer exists -> must render as "Student".
   await db.doc('posts/ghost-post').set({ userId: 'ghost-deleted-user', displayName: 'Former Student', username: 'former', text: 'Post from a deleted account', category: 'general', visibility: 'public', likesCount: 0, commentsCount: 0, likedBy: [], collegeId: COLLEGE, createdAt: Timestamp.now() })
+  // Alice's own post: the notifications flow has Bob like it.
+  await db.doc('posts/alice-post').set({ userId: 'alice', displayName: 'Alice Mehta', username: 'alice_m', text: 'Robotics demo day on Friday!', category: 'general', visibility: 'public', likesCount: 0, commentsCount: 0, likedBy: [], mentions: [], collegeId: COLLEGE, createdAt: Timestamp.now() })
   // Alice and Bob already talk (accepted 1:1 chat): lets the chat and media
   // flows send freely instead of hitting the one-message request limit.
   await db.doc('chats/alice_bob').set({ type: 'direct', participants: ['alice', 'bob'], status: 'accepted', requestedBy: 'alice', createdAt: Timestamp.now(), lastMessageAt: Timestamp.now(), deletedFor: [], readBy: ['alice', 'bob'] })
