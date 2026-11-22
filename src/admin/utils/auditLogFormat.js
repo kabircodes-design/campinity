@@ -6,6 +6,9 @@
  * exactly one place instead of being copy-pasted into the new widget.
  */
 export const ACTION_LABELS = {
+  evidence_viewed: 'Moderation evidence viewed',
+  evidence_hold_set: 'Legal hold placed on evidence',
+  evidence_hold_released: 'Legal hold released',
   verification_approved: 'Verification approved',
   verification_rejected: 'Verification rejected',
   verification_auto_resolved: 'Stale verification request auto-resolved',

@@ -4,6 +4,7 @@ import { useAdminSession } from '../hooks/useAdminSession.jsx'
 import { useAdminWorkspace } from '../hooks/useAdminWorkspace.jsx'
 import { callAdmin } from '../services/adminCallable.js'
 import AdminToast from '../components/AdminToast.jsx'
+import EvidencePanel from '../components/EvidencePanel.jsx'
 import { Badge, Button, Card, ConfirmDialog, Drawer, EmptyState, ErrorState, KeyValue, PageHeader, Skeleton, fmtDateTime, fmtRelative } from '../components/ui.jsx'
 import { ACTION_LABELS } from '../utils/auditLogFormat.js'
 
@@ -148,6 +149,8 @@ function ReportContext({ reportId, onResolve, onOpenUser, onModerate }) {
           )}
         </section>
       ))}
+
+      {report.evidenceCaseId && <EvidencePanel caseId={report.evidenceCaseId} />}
 
       <section>
         <h3 className="text-[13.5px] font-semibold text-gray-900">Resolution history</h3>

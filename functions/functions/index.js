@@ -1476,13 +1476,18 @@ exports.adminModerateContent = onCall({ region: 'us-central1' }, async (request)
       throw new HttpsError('failed-precondition', `This report was already ${reportSnap.data().status}.`)
     }
 
+    let evidenceCaseId = null
     if (moderationAction === 'content_removed') {
-      if (targetType === 'post' && targetId) {
-        await db().collection('posts').doc(targetId).delete().catch(() => {})
-      } else if (targetType === 'comment' && targetId && parentPostId) {
-        await db().collection('posts').doc(parentPostId).collection('comments').doc(targetId).delete().catch(() => {})
-      } else if (targetType === 'story' && targetId) {
-        await db().collection('stories').doc(targetId).delete().catch(() => {})
+      // Evidence FIRST (private copy, 180 days); if that fails, the content
+      // is NOT removed and the admin sees an error to retry.
+      if (['post', 'comment', 'story'].includes(targetType) && targetId) {
+        try {
+          const res = await contentModeration().removeReportedContent({ targetType, targetId, parentPostId: parentPostId || null, reportId, adminUid: session.createdByUid })
+          evidenceCaseId = res && res.caseId
+        } catch (err) {
+          console.error('[adminModerateContent] evidence capture failed; content not removed', { reportId, message: err?.message })
+          throw new HttpsError('unavailable', 'Could not preserve evidence, so nothing was removed. Please try again.')
+        }
       }
       // Any other targetType: the report is still resolved below, but
       // no content deletion is attempted — a real, stated limitation
@@ -1500,7 +1505,8 @@ exports.adminModerateContent = onCall({ region: 'us-central1' }, async (request)
       status: 'resolved',
       reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
       moderationAction,
-      reviewedByAdminSession: true
+      reviewedByAdminSession: true,
+      ...(evidenceCaseId ? { evidenceCaseId } : {})
     })
 
     await logAdminAction({
@@ -1561,10 +1567,17 @@ exports.adminModerateLostFoundItem = onCall({ region: 'us-central1' }, async (re
     const snap = await ref.get()
     if (!snap.exists) throw new HttpsError('not-found', 'This listing no longer exists.')
 
-    await ref.update({
-      status: action === 'remove' ? 'removed' : 'active',
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    })
+    // Remove = preserve evidence, status 'removed' (only the owner can still
+    // see it and can't undo it), public photo deleted. Restore brings the
+    // photo back. See contentModeration.js.
+    try {
+      if (action === 'remove') await contentModeration().removeLostFound(itemId, { adminUid: session.createdByUid })
+      else await contentModeration().restoreLostFound(itemId)
+    } catch (err) {
+      console.error('[adminModerateLostFoundItem] failed; item unchanged', { itemId, message: err?.message })
+      throw new HttpsError('unavailable', 'Could not update this listing safely. Nothing was changed. Please try again.')
+    }
+    await ref.update({ updatedAt: admin.firestore.FieldValue.serverTimestamp() })
 
     await logAdminAction({
       adminUid: session.createdByUid,
@@ -1596,8 +1609,17 @@ exports.adminListMarketplaceProducts = onCall({ region: 'us-central1' }, async (
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
 
   try {
-    const snap = await db().collection('products').orderBy('createdAt', 'desc').limit(limitCount).get()
-    return { products: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }
+    // Hidden listings live in server-only hiddenProducts (see
+    // contentModeration.js); include them so admins can unhide.
+    const [snap, hiddenSnap] = await Promise.all([
+      db().collection('products').orderBy('createdAt', 'desc').limit(limitCount).get(),
+      db().collection('hiddenProducts').limit(limitCount).get()
+    ])
+    const hidden = hiddenSnap.docs.map((d) => {
+      const { evidenceImagePath, originalImagePath, ...rest } = d.data()
+      return { id: d.id, ...rest, imageUrl: '', hidden: true }
+    })
+    return { products: [...snap.docs.map((d) => ({ id: d.id, ...d.data() })), ...hidden] }
   } catch (err) {
     console.error('[adminListMarketplaceProducts] unexpected error', { message: err?.message })
     throw new HttpsError('internal', 'Could not load marketplace listings. Please try again.')
@@ -1612,18 +1634,28 @@ exports.adminModerateProduct = onCall({ region: 'us-central1' }, async (request)
   }
 
   try {
-    const ref = db().collection('products').doc(productId)
-    const snap = await ref.get()
-    if (!snap.exists) throw new HttpsError('not-found', 'This listing no longer exists.')
-
-    await ref.update({ hidden: action === 'hide' })
+    // Hide = preserve evidence, then MOVE the listing to server-only
+    // hiddenProducts (unreadable by clients) and delete its public photo.
+    // Unhide = restore listing + photo. See contentModeration.js.
+    let result
+    try {
+      result = action === 'hide'
+        ? await contentModeration().hideProduct(productId, { adminUid: session.createdByUid })
+        : await contentModeration().unhideProduct(productId, { adminUid: session.createdByUid })
+    } catch (err) {
+      console.error('[adminModerateProduct] failed; listing unchanged', { productId, message: err?.message })
+      throw new HttpsError('unavailable', 'Could not update this listing safely. Nothing was changed. Please try again.')
+    }
+    if (!result) throw new HttpsError('not-found', 'This listing no longer exists.')
+    const owner = await db().collection(action === 'hide' ? 'hiddenProducts' : 'products').doc(productId).get()
 
     await logAdminAction({
       adminUid: session.createdByUid,
       action: action === 'hide' ? 'product_hidden' : 'product_unhidden',
       targetType: 'product',
       targetId: productId,
-      targetUid: snap.data().sellerId || null
+      targetUid: (owner.exists && owner.data().sellerId) || null,
+      reason: result.caseId ? `evidence:${result.caseId}` : undefined
     })
     return { ok: true }
   } catch (err) {
@@ -2842,6 +2874,65 @@ exports.onPrivateMediaFinalized = require('firebase-functions/v2/storage').onObj
 )
 
 // ---------------------------------------------------------------------
+// Moderation evidence (moderationEvidence.js + contentModeration.js):
+// admin removals preserve a private copy first (180 days, legal holds),
+// viewable only through device-bound admin functions with an audit entry.
+// ---------------------------------------------------------------------
+let evidenceInstance = null
+function evidenceStore() {
+  if (!evidenceInstance) {
+    const { makeModerationEvidence } = require('./moderationEvidence.js')
+    evidenceInstance = makeModerationEvidence({ db: db(), bucket: bucket(), log: (m, d) => console.error('[evidence]', m, d) })
+  }
+  return evidenceInstance
+}
+let contentModerationInstance = null
+function contentModeration() {
+  if (!contentModerationInstance) {
+    const { makeContentModeration } = require('./contentModeration.js')
+    contentModerationInstance = makeContentModeration({ db: db(), bucket: bucket(), evidence: evidenceStore() })
+  }
+  return contentModerationInstance
+}
+const EVIDENCE_URL_TTL_MS = 5 * 60 * 1000
+
+exports.adminListEvidence = onCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, targetType, limit } = request.data || {}
+  await requireValidAdminSession(sessionToken, request)
+  return { cases: await evidenceStore().list({ limit: Number(limit) || 50, targetType: typeof targetType === 'string' ? targetType : null }) }
+})
+
+exports.adminGetEvidence = onCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, caseId } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  if (!caseId || typeof caseId !== 'string') throw new HttpsError('invalid-argument', 'Missing caseId.')
+  const record = await evidenceStore().get(caseId)
+  if (!record) throw new HttpsError('not-found', 'This evidence no longer exists.')
+  const { proxyBaseFor } = require('./privateMedia.js')
+  const proxyBase = proxyBaseFor(request, PROJECT_ID)
+  const media = await Promise.all((record.media || []).map(async (m) => {
+    if (!m.path) return { ...m, url: null }
+    const { url, expiresAtMs } = await privateMedia().mintUrl(m.path, session.createdByUid, { proxyBase, ttlMs: EVIDENCE_URL_TTL_MS })
+    return { ...m, url, expiresAtMs }
+  }))
+  await logAdminAction({ adminUid: session.createdByUid, action: 'evidence_viewed', targetType: 'moderationEvidence', targetId: caseId, targetUid: record.ownerUid || null, reason: record.reportId ? `report:${record.reportId}` : undefined })
+  return { evidence: { ...record, media } }
+})
+
+exports.adminSetEvidenceHold = onCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, caseId, hold, reason } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  if (!caseId || typeof hold !== 'boolean') throw new HttpsError('invalid-argument', 'Missing caseId or hold.')
+  if (!(await evidenceStore().setHold(caseId, hold))) throw new HttpsError('not-found', 'This evidence no longer exists.')
+  await logAdminAction({ adminUid: session.createdByUid, action: hold ? 'evidence_hold_set' : 'evidence_hold_released', targetType: 'moderationEvidence', targetId: caseId, reason: typeof reason === 'string' ? reason.slice(0, 300) : undefined })
+  return { ok: true }
+})
+
+// Story media/likes/views cleanup when a story document is deleted (by its
+// owner, an admin removal, or the retention job) — mediaCleanup.js.
+exports.onStoryDeletedCleanup = onDocumentDeleted({ document: 'stories/{storyId}', region: 'us-central1', retry: true }, mediaCleanupHandler('onStoryDeleted'))
+
+// ---------------------------------------------------------------------
 // onStoryLikeWritten — keeps stories/{storyId}.likesCount equal to the real
 // number of likes (recount in a transaction; idempotent under retries). Lets
 // non-owners see the count while storyLikes stay private.
@@ -2896,7 +2987,8 @@ exports.scheduledRetentionCleanup = require('firebase-functions/v2/scheduler').o
     const parts = {
       stories: () => makeStoryCleanup({ db: db(), bucket: bucket(), log }).run(),
       radar: () => makeRadarCleanup({ db: db() }).run(),
-      quarantine: () => makeQuarantineCleanup({ bucket: bucket() }).run()
+      quarantine: () => makeQuarantineCleanup({ bucket: bucket() }).run(),
+      evidence: () => evidenceStore().cleanupExpired()
     }
     const result = {}
     for (const [name, run] of Object.entries(parts)) {
@@ -2944,7 +3036,16 @@ exports.getTurnCredentials = onCall(
 // writes. PREPARED, not deployed.
 // ---------------------------------------------------------------------
 const { makeAdminControlHandlers } = require('./adminControl.js')
-const adminControl = () => makeAdminControlHandlers({ db, admin, requireValidAdminSession, HttpsError })
+const adminControl = () => makeAdminControlHandlers({
+  db,
+  admin,
+  requireValidAdminSession,
+  HttpsError,
+  privateMediaUrl: async (path, adminUid, request) => {
+    const { proxyBaseFor } = require('./privateMedia.js')
+    return (await privateMedia().mintUrl(path, adminUid || 'admin', { proxyBase: proxyBaseFor(request, PROJECT_ID), ttlMs: 5 * 60 * 1000 })).url
+  }
+})
 
 exports.adminGetDashboard = onCall({ region: 'us-central1', timeoutSeconds: 120 }, (request) => adminControl().getDashboard(request))
 exports.adminSearchUsers = onCall({ region: 'us-central1' }, (request) => adminControl().searchUsers(request))

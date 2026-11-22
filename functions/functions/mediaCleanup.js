@@ -132,7 +132,33 @@ function makeMediaCleanup({ db, bucket, log = () => {} }) {
     ])
   }
 
-  return { onMessageDeleted, onPostDeleted, onProductDeleted, onLostFoundDeleted, _internal: { pathFromUrl, isSafe }, log }
+  /**
+   * A story was deleted (owner, admin removal, retention): its own media file
+   * (only inside stories/{owner}/) and its view/like records.
+   */
+  async function onStoryDeleted({ storyId, data }) {
+    const owner = data && data.userId
+    if (!owner) return { deleted: [], skipped: [] }
+    const path = typeof data.storagePath === 'string' && data.storagePath ? data.storagePath : pathFromUrl(data.mediaUrl)
+    const out = path
+      ? await cleanup([{ path }], `stories/${owner}/`, (c) => [
+        othersWith(db.collection('stories').where('storagePath', '==', c.path), `stories/${storyId}`)
+      ])
+      : { deleted: [], skipped: [] }
+    for (const coll of ['storyViews', 'storyLikes']) {
+      for (;;) {
+        const snap = await db.collection(coll).where('storyId', '==', storyId).limit(300).get()
+        if (snap.empty) break
+        const batch = db.batch()
+        snap.docs.forEach((d) => batch.delete(d.ref))
+        await batch.commit()
+        if (snap.size < 300) break
+      }
+    }
+    return out
+  }
+
+  return { onMessageDeleted, onPostDeleted, onProductDeleted, onLostFoundDeleted, onStoryDeleted, _internal: { pathFromUrl, isSafe }, log }
 }
 
 module.exports = { makeMediaCleanup }

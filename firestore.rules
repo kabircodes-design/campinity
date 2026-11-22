@@ -1051,11 +1051,21 @@ service cloud.firestore {
     // edit/remove their own listing (createLostFoundItem's own comment:
     // "authenticated uid passed in — never trusted from anywhere else").
     match /lostFound/{itemId} {
-      allow read: if isSignedIn();
+      // An item removed by moderators ('removed') is visible only to its
+      // owner. The board's queries filter by status, so they stay provable.
+      allow read: if isSignedIn() && (
+        resource.data.get('status', 'active') != 'removed' ||
+        resource.data.createdBy == request.auth.uid
+      );
       // Verification-gated: matches FEATURES.CREATE_LOST_FOUND's UI gate
       // in LostFoundPage.jsx.
-      allow create: if isSignedIn() && request.resource.data.createdBy == request.auth.uid && isVerified() && notSuspended();
-      allow update: if isSignedIn() && resource.data.createdBy == request.auth.uid && notSuspended();
+      allow create: if isSignedIn() && request.resource.data.createdBy == request.auth.uid && isVerified() && notSuspended() &&
+        request.resource.data.get('status', 'active') != 'removed';
+      // Only moderators (server) remove or restore: the owner can neither
+      // set 'removed' nor edit an item that was removed.
+      allow update: if isSignedIn() && resource.data.createdBy == request.auth.uid && notSuspended() &&
+        resource.data.get('status', 'active') != 'removed' &&
+        request.resource.data.get('status', 'active') != 'removed';
       allow delete: if isSignedIn() && resource.data.createdBy == request.auth.uid;
     }
 
@@ -1306,6 +1316,22 @@ service cloud.firestore {
     match /accountDeletions/{uid} {
       allow read: if isOwner(uid);
       allow write: if false;
+    }
+
+    // Server-only collections, stated explicitly (also covered by the
+    // default deny below): moderation evidence records, listings hidden by
+    // moderators, the media-proxy signing key, and rate-limit counters.
+    match /moderationEvidence/{caseId} {
+      allow read, write: if false;
+    }
+    match /hiddenProducts/{productId} {
+      allow read, write: if false;
+    }
+    match /serverSecrets/{docId} {
+      allow read, write: if false;
+    }
+    match /rateLimits/{docId} {
+      allow read, write: if false;
     }
 
     // Deny everything else by default — Firestore is NOT public.

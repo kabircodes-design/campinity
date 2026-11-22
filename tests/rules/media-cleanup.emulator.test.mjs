@@ -117,6 +117,21 @@ describe('posts, listings, Lost & Found', () => {
   })
 })
 
+describe('stories', () => {
+  test("a deleted story's media (own folder only), views and likes are removed", async () => {
+    await db.doc('storyViews/s1_bob').set({ storyId: 's1', viewerUid: 'bob' })
+    await db.doc('storyLikes/s1_bob').set({ storyId: 's1', uid: 'bob' })
+    await db.doc('storyViews/other_bob').set({ storyId: 'other', viewerUid: 'bob' })
+    const r = await mc.onStoryDeleted({ storyId: 's1', data: { userId: 'alice', storagePath: 'stories/alice/s1/x.jpg' } })
+    expect(r.deleted).toEqual(['stories/alice/s1/x.jpg'])
+    expect((await db.doc('storyViews/s1_bob').get()).exists).toBe(false)
+    expect((await db.doc('storyLikes/s1_bob').get()).exists).toBe(false)
+    expect((await db.doc('storyViews/other_bob').get()).exists).toBe(true)
+    const r2 = await mc.onStoryDeleted({ storyId: 's2', data: { userId: 'mallory', storagePath: 'stories/alice/s1/x.jpg' } })
+    expect(r2.deleted).toEqual([])
+  })
+})
+
 describe('idempotency and retries', () => {
   test('a duplicate event for an already-cleaned item is harmless', async () => {
     const ev = { chatId: 'c1', messageId: 'm1', data: { senderId: 'alice', imageUrl: url('chatMedia/c1/alice/photo.jpg') } }

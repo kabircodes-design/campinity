@@ -73,7 +73,20 @@ async function dailyCounts(db, Timestamp, collectionName, field, nowMs, days = T
   return starts.map((s, i) => ({ dayStartMs: s, count: counts[i] }))
 }
 
-function makeAdminControlHandlers({ db, admin, requireValidAdminSession, HttpsError, now = () => Date.now(), fetchImpl = globalThis.fetch }) {
+/** Storage path of a private-media reference (bare path or download link), else null. */
+function privateMediaPathOf(value) {
+  if (typeof value !== 'string' || !value) return null
+  if (/^(chatMedia|stories)\//.test(value)) return value
+  const m = value.match(/\/o\/((?:chatMedia|stories)%2F[^?#]+)/)
+  if (!m) return null
+  try {
+    return decodeURIComponent(m[1])
+  } catch {
+    return null
+  }
+}
+
+function makeAdminControlHandlers({ db, admin, requireValidAdminSession, HttpsError, now = () => Date.now(), fetchImpl = globalThis.fetch, privateMediaUrl = null }) {
   const { Timestamp, FieldPath } = admin.firestore
   const since = (ms) => Timestamp.fromMillis(now() - ms)
 
@@ -328,7 +341,7 @@ function makeAdminControlHandlers({ db, admin, requireValidAdminSession, HttpsEr
   // ---------------------------------------------------------------- report context
   async function getReportContext(request) {
     const { sessionToken, reportId } = request.data || {}
-    await requireValidAdminSession(sessionToken, request)
+    const session = await requireValidAdminSession(sessionToken, request)
     if (!reportId || typeof reportId !== 'string') throw new HttpsError('invalid-argument', 'Missing reportId.')
     const d = db()
     const rSnap = await d.collection('reports').doc(reportId).get()
@@ -347,13 +360,24 @@ function makeAdminControlHandlers({ db, admin, requireValidAdminSession, HttpsEr
         const s = await d.collection('stories').doc(r.targetId).get()
         if (s.exists) target = { type: 'story', id: s.id, exists: true, text: clip(s.data().text || s.data().caption || '', 500), imageUrl: s.data().mediaUrl || s.data().imageUrl || null, authorUid: s.data().userId || null, createdAtMs: toMs(s.data().createdAt) }
       } else if (r.targetType === 'product') {
-        const p = await d.collection('products').doc(r.targetId).get()
-        if (p.exists) target = { type: 'product', id: p.id, exists: true, text: clip(`${p.data().name || ''} — ${p.data().description || ''}`, 1000), imageUrl: p.data().imageUrl || null, authorUid: p.data().sellerId || null, createdAtMs: toMs(p.data().createdAt) }
+        let p = await d.collection('products').doc(r.targetId).get()
+        let hidden = false
+        if (!p.exists) {
+          p = await d.collection('hiddenProducts').doc(r.targetId).get()
+          hidden = p.exists
+        }
+        if (p.exists) target = { type: 'product', id: p.id, exists: true, hidden, text: clip(`${p.data().name || ''} — ${p.data().description || ''}`, 1000), imageUrl: hidden ? null : p.data().imageUrl || null, authorUid: p.data().sellerId || null, createdAtMs: toMs(p.data().createdAt) }
       } else if (r.targetType === 'user' || r.targetType === 'profile') {
         target = { type: 'user', id: r.targetId, exists: true, authorUid: r.targetId }
       }
     } catch {
       // target stays exists:false — shown honestly as unavailable
+    }
+    // Private media (story media / stored Storage paths) is shown to the
+    // admin through a short-lived URL, never a permanent link.
+    const privatePath = privateMediaPathOf(target.imageUrl)
+    if (privatePath && privateMediaUrl) {
+      target.imageUrl = await privateMediaUrl(privatePath, session && session.createdByUid, request).catch(() => null)
     }
     const ownerUid = r.targetOwnerUid || target.authorUid || null
     const [reporterSnap, ownerSnap, sameTarget, sameOwner, history] = await Promise.all([
@@ -366,7 +390,7 @@ function makeAdminControlHandlers({ db, admin, requireValidAdminSession, HttpsEr
     const brief = (x) => ({ id: x.id, reason: x.data().reason || '', status: x.data().status || '', targetType: x.data().targetType || '', createdAtMs: toMs(x.data().createdAt) })
     const byNewest = (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
     return {
-      report: { id: rSnap.id, reason: r.reason || '', details: r.details || '', status: r.status || 'pending', targetType: r.targetType || '', targetId: r.targetId || '', createdAtMs: toMs(r.createdAt), reviewedAtMs: toMs(r.reviewedAt), moderationAction: r.moderationAction || null },
+      report: { id: rSnap.id, reason: r.reason || '', details: r.details || '', status: r.status || 'pending', targetType: r.targetType || '', targetId: r.targetId || '', createdAtMs: toMs(r.createdAt), reviewedAtMs: toMs(r.reviewedAt), moderationAction: r.moderationAction || null, evidenceCaseId: r.evidenceCaseId || null },
       target,
       // Reporter: identity only (name/username) — enough to spot abuse of reporting, nothing private.
       reporter: reporterSnap && reporterSnap.exists ? { uid: reporterSnap.id, displayName: reporterSnap.data().displayName || '', username: reporterSnap.data().username || '' } : null,
