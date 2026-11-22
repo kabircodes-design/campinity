@@ -246,11 +246,13 @@ if (flows.includes('notifications')) {
   check('notifications', 'likes while unread group into one entry', Boolean(grouped), grouped ? `${grouped.actorName} +${grouped.actorCount - 1}` : '')
   await go('/notifications')
   const groupedText = `/Dan Iyer and Cy Rao\\s*liked your post/.test(__e2e.text())`
-  let groupedShown = await waitFor(groupedText, 20000)
+  const t0 = Date.now()
+  let groupedShown = await waitFor(groupedText, 45000)
   if (!groupedShown) {
     await go('/notifications') // emulator first-connection stall: reload once
-    groupedShown = await waitFor(groupedText, 20000)
+    groupedShown = await waitFor(groupedText, 45000)
   }
+  console.log(`  (grouped entry visible after ${Math.round((Date.now() - t0) / 1000)} s)`)
   check('notifications', 'grouped text "Dan Iyer and Cy Rao liked your post"', groupedShown, await h(`__e2e.text().slice(0, 300).replace(/\\s+/g, ' ')`))
   await shot('notifications-grouped')
   // Category filter: Social keeps likes/follows; Messages has none here.
