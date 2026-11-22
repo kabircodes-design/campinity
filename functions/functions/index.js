@@ -104,19 +104,18 @@ async function handleModerateProfilePhoto(request) {
     throw new HttpsError('not-found', 'That upload could not be found — please try again.')
   }
 
+  // The image goes to the moderation provider as a base64 data URL read
+  // with the Admin SDK — NO signed URL. Signing needs the "Service Account
+  // Token Creator" role, which the production Functions service account
+  // doesn't have, so the previous getSignedUrl() here always failed.
   let signedUrl
   try {
-    ;[signedUrl] = await file.getSignedUrl({
-      action: 'read',
-      expires: Date.now() + 10 * 60 * 1000 // 10 minutes — only needs to live long enough for the moderation call itself
-    })
+    const [meta] = await file.getMetadata()
+    if (Number(meta.size) > 10 * 1024 * 1024) throw new Error('image too large to moderate')
+    const [bytes] = await file.download()
+    signedUrl = `data:${meta.contentType || 'image/jpeg'};base64,${bytes.toString('base64')}`
   } catch (err) {
-    // Can't even generate a URL to check the image — same "don't
-    // publish on failure" rule applies. Real cause now actually
-    // logged — the previous version of this catch block logged
-    // nothing about err at all, so even a correct root-cause guess
-    // elsewhere would never have been confirmable from logs.
-    console.error('[moderateProfilePhoto] signed URL generation failed', { uid, message: err?.message, code: err?.code })
+    console.error('[moderateProfilePhoto] reading the quarantined image failed', { uid, message: err?.message, code: err?.code })
     throw new HttpsError('unavailable', 'Your image is being checked. Please try again shortly.')
   }
 
@@ -170,10 +169,12 @@ async function handleModerateProfilePhoto(request) {
     // Replaced with an unambiguous, valid ISO date far in the future
     // — removes that uncertainty entirely rather than leaving it as
     // an untested guess.
-    ;[finalUrl] = await bucket().file(finalPath).getSignedUrl({
-      action: 'read',
-      expires: '2500-01-01T00:00:00Z'
-    })
+    // Public-to-signed-in avatar: a normal Firebase download token, like
+    // every client-uploaded profile photo (no signing / IAM needed).
+    const token = require('crypto').randomUUID()
+    await bucket().file(finalPath).setMetadata({ metadata: { firebaseStorageDownloadTokens: token } })
+    const host = process.env.FIREBASE_STORAGE_EMULATOR_HOST ? `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}` : 'https://firebasestorage.googleapis.com'
+    finalUrl = `${host}/v0/b/${bucket().name}/o/${encodeURIComponent(finalPath)}?alt=media&token=${token}`
   } catch (err) {
     // This exact block (copy/delete/getSignedUrl) previously had ZERO
     // error handling — any failure here threw uncaught, which Firebase
