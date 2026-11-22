@@ -87,7 +87,7 @@ describe('Notification settings', () => {
     renderAt(<NotificationSettingsPage />)
     const follows = await screen.findByRole('switch', { name: 'Follows' })
     expect(follows.getAttribute('aria-checked')).toBe('false')
-    expect(screen.getByText(/of 7 notification types are on/).textContent).toMatch(/6/)
+    expect(screen.getByText(/of 11 notification types are on/).textContent).toMatch(/10/)
     fireEvent.click(follows)
     await waitFor(() => expect(m.calls.find((c) => c[0] === 'prefs')?.[1].follows).toBe(true))
     expect(follows.getAttribute('aria-checked')).toBe('true')

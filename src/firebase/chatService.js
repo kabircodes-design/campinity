@@ -345,7 +345,11 @@ export async function sendMessage(chatId, senderId, text, options = {}) {
     callType = null,
     callDurationSec = null,
     callOutcome = null,
-    replyTo = null
+    replyTo = null,
+    // What this message is about, for the recipient's notification:
+    // { kind: 'lostFoundClaim', itemId } or { kind: 'marketplaceEnquiry',
+    // productId }. The server checks it against the real item/listing.
+    context = null
   } = options
 
   if (!senderId) throw new Error('You need to be signed in to send a message.')
@@ -396,6 +400,11 @@ export async function sendMessage(chatId, senderId, text, options = {}) {
     }
     if (imageUrl) messageDoc.imageUrl = imageUrl
     if (sharedPayload) messageDoc.sharedPayload = sharedPayload
+    if (context && context.kind === 'lostFoundClaim' && typeof context.itemId === 'string') {
+      messageDoc.context = { kind: 'lostFoundClaim', itemId: context.itemId }
+    } else if (context && context.kind === 'marketplaceEnquiry' && typeof context.productId === 'string') {
+      messageDoc.context = { kind: 'marketplaceEnquiry', productId: context.productId }
+    }
     if (fileUrl) {
       messageDoc.fileUrl = fileUrl
       messageDoc.fileName = fileName || 'File'

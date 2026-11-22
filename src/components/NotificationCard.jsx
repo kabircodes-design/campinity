@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { AtSign, Award, BadgeCheck, CornerUpLeft, FileWarning, Flame, Heart, Mail, Megaphone, MessageCircle, PackageSearch, Phone, Pin, Share2, ShieldCheck, Star, Trash2, UserPlus, Users } from 'lucide-react'
+import { AtSign, Award, BadgeCheck, CornerUpLeft, FileWarning, Flame, Heart, Mail, Megaphone, MessageCircle, PackageSearch, Phone, PhoneMissed, Pin, Share2, ShieldCheck, ShoppingBag, Star, Trash2, UserPlus, Users } from 'lucide-react'
 import Avatar from './Avatar.jsx'
 import { getNotificationText, getNotificationRoute } from '../utils/notificationText.js'
 import { formatTimeAgo } from '../firebase/postService.js'
@@ -8,6 +8,7 @@ const ICON_STYLES = {
   like: { Icon: Heart, bg: 'bg-red-500', fill: true },
   comment: { Icon: MessageCircle, bg: 'bg-blue-600', fill: false },
   follow: { Icon: UserPlus, bg: 'bg-emerald-500', fill: false },
+  follow_back: { Icon: UserPlus, bg: 'bg-emerald-500', fill: false },
   mention: { Icon: AtSign, bg: 'bg-blue-600', fill: false },
   reply: { Icon: CornerUpLeft, bg: 'bg-blue-600', fill: false },
   comment_like: { Icon: Heart, bg: 'bg-red-500', fill: true },
@@ -18,6 +19,12 @@ const ICON_STYLES = {
   streak: { Icon: Flame, bg: 'bg-orange-500', fill: true },
   achievement_verified: { Icon: BadgeCheck, bg: 'bg-blue-600', fill: false },
   achievement_rejected: { Icon: FileWarning, bg: 'bg-gray-500', fill: false },
+  verification_approved: { Icon: BadgeCheck, bg: 'bg-blue-600', fill: false },
+  verification_rejected: { Icon: FileWarning, bg: 'bg-gray-500', fill: false },
+  campus_announcement: { Icon: Megaphone, bg: 'bg-blue-600', fill: false },
+  marketplace_enquiry: { Icon: ShoppingBag, bg: 'bg-blue-600', fill: false },
+  call_missed: { Icon: PhoneMissed, bg: 'bg-red-500', fill: false },
+  group_call_missed: { Icon: PhoneMissed, bg: 'bg-red-500', fill: false },
   invite: { Icon: Mail, bg: 'bg-amber-500', fill: false },
   announcement: { Icon: Megaphone, bg: 'bg-violet-500', fill: false },
   message_request: { Icon: Mail, bg: 'bg-blue-600', fill: false },
@@ -53,6 +60,16 @@ export default function NotificationCard({ notification, onRead, onDelete }) {
   const { lead, action, preview } = getNotificationText(notification)
   const style = ICON_STYLES[notification.type] || ICON_STYLES.announcement
   const { Icon } = style
+  // Second face for grouped notifications (server `actors`, or the
+  // legacy client-side like grouping).
+  const secondActor = (() => {
+    if (Array.isArray(notification.actors) && Number(notification.actorCount) > 1) {
+      const other = notification.actors.find((a) => a && a.uid !== notification.actorUid)
+      return other ? { name: other.name, avatar: other.avatar } : null
+    }
+    const g = notification.groupedActors
+    return Array.isArray(g) && g.length > 1 ? { name: g[1].actorName, avatar: g[1].actorAvatar } : null
+  })()
 
   const handleClick = () => {
     if (!notification.read) onRead(notification.id)
@@ -86,12 +103,23 @@ export default function NotificationCard({ notification, onRead, onDelete }) {
       }`}
     >
       <div className="relative flex-shrink-0">
-        <Avatar
-          initials={(lead || '?').slice(0, 1).toUpperCase()}
-          colorClass="from-gray-300 to-gray-400"
-          size="md"
-          src={notification.actorAvatar || undefined}
-        />
+        {secondActor ? (
+          <div className="relative w-11 h-11" aria-hidden="true">
+            <div className="absolute top-0 right-0 w-8 h-8 rounded-full ring-2 ring-white dark:ring-[#11131a] overflow-hidden">
+              <Avatar initials={(secondActor.name || '?').slice(0, 1).toUpperCase()} colorClass="from-gray-300 to-gray-400" size="fill" src={secondActor.avatar || undefined} />
+            </div>
+            <div className="absolute bottom-0 left-0 w-8 h-8 rounded-full ring-2 ring-white dark:ring-[#11131a] overflow-hidden">
+              <Avatar initials={(lead || '?').slice(0, 1).toUpperCase()} colorClass="from-gray-300 to-gray-400" size="fill" src={notification.actorAvatar || undefined} />
+            </div>
+          </div>
+        ) : (
+          <Avatar
+            initials={(lead || '?').slice(0, 1).toUpperCase()}
+            colorClass="from-gray-300 to-gray-400"
+            size="md"
+            src={notification.actorAvatar || undefined}
+          />
+        )}
         <span
           className={`absolute -bottom-0.5 -right-0.5 w-[22px] h-[22px] rounded-full ${style.bg} flex items-center justify-center ring-2 ring-white dark:ring-[#11131a]`}
           aria-hidden="true"

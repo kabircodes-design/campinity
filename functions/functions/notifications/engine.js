@@ -76,11 +76,20 @@ function makeNotificationEngine({ db, messaging, FieldValue, now = () => Date.no
     const [x, y] = await Promise.all([users().doc(a).collection('blockedUsers').doc(b).get(), users().doc(b).collection('blockedUsers').doc(a).get()])
     return x.exists || y.exists
   }
-  function prefsOf(profile) {
-    const stored = (profile && profile.notificationPreferences) || {}
-    const p = { ...PREFERENCE_DEFAULTS, ...stored, timezone: (profile && profile.timezone) || stored.timezone || null }
+  // Preferences live in the owner-only users/{uid}/settings/notifications
+  // (quiet hours and time zone aren't public); older app versions saved
+  // the category switches on the profile, which still counts underneath.
+  function prefsOf(profile, settings) {
+    const legacy = (profile && profile.notificationPreferences) || {}
+    const stored = { ...legacy, ...(settings || {}) }
+    const p = { ...PREFERENCE_DEFAULTS, ...stored, timezone: stored.timezone || null }
     if (stored.announcements === false && stored.campus === undefined) p.campus = false
+    if (stored.comments === false && stored.mentions === undefined) p.mentions = false // mentions used to be part of "Comments"
     return p
+  }
+  async function loadPrefs(uid, profile) {
+    const snap = await users().doc(uid).collection('settings').doc('notifications').get()
+    return prefsOf(profile, snap.exists ? snap.data() : null)
   }
 
   // ---------------------------------------------------------------- feed
@@ -192,7 +201,7 @@ function makeNotificationEngine({ db, messaging, FieldValue, now = () => Date.no
       if (await blockedEitherWay(recipientUid, actorUid)) return { skipped: 'blocked' }
       actor = { uid: actorUid, name: displayNameOf(a), avatar: avatarOf(a), username: a.username || '' }
     }
-    const prefs = prefsOf(recipient)
+    const prefs = await loadPrefs(recipientUid, recipient)
     if (prefs[def.category] === false) return { skipped: 'preference-off' }
 
     let notificationId = null
@@ -272,7 +281,7 @@ function makeNotificationEngine({ db, messaging, FieldValue, now = () => Date.no
     const caller = await getProfile(callerUid)
     if (!caller) return { skipped: 'actor-missing' }
     if (await blockedEitherWay(recipientUid, callerUid)) return { skipped: 'blocked' }
-    const prefs = prefsOf(recipient)
+    const prefs = await loadPrefs(recipientUid, recipient)
     if (prefs[def.category] === false) return { skipped: 'preference-off' }
     if (inQuietHours(prefs, now()) && prefs.quietHours && prefs.quietHours.allowCalls === false) return { skipped: 'quiet-hours' }
     const declineToken = await issueCallActionToken({ callId, uid: recipientUid, collection: isGroup ? 'groupCalls' : 'calls' })

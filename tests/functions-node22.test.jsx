@@ -31,9 +31,9 @@ const COMMITTED = [
   'adminModerateCommunityMember', 'adminModerateContent', 'adminModerateLostFoundItem', 'adminModerateProduct',
   'adminResolveReport', 'adminReviewAchievementSubmission', 'adminReviewCollegeRequest', 'adminReviewVerificationRequest',
   'adminSendNotification', 'adminSetAnnouncementPinned', 'adminSetUserModerationStatus', 'adminSetUserVerification',
-  'checkAdminPasscodeExists', 'checkAdminPasswordExists', 'checkAdminStatus', 'createCallPushNotification',
-  'createEmailVerification', 'createGroupCallPushNotifications', 'moderateProfilePhoto', 'resendEmailVerification',
-  'sendPushForNotification', 'setAdminPasscode', 'setAdminPassword', 'verifyAdminPasscode', 'verifyEmailVerificationToken'
+  'checkAdminPasscodeExists', 'checkAdminPasswordExists', 'checkAdminStatus',
+  'createEmailVerification', 'moderateProfilePhoto', 'resendEmailVerification',
+  'setAdminPasscode', 'setAdminPassword', 'verifyAdminPasscode', 'verifyEmailVerificationToken'
 ]
 const PREPARED = ['radarNearby', 'getTurnCredentials']
 // Admin Control Center: new read-only endpoints (not deployed).
@@ -51,6 +51,14 @@ const PRIVACY_TRIGGERS = ['onStoryLikeWritten', 'onMessageDeletedCleanup', 'onPo
 const PRIVATE_MEDIA = ['getPrivateMediaUrls', 'mediaProxy', 'onPrivateMediaFinalized']
 // Moderation evidence + story-delete cleanup (not deployed).
 const EVIDENCE = ['adminListEvidence', 'adminGetEvidence', 'adminSetEvidenceHold', 'onStoryDeletedCleanup']
+// Notifications engine: replaces sendPushForNotification, createCallPushNotification
+// and createGroupCallPushNotifications (deleted on deploy). Not deployed.
+const NOTIFICATIONS = [
+  'notifyOnPostWrite', 'notifyOnCommentWrite', 'notifyOnFollow', 'notifyOnChatWrite', 'notifyOnMessage', 'notifyOnStoryLike',
+  'notifyOnStoryComment', 'notifyOnCallCreated', 'notifyOnCallUpdated', 'notifyOnGroupCallCreated', 'notifyOnGroupCallUpdated',
+  'notifyOnGroupCallParticipant', 'notifyOnCommunityRequestDeleted', 'notifyOnCommunityMemberUpdated', 'notifyOnCommunityAnnouncement',
+  'notifyOnBadgeEarned', 'notifyOnProgressUpdated', 'callAction'
+]
 const DEVICE_AUTH = ['adminLoginFinish', 'adminGetCapabilities', 'adminEnrollDeviceStart', 'adminEnrollDeviceFinish', 'adminListDevices', 'adminRevokeDevice', 'adminCreateEnrollmentCode']
 
 describe(`crypto output is identical to Node 20 (running on ${process.version})`, () => {
@@ -88,8 +96,8 @@ describe('Functions codebase loads and is unchanged in shape', () => {
   const mod = require(`${FUNCTIONS_DIR}/index.js`)
   const names = Object.keys(mod).sort()
 
-  test('exports exactly the 39 committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion, 1 retention and 5 privacy-trigger 3 private-media and 4 evidence ones', () => {
-    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION, ...PRIVACY_TRIGGERS, ...PRIVATE_MEDIA, ...EVIDENCE].sort())
+  test('exports exactly the 36 still-committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion, 1 retention, 5 privacy-trigger, 3 private-media, 4 evidence and 18 notification ones', () => {
+    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION, ...PRIVACY_TRIGGERS, ...PRIVATE_MEDIA, ...EVIDENCE, ...NOTIFICATIONS].sort())
   })
   test('every export is a 2nd-gen function in us-central1', () => {
     for (const name of names) {
@@ -99,11 +107,11 @@ describe('Functions codebase loads and is unchanged in shape', () => {
       expect(ep.region, name).toEqual(['us-central1'])
     }
   })
-  test('trigger mix: 60 callable + 1 HTTPS + 10 event triggers (9 Firestore, 1 Storage) + 1 scheduled', () => {
+  test('trigger mix: 60 callable + 2 HTTPS + 24 event triggers (23 Firestore, 1 Storage) + 1 scheduled', () => {
     const callable = names.filter((n) => mod[n].__endpoint.callableTrigger).length
     const events = names.filter((n) => mod[n].__endpoint.eventTrigger).length
     const scheduled = names.filter((n) => mod[n].__endpoint.scheduleTrigger).length
     const https = names.filter((n) => mod[n].__endpoint.httpsTrigger).length
-    expect({ callable, https, events, scheduled }).toEqual({ callable: 60, https: 1, events: 10, scheduled: 1 })
+    expect({ callable, https, events, scheduled }).toEqual({ callable: 60, https: 2, events: 24, scheduled: 1 })
   })
 })

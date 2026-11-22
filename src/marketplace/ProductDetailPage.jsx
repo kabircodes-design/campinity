@@ -90,7 +90,7 @@ export default function ProductDetailPage() {
 
   const handleMessageSeller = () => {
     if (!uid || !product || isOwner) return
-    startConversation(uid, product.sellerId)
+    startConversation(uid, product.sellerId, { enquiry: { productId: product.id, productName: product.name } })
   }
 
   const handleDelete = async () => {

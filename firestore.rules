@@ -196,6 +196,27 @@ service cloud.firestore {
         allow delete: if isOwner(uid);
       }
 
+      // users/{uid}/settings/notifications — notification preferences,
+      // quiet hours and time zone. Owner-only (unlike the profile, which
+      // every signed-in user can read); the server engine reads it.
+      match /settings/{docId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid) && docId == 'notifications' &&
+          request.resource.data.keys().hasOnly([
+            'likes', 'comments', 'mentions', 'follows', 'messages', 'calls', 'communities',
+            'marketplace', 'lostFound', 'campus', 'achievements', 'announcements',
+            'messagePreviews', 'sound', 'vibrate', 'quietHours', 'timezone', 'updatedAt'
+          ]) &&
+          (!('quietHours' in request.resource.data) || (
+            request.resource.data.quietHours is map &&
+            request.resource.data.quietHours.keys().hasOnly(['enabled', 'start', 'end', 'allowCalls']) &&
+            request.resource.data.quietHours.get('start', '22:00').matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+            request.resource.data.quietHours.get('end', '07:00').matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          )) &&
+          (!('timezone' in request.resource.data) || (request.resource.data.timezone is string && request.resource.data.timezone.size() <= 64));
+        allow delete: if isOwner(uid);
+      }
+
       // Private per-user subcollections — savedPosts (legacy save
       // system, savedService.js's own comment confirms it's kept
       // alongside the newer savedItems/ collection below), blockedUsers

@@ -30,7 +30,7 @@ export function useStartConversation() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const startConversation = async (currentUid, otherUid, { hasExistingChat = false } = {}) => {
+  const startConversation = async (currentUid, otherUid, { hasExistingChat = false, enquiry = null } = {}) => {
     if (!currentUid || !otherUid || busy) return
     if (!hasExistingChat && verified === false) {
       setGateOpen(true)
@@ -40,7 +40,7 @@ export function useStartConversation() {
     setBusy(true)
     try {
       const { chatId } = await getOrCreateChat(currentUid, otherUid)
-      navigate(`/messages/${chatId}`)
+      navigate(`/messages/${chatId}`, enquiry ? { state: { enquiry } } : undefined)
     } catch (err) {
       setError(err?.message || 'Could not open this conversation. Please try again.')
     } finally {

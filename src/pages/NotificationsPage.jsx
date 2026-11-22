@@ -15,6 +15,14 @@ import {
 } from '../firebase/notificationService.js'
 import { enrichWithAuthors } from '../hooks/useAuthorEnrichment.js'
 import { resolveIdentity } from '../identity/identity.js'
+import { getNotificationCategory } from '../utils/notificationText.js'
+
+// Filter chips: each covers one or more preference categories.
+const FILTER_CATEGORIES = {
+  social: ['likes', 'comments', 'mentions', 'follows'],
+  messages: ['messages', 'calls', 'marketplace', 'lostFound'],
+  campus: ['communities', 'campus', 'achievements']
+}
 
 const PAGE_STEP = 20
 
@@ -98,7 +106,7 @@ export default function NotificationsPage() {
   const [notifications, setNotifications] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [filter, setFilter] = useState('all') // 'all' | 'unread' — client-side over the same live list
+  const [filter, setFilter] = useState('all') // 'all' | 'unread' | 'social' | 'messages' | 'campus' — client-side over the same live list
   const [reloadKey, setReloadKey] = useState(0)
   // Pagination: the live listener's window grows by PAGE_STEP per
   // "Load more" — no duplicates or gaps when new notifications arrive,
@@ -139,7 +147,7 @@ export default function NotificationsPage() {
       enrichWithAuthors(
         data,
         (notification) => notification.actorUid,
-        (notification, profile) => ({
+        (notification, profile) => (!notification.actorUid ? notification : {
           ...notification,
           ...(() => {
             const id = resolveIdentity(profile, { name: notification.actorName, username: notification.actorUsername })
@@ -230,14 +238,22 @@ export default function NotificationsPage() {
 
   // Unread filter works on the same live list (and keeps a grouped like
   // entry when any of its underlying notifications is still unread).
+  const keep = (n) => {
+    if (filter === 'unread') return !n.read
+    if (FILTER_CATEGORIES[filter]) return FILTER_CATEGORIES[filter].includes(getNotificationCategory(n))
+    return true
+  }
   const visibleGroups =
-    filter === 'unread'
-      ? groupedNotifications.map(([label, items]) => [label, items.filter((n) => !n.read)]).filter(([, items]) => items.length > 0)
-      : groupedNotifications
+    filter === 'all'
+      ? groupedNotifications
+      : groupedNotifications.map(([label, items]) => [label, items.filter(keep)]).filter(([, items]) => items.length > 0)
 
   const filters = [
     { key: 'all', label: 'All' },
-    { key: 'unread', label: 'Unread', count: unreadCount }
+    { key: 'unread', label: 'Unread', count: unreadCount },
+    { key: 'social', label: 'Social' },
+    { key: 'messages', label: 'Messages' },
+    { key: 'campus', label: 'Campus' }
   ]
 
   return (
@@ -273,7 +289,7 @@ export default function NotificationsPage() {
             </div>
 
             <div className="mt-4 pb-3 flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 rounded-full bg-gray-100 dark:bg-white/[0.06] p-1" role="tablist" aria-label="Filter notifications">
+              <div className="min-w-0 flex-1 overflow-x-auto scroll-hidden"><div className="inline-flex items-center gap-1 rounded-full bg-gray-100 dark:bg-white/[0.06] p-1" role="tablist" aria-label="Filter notifications">
                 {filters.map((f) => {
                   const isActive = filter === f.key
                   return (
@@ -283,7 +299,7 @@ export default function NotificationsPage() {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setFilter(f.key)}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-4 h-9 text-[13px] font-semibold transition-all duration-200 ${
+                      className={`inline-flex flex-shrink-0 items-center gap-1.5 rounded-full px-3.5 h-9 text-[13px] font-semibold whitespace-nowrap transition-all duration-200 ${
                         isActive ? 'bg-white dark:bg-white/15 text-gray-900 dark:text-gray-50 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
                       }`}
                     >
@@ -296,7 +312,7 @@ export default function NotificationsPage() {
                     </button>
                   )
                 })}
-              </div>
+              </div></div>
               {unreadCount > 0 && (
                 <button
                   type="button"
@@ -336,8 +352,8 @@ export default function NotificationsPage() {
             ) : visibleGroups.length === 0 ? (
               <EmptyState
                 icon={CheckCheck}
-                title="No unread notifications"
-                body="You've seen everything new."
+                title={filter === 'unread' ? 'No unread notifications' : 'Nothing here yet'}
+                body={filter === 'unread' ? "You've seen everything new." : 'Notifications of this kind will show up here.'}
                 action={<button type="button" onClick={() => setFilter('all')} className={secondaryPill}>Show all</button>}
               />
             ) : (

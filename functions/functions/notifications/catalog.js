@@ -75,7 +75,11 @@ const TYPES = {
 // Fields copied from the event into the notification (and push data).
 const DATA_FIELDS = ['postId', 'commentId', 'storyId', 'chatId', 'callId', 'callType', 'communityId', 'communityName', 'newRole', 'itemId', 'itemTitle', 'productId', 'productName', 'badgeId', 'badgeLabel', 'badgeEmoji', 'newLevel', 'levelTitle', 'streakDays', 'achievementId', 'achievementTitle', 'announcementId', 'groupName', 'title', 'rejectionReason', 'entityType', 'entityId', 'message']
 
-/** In-app / push tap route (mirrors getNotificationRoute in the client). */
+/**
+ * In-app / push tap route. Must match getNotificationRoute in
+ * src/utils/notificationText.js (tests/notifications-catalog.test.jsx
+ * checks every type); '/notifications' where the client has no route.
+ */
 function routeFor(n) {
   switch (n.type) {
     case 'badge':
@@ -85,28 +89,41 @@ function routeFor(n) {
     case 'level_up':
     case 'streak':
       return '/progress'
+    case 'verification_approved':
+    case 'verification_rejected':
+      return '/settings/account'
+    case 'campus_announcement': {
+      const id = n.notificationId || n.id
+      return id ? `/notifications/${id}` : '/notifications'
+    }
     case 'message_request':
-      return '/messages/requests'
+      return n.chatId ? '/messages/requests' : '/notifications'
+    case 'message_request_accepted':
+    case 'message':
+    case 'call':
+    case 'group_call':
+    case 'call_missed':
+    case 'group_call_missed':
+      return n.chatId ? `/messages/${n.chatId}` : '/notifications'
+    case 'marketplace_enquiry':
+      if (n.chatId) return `/messages/${n.chatId}`
+      return n.productId ? `/marketplace/${n.productId}` : '/marketplace'
     case 'follow':
     case 'follow_back':
       return n.actorUsername ? `/student/${n.actorUsername}` : '/notifications'
     case 'lostFoundClaim':
       return n.itemId ? `/lost-found?item=${n.itemId}` : '/lost-found'
-    case 'verification_approved':
-    case 'verification_rejected':
-      return '/settings/account'
-    case 'campus_announcement':
-      return n.id ? `/notifications/${n.id}` : '/notifications'
+    case 'story_like':
+    case 'story_comment':
+      return '/home'
     case 'share':
       if (n.entityType === 'post' && n.entityId) return `/post/${n.entityId}`
+      return n.chatId ? `/messages/${n.chatId}` : '/notifications'
+    default:
       break
-    case 'marketplace_enquiry':
-      return n.chatId ? `/messages/${n.chatId}` : n.productId ? `/marketplace/${n.productId}` : '/marketplace'
   }
-  if (n.chatId) return `/messages/${n.chatId}`
   if (n.postId && n.commentId) return `/post/${n.postId}#comment-${n.commentId}`
   if (n.postId) return `/post/${n.postId}`
-  if (n.storyId) return '/home'
   if (n.communityId) return `/community/${n.communityId}`
   return '/notifications'
 }

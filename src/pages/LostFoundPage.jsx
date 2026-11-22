@@ -28,7 +28,6 @@ import Loader from '../auth/components/Loader.jsx'
 import { auth } from '../firebase/firebase.js'
 import { getAvatarColor, getInitials } from '../firebase/postService.js'
 import { getOrCreateChat, sendMessage } from '../firebase/chatService.js'
-import { createLostFoundClaimNotification } from '../firebase/notificationService.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { enrichWithAuthors } from '../hooks/useAuthorEnrichment.js'
 import { resolveIdentity } from '../identity/identity.js'
@@ -253,18 +252,14 @@ export default function LostFoundPage() {
     }
     try {
       const { chatId } = await getOrCreateChat(uid, claimItem.createdBy)
+      // The context tag lets the server send the owner a verified
+      // "responded to <item>" notification.
       await sendMessage(
         chatId,
         uid,
-        `Hi — I think "${claimItem.title}" might be mine. Identifying detail: ${detail}`
+        `Hi — I think "${claimItem.title}" might be mine. Identifying detail: ${detail}`,
+        { context: { kind: 'lostFoundClaim', itemId: claimItem.id } }
       )
-      await createLostFoundClaimNotification({
-        ownerUid: claimItem.createdBy,
-        actorUid: uid,
-        actorName: profile?.displayName,
-        actorAvatar: profile?.avatar,
-        itemId: claimItem.id
-      }).catch(() => {})
       navigate(`/messages/${chatId}`)
     } catch {
       // Claim message failed to send — claimItem stays open so the user can retry, no silent success.

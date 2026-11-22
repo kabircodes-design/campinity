@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { MessageCircleOff,
   ArrowLeft,
   Bell,
@@ -184,6 +184,20 @@ export default function ChatPage() {
   // viewing the chat, is the one case that should still animate.
   const hasScrolledInitiallyRef = useRef(false)
   const [replyingTo, setReplyingTo] = useState(null)
+  // Arrived from a Marketplace listing ("Message seller"): the next
+  // message is tagged with that listing, so the seller gets a verified
+  // "asked about <listing>" notification.
+  const location = useLocation()
+  const [enquiry, setEnquiry] = useState(() => location.state?.enquiry || null)
+  useEffect(() => {
+    setEnquiry(location.state?.enquiry || null)
+  }, [chatId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sendWithEnquiry = (text, options = {}) => {
+    if (!enquiry?.productId) return sendMessage(text, options)
+    const tagged = { ...options, context: { kind: 'marketplaceEnquiry', productId: enquiry.productId } }
+    setEnquiry(null)
+    return sendMessage(text, tagged)
+  }
   const [highlightedMessageId, setHighlightedMessageId] = useState(null)
   const highlightTimeoutRef = useRef(null)
 
@@ -902,13 +916,23 @@ export default function ChatPage() {
                     You've sent your message — you can reply again once they accept.
                   </p>
                 ) : (
+                  <>
+                  {enquiry?.productId && (
+                    <div className="flex items-center gap-2 px-4 pt-2 text-[12.5px] text-gray-600" data-testid="enquiry-chip">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-blue-700">
+                        <span className="truncate">Asking about {enquiry.productName || 'this listing'}</span>
+                      </span>
+                      <button type="button" aria-label="Don't link this listing" onClick={() => setEnquiry(null)} className="text-gray-400 hover:text-gray-600 px-1">×</button>
+                    </div>
+                  )}
                   <MessageInput
-                    onSend={sendMessage}
+                    onSend={sendWithEnquiry}
                     disabled={sending}
                     chatId={chatId}
                     replyingTo={replyingTo}
                     onCancelReply={() => setReplyingTo(null)}
                   />
+                  </>
                 )}
               </div>
             </div>
