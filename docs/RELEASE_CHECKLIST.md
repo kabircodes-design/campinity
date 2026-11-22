@@ -1,135 +1,134 @@
 # Campinity release checklist (`release/approved-ui`)
 
-Every step below that touches GitHub, Vercel or the `campinity-app` Firebase project needs the owner's explicit approval. Nothing here has been run against production.
+Every step that touches GitHub, Vercel, Google Cloud IAM or the `campinity-app` Firebase project needs the owner's **explicit, separate approval**. Nothing here has been run against production. "Tested" below means tested locally (unit tests, Firestore/Storage emulators, the local E2E environment) — **not** proven in production.
 
 ## 0. State of the branch
 
-- The branch is in the worktree `campinity-ui-restore` and is 20 commits ahead of `main`. Nothing has been pushed.
-- The untouched original folder `campinity/` is not part of this release.
-- No secrets are tracked. `.env` and `.env.*` are gitignored. `android/app/google-services.json` is tracked, as it already is on `main`; it holds only the public Firebase client config.
-- Tests at the last run:
-  - Unit/UI/backend: 287/287.
-  - Firestore emulator: 246/246.
-  - Local E2E (emulators): every check passed in at least one full run. See "Known test-environment flakiness".
+- Worktree `campinity-ui-restore`, branch `release/approved-ui`, many commits ahead of `main` (`git log --oneline main..HEAD`). **Nothing pushed.**
+- The original folder `campinity/` is not part of this release.
+- No secrets tracked (`.env*` ignored). `android/app/google-services.json` is tracked as on `main` (public client config only).
+- `docs/PRIVACY_POLICY_DRAFT.md` is a draft with open **[DECISION]** items; publish only after legal review **and** after the deploy (several statements are only true once the release is live).
 
-## 1. GitHub push (approval needed)
+## 1. Before anything (approvals)
+
+| # | Item | Why | Who |
+|---|---|---|---|
+| 1.1 | **Review the rules diff**: `git diff main -- firestore.rules storage.rules`, and compare `main`'s rules with the live ones (console → Rules → history) | Rules change a lot (see §3.4) | Owner |
+| 1.2 | **Firestore export** of `users`, `chats`, `posts`, `stories`, `products`, `lostFound` (`BACKUP_RECOVERY_PLAN.md` #5) and enable **delete protection** (free) | Rollback point; no backups exist today | Owner (export storage is billed, small) |
+| 1.3 | Decide on IAM grants (§2) | Chat photo uploads need one of them | Owner |
+
+## 2. IAM / APIs (each needs separate approval)
+
+| Grant | Required? | Effect if not granted |
+|---|---|---|
+| **"Firebase Rules Firestore Service Agent"** for Storage rules (the CLI offers to grant it when deploying `storage.rules` that read Firestore) | **Required** for the chat-upload membership check in `storage.rules` | **Chat photo/file/voice uploads are refused** after the storage rules deploy. (Alternative: make chat uploads owner-only; needs a code change and approval.) |
+| `roles/iam.serviceAccountTokenCreator` on the Functions runtime service account (on itself) + enable `iamcredentials.googleapis.com` | Optional | `getPrivateMediaUrls` falls back to its HMAC `mediaProxy` links (works, slightly more function traffic). With it: V4 signed URLs straight from Storage. |
+| None for notifications | — | FCM sending uses the default service account. |
+
+## 3. Deploy order (each step needs approval)
+
+Run from the release workspace with the Firebase CLI logged in as the owner. **Never** run a bare `firebase deploy` or `firebase deploy --only functions`: `getTurnCredentials` needs Cloudflare secrets that don't exist.
+
+### 3.1 Push and Vercel preview
 
 ```bash
-cd campinity-ui-restore
-git status            # must be clean
+git status   # clean
 git push -u origin release/approved-ui
 ```
 
-Open a PR `release/approved-ui → main`. Do not merge until steps 2–4 pass.
+Preview env vars: `VITE_FIREBASE_*` as today. Leave unset: `VITE_USE_FIREBASE_EMULATORS`, `VITE_TURN_*`, `VITE_ENABLE_ADS_PROTOTYPE`, `VITE_APPCHECK_*` (App Check stays off until its own rollout). Smoke-test the preview **read-only** (no posts, chats or stories on production).
 
-## 2. Vercel preview (approval needed)
-
-1. Pushing the branch triggers a Vercel preview deployment, if the GitHub integration is connected.
-2. In Vercel → Project → Settings → Environment Variables (Preview and Production), check these are set:
-   - `VITE_FIREBASE_API_KEY`
-   - `VITE_FIREBASE_AUTH_DOMAIN`
-   - `VITE_FIREBASE_PROJECT_ID`
-   - `VITE_FIREBASE_STORAGE_BUCKET`
-   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
-   - `VITE_FIREBASE_APP_ID`
-   - `VITE_FIREBASE_MEASUREMENT_ID`
-3. Leave these unset or off:
-   - `VITE_USE_FIREBASE_EMULATORS` (dev-only, and ignored by production builds anyway)
-   - `VITE_SECURE_RADAR`, `VITE_SECURE_PRESENCE`, `VITE_TURN_*`, `VITE_ENABLE_ADS_PROTOTYPE`
-4. Optional: set `VITE_PUBLIC_APP_URL` to the production URL so share links point there.
-5. `vercel.json` already rewrites all routes to `index.html`.
-6. Smoke test the preview: log in, Home, a profile, Messages, Marketplace, Settings → Privacy / Notifications / About, Saved, Notifications, Campus Rank.
-
-## 3. Firebase deploy order (approval needed for each)
-
-Target project: `campinity-app`. Run from the release workspace with the Firebase CLI logged in as the owner.
-
-### 3a. Firestore indexes (safe, additive)
+### 3.2 Firestore indexes (additive)
 
 ```bash
 firebase deploy --only firestore:indexes --project campinity-app
 ```
 
-This adds `notices (audienceKeys CONTAINS, publishAt DESC, expiresAt DESC)` and `noticeGroups (status ASC, updatedAt DESC)`. Wait until both show **Enabled** in the console before step 3b.
+Wait until every index shows **Enabled**. (No new composite index is needed by the notifications engine.)
 
-### 3b. Firestore rules (changes production security rules)
-
-- **Before:** Firebase console → Firestore → Rules → note the current version. The rules history there is the rollback point.
-- Run:
-
-  ```bash
-  firebase deploy --only firestore:rules --project campinity-app
-  ```
-
-- What changes versus live, all covered by emulator tests:
-  - Notice Board collections: clients get read-only access to published notices for their audience; all writes go through the functions.
-  - Settings hardening hunks, as reviewed earlier.
-  - **groupCalls fix:** the in-app "incoming group call" listener was always denied, so group calls never rang in-app. Members can now list by `participantUids`, and create checks that `participantUids` is a subset of the real chat roster.
-- `storage.rules`: unchanged, no deploy needed. Notice images are written by the function and served by download-token URL.
-
-### 3c. Notice Board functions (5 new callables)
+### 3.3 Cloud Functions (new + changed), then delete the three replaced triggers
 
 ```bash
-firebase deploy --project campinity-app --only functions:adminListNotices,functions:adminSaveNotice,functions:adminSetNoticeState,functions:adminDeleteNotice,functions:adminUploadNoticeImage
+firebase deploy --project campinity-app --only functions:adminCreateEnrollmentCode,functions:adminDeleteAnnouncement,functions:adminDeleteNotice,functions:adminEnrollDeviceFinish,functions:adminEnrollDeviceStart,functions:adminGetCapabilities,functions:adminGetDashboard,functions:adminGetEvidence,functions:adminGetOverviewCounts,functions:adminGetReportContext,functions:adminGetSystemHealth,functions:adminGetUserDetail,functions:adminGetVerificationDocumentUrl,functions:adminListAchievementSubmissions,functions:adminListAuditLog,functions:adminListCollegeRequests,functions:adminListCommunities,functions:adminListCommunityMembers,functions:adminListDevices,functions:adminListEvidence,functions:adminListLostFound,functions:adminListMarketplaceProducts,functions:adminListNotices,functions:adminListReports,functions:adminListVerificationRequests,functions:adminLogin,functions:adminLoginFinish,functions:adminLogout,functions:adminModerateCommunityMember,functions:adminModerateContent,functions:adminModerateLostFoundItem,functions:adminModerateProduct,functions:adminResolveReport,functions:adminReviewAchievementSubmission,functions:adminReviewCollegeRequest,functions:adminReviewVerificationRequest,functions:adminRevokeDevice,functions:adminSaveNotice,functions:adminSearchUsers,functions:adminSendNotification,functions:adminSetAnnouncementPinned,functions:adminSetEvidenceHold,functions:adminSetNoticeState,functions:adminSetUserModerationStatus,functions:adminSetUserVerification,functions:adminUploadNoticeImage,functions:callAction,functions:checkAdminPasscodeExists,functions:checkAdminPasswordExists,functions:checkAdminStatus,functions:createEmailVerification,functions:deleteMyAccount,functions:getPrivateMediaUrls,functions:mediaProxy,functions:moderateProfilePhoto,functions:notifyOnBadgeEarned,functions:notifyOnCallCreated,functions:notifyOnCallUpdated,functions:notifyOnChatWrite,functions:notifyOnCommentWrite,functions:notifyOnCommunityAnnouncement,functions:notifyOnCommunityMemberUpdated,functions:notifyOnCommunityRequestDeleted,functions:notifyOnFollow,functions:notifyOnGroupCallCreated,functions:notifyOnGroupCallParticipant,functions:notifyOnGroupCallUpdated,functions:notifyOnMessage,functions:notifyOnPostWrite,functions:notifyOnProgressUpdated,functions:notifyOnStoryComment,functions:notifyOnStoryLike,functions:onLostFoundDeletedCleanup,functions:onMessageDeletedCleanup,functions:onPostDeletedCleanup,functions:onProductDeletedCleanup,functions:onStoryDeletedCleanup,functions:onStoryLikeWritten,functions:radarNearby,functions:resendEmailVerification,functions:scheduledRetentionCleanup,functions:setAdminPasscode,functions:setAdminPassword,functions:verifyAdminPasscode,functions:verifyEmailVerificationToken
+
+firebase functions:delete sendPushForNotification createCallPushNotification createGroupCallPushNotifications --region us-central1 --project campinity-app
 ```
 
-- **Do not** run a bare `firebase deploy --only functions`. It would also try to deploy `getTurnCredentials`, which needs Cloudflare secrets that don't exist yet. It would also redeploy every other function.
-- After deploying, check:
-  1. Admin app → Notice Board → create a draft, publish it to a test audience, unpublish it, then delete it.
-  2. The main app's profile Notice Board shows a published notice to its audience and nothing to other users.
-  3. Each action appears in Audit Logs.
+Notes:
+- `onPrivateMediaFinalized` (token stripping) is deliberately **not** in this list: it ships in §3.6.
+- 23 Firestore-triggered functions + `scheduledRetentionCleanup` (Cloud Scheduler job: free tier covers 3 jobs/account; check the project's job count).
+- After deploy, check in the console that each Firestore trigger's Eventarc trigger is in the **database's region (asia-south1)** while the function runs in us-central1 (the CLI sets this); if the CLI reports a region mismatch, stop and report.
+- Run the functions deploy and the rules deploy (§3.3 → §3.4) **back-to-back**: in between, old clients still write their own notifications, which then appear twice (no push, because the old push trigger is gone).
 
-### 3d. Not in this release
+### 3.4 Firestore rules
 
-- `getTurnCredentials`: needs the `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN` secrets, which may cost money.
-- `VITE_SECURE_RADAR` / `VITE_SECURE_PRESENCE`: stay off.
+```bash
+firebase deploy --only firestore:rules --project campinity-app
+```
 
-## 4. Android
+Main changes (all emulator-tested): owner-only Radar locations; story viewers/likers private; blocks enforced on stories (public too); group/chat deletion fixes; public email never added; `accountDeletions`, `moderationEvidence`, `hiddenProducts`, `serverSecrets`, `rateLimits` server-only; removed Lost & Found owner-only; **notifications: clients can no longer create any** (server engine only); `users/{uid}/settings/notifications` owner-only; community announcements (owner/admins only, immutable).
 
-- Debug APKs are built from this branch and installed on the Samsung A15:
-  - Main app: `android/app/build/outputs/apk/debug/app-debug.apk`
-  - Admin app: `admin-app/android/app/build/outputs/apk/debug/app-debug.apk`
-- Play Store / signed release: needs the owner's keystore, which is not in the repo. Use `./gradlew assembleRelease` or `bundleRelease` with `keystore.properties`, which is gitignored.
+### 3.5 Production web (same day as 3.3–3.4)
 
-## 5. Merge and production web
+Merge the PR → Vercel production. The old web build is incompatible with the new rules (sign-up email field, story likes owner field, notifications), so don't leave a gap.
 
-1. Merge the PR into `main` after the preview and 3a–3c pass.
-2. Vercel production deploys from `main`.
-3. Re-run the step 2 smoke test on production.
+### 3.6 Storage rules + token stripping (after §3.5, and after the new Android build is installed by testers)
+
+```bash
+firebase deploy --only storage --project campinity-app        # needs the §2 service-agent role
+firebase deploy --only functions:onPrivateMediaFinalized --project campinity-app
+```
+
+- Check `STORAGE_TRIGGER_REGION` (default `us-central1`) is compatible with the bucket's location (console → Storage → bucket details). If the bucket is in `asia-south1`, set `STORAGE_TRIGGER_REGION=asia-south1` in `functions/functions/.env.campinity-app` first.
+- **Verify on one object:** upload one chat photo with a test account, then confirm in the console that its metadata has no `firebaseStorageDownloadTokens` (or a `revoked-…` value) and that the app still shows it.
+
+### 3.7 Revoke old permanent links (separate approval; cancels existing links)
+
+```bash
+node functions/scripts/revoke-media-tokens.cjs --project=campinity-app                 # dry run: counts only
+node functions/scripts/revoke-media-tokens.cjs --project=campinity-app --execute --confirm=campinity-app
+```
+
+Old Android builds stop loading private media after this. Pre-launch: acceptable once testers have the new build.
+
+### 3.8 Email migration (separate approval)
+
+Follow `EMAIL_MIGRATION_PLAN.md`: dry run → export → copy → remove.
+
+### 3.9 Later, each separately approved
+
+App Check (`APP_CHECK_ROLLOUT.md`), backups/PITR (`BACKUP_RECOVERY_PLAN.md`), TURN secrets, retention periods (`RETENTION_MATRIX.md`).
+
+## 4. Post-deploy verification (production, with the owner's test accounts only)
+
+1. Sign in on web and on the A15; Home, profile, Messages load.
+2. **Notifications:** with two test accounts A and B: B likes A's post → A gets a feed entry and (Android, app in background) a push on the "Activity" channel; B comments, follows, sends a DM (push on "Messages"), sends a message request. Toggle a category off → no notification. Block → nothing.
+3. **Calls:** B calls A while A's app is in the background / swiped away → A's phone rings with Answer/Decline; Decline stops it on A and B sees "declined"; Answer opens the app and connects; an unanswered call leaves a "Missed call" notification.
+4. Private media: a chat photo shows; its URL is short-lived (`X-Goog-Signature` or `mediaProxy`).
+5. Admin app: moderation evidence viewable, audit entries written.
+6. Logs: no `[notifications] … failed` errors; `scheduledRetentionCleanup` runs hourly.
+
+## 5. Android
+
+- Debug APKs: `android/app/build/outputs/apk/debug/app-debug.apk` (main) and `admin-app/android/app/build/outputs/apk/debug/app-debug.apk` (admin).
+- Release: needs the owner's keystore (not in the repo): `./gradlew bundleRelease` with `keystore.properties`.
+- Android 14+: incoming calls ring full-screen only if the user allows "full-screen notifications" for Campinity (Settings → Apps → Campinity → Notifications); otherwise a ringing heads-up. Pushes never arrive after **Force stop** until the app is opened again (Android rule).
 
 ## 6. Rollback
 
 | What | How |
 |---|---|
-| Web | Vercel → Deployments → previous production deployment → *Promote* / *Instant Rollback* |
-| Firestore rules | Console → Firestore → Rules → history → previous version → *Publish*, or re-deploy `firestore.rules` from `main` |
-| Notice functions | `firebase functions:delete adminListNotices adminSaveNotice adminSetNoticeState adminDeleteNotice adminUploadNoticeImage --project campinity-app`. The app already shows a calm "Notice Board unavailable" state when they are missing. |
-| Indexes | Harmless to keep; delete in the console if needed |
+| Web | Vercel → previous production deployment → *Instant Rollback* |
+| Firestore / Storage rules | Console → Rules → history → previous version → *Publish* |
+| Functions | Redeploy from `main` (`git checkout main -- functions` in a scratch copy) by name; or `firebase functions:delete <name>`. To restore the old push path, redeploy `sendPushForNotification`, `createCallPushNotification`, `createGroupCallPushNotifications` from `main` **and** roll back the rules (old clients write notifications) |
+| Token stripping | `firebase functions:delete onPrivateMediaFinalized` (already-stripped files stay link-less; new clients don't need links) |
+| Indexes | Harmless to keep |
 | Android | Reinstall the previous APK |
 
 ## 7. Admin password rotation (only when the owner decides)
 
-`functions/scripts/admin-device-owner.cjs rotate-password`:
-
-```bash
-node functions/scripts/admin-device-owner.cjs rotate-password --project=campinity-app --confirm=campinity-app --end-sessions
-```
-
-- Run it in an interactive terminal on the owner's laptop. It asks for the new password twice with hidden input.
-  - It refuses passwords given as arguments or through pipes, files or environment variables.
-  - It refuses passwords shorter than 12 characters and reuse of the current password.
-- It updates the existing `adminSession/config` inside a transaction:
-  - It never creates, deletes or recreates the document.
-  - It keeps `createdAt` and `createdByUid` and adds `rotatedAt`.
-- Enrolled devices are untouched, so the A15 stays enrolled.
-- `--end-sessions` signs out active admin sessions so the next unlock needs the new password.
-- It writes an `admin_password_rotated` audit entry that contains no secret.
-- Tested on the emulator only (`tests/rules/admin-password-rotation.emulator.test.mjs`), including a real device-bound login with the new password.
+`node functions/scripts/admin-device-owner.cjs rotate-password --project=campinity-app --confirm=campinity-app --end-sessions` — interactive, on the owner's laptop; devices stay enrolled; audit entry written. Tested on the emulator only.
 
 ## Known test-environment flakiness (not app bugs)
 
-Against the local Firebase emulators, the browser's Firestore connection sometimes goes `unavailable` or stalls for 20–45 s, and Storage-emulator uploads can take up to ~45 s.
-
-- The same queries take 0.1 s when measured directly.
-- The app now handles these stalls better: profile-listener retry, Home feed timeout with "Try again", and a group-call listener error handler.
-- Sign-in, Home, profile, settings, Notifications and Marketplace were checked on the A15 against production and were fast. That check was read-only; no posts, chats, stories or listings were created there.
+Against the local emulators, the browser's first Firestore connection after a full page load sometimes stalls for 20–45 s; Storage-emulator uploads can take ~45 s; the Functions emulator can time out loading definitions under load (set `FUNCTIONS_DISCOVERY_TIMEOUT`). The E2E flows reload once when that happens.
