@@ -853,6 +853,11 @@ function ItemDetailModal({ item, currentUid, onClose, onMessagePoster, onClaim, 
         </div>
       )}
 
+      {item.status === 'removed' && (
+        <p role="status" className="mb-3 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[13px] text-amber-800">
+          This listing was removed by Campinity moderators and is only visible to you.
+        </p>
+      )}
       <p className="text-lg font-bold text-gray-900">{item.title}</p>
       <p className="text-sm mt-0.5 text-blue-600 font-medium">{item.category}</p>
       {item.description && <p className="text-sm mt-2 leading-relaxed text-gray-600">{item.description}</p>}
