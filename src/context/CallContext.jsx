@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { onAuthStateChanged } from 'firebase/auth'
 import { auth } from '../firebase/firebase.js'
 import { refreshIceServers } from '../firebase/callService.js'
@@ -8,6 +8,7 @@ import IncomingCallToast from '../components/IncomingCallToast.jsx'
 import CallOverlay from '../components/CallOverlay.jsx'
 import IncomingGroupCallToast from '../components/IncomingGroupCallToast.jsx'
 import GroupCallOverlay from '../components/GroupCallOverlay.jsx'
+import { cancelCallNotification, onCallNotificationAction } from '../native/callNotifications.js'
 
 const CallActionsContext = createContext(null)
 
@@ -66,6 +67,44 @@ export function CallProvider({ children }) {
   // vice versa) is refused the same way starting a second 1:1 call
   // already was, by disabling the trigger buttons via this same flag.
   const isBusy = call.callState !== 'idle' || groupCall.groupCallState !== 'idle'
+
+  // Android: "Answer" on the ringing notification opened the app. Answer
+  // that call once our own listener shows it ringing (it can take a
+  // moment after a cold start), or give up after 60 s.
+  const [pendingAnswer, setPendingAnswer] = useState(null)
+  useEffect(() => onCallNotificationAction((data) => {
+    if (data && data.action === 'answer' && data.callId) setPendingAnswer({ callId: data.callId, isGroup: Boolean(data.isGroup), at: Date.now() })
+  }), [])
+  useEffect(() => {
+    if (!pendingAnswer) return undefined
+    const timer = window.setTimeout(() => setPendingAnswer(null), Math.max(0, pendingAnswer.at + 60000 - Date.now()))
+    if (!pendingAnswer.isGroup && call.callState === 'incoming' && call.incomingCall?.id === pendingAnswer.callId) {
+      setPendingAnswer(null)
+      call.answerCall()
+    } else if (pendingAnswer.isGroup && groupCall.groupCallState === 'incoming' && groupCall.incomingGroupCall?.id === pendingAnswer.callId) {
+      setPendingAnswer(null)
+      groupCall.joinGroupCall()
+    }
+    return () => window.clearTimeout(timer)
+  }, [pendingAnswer, call.callState, call.incomingCall?.id, groupCall.groupCallState, groupCall.incomingGroupCall?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The in-app ringing screen is ON SCREEN: make sure no native ring for
+  // the same call keeps going (e.g. it arrived just before the app was
+  // opened). Only while visible — JS keeps running for a while after the
+  // app goes to the background, and must not silence the native ring then.
+  const ringingId = call.callState === 'incoming' ? call.incomingCall?.id : null
+  const groupRingingId = groupCall.groupCallState === 'incoming' ? groupCall.incomingGroupCall?.id : null
+  useEffect(() => {
+    if (!ringingId && !groupRingingId) return undefined
+    const cancelIfVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      if (ringingId) cancelCallNotification(ringingId)
+      if (groupRingingId) cancelCallNotification(groupRingingId)
+    }
+    cancelIfVisible()
+    document.addEventListener('visibilitychange', cancelIfVisible)
+    return () => document.removeEventListener('visibilitychange', cancelIfVisible)
+  }, [ringingId, groupRingingId])
 
   // Memoized on the DERIVED boolean, not the raw callState string —
   // callState changes on every transition (calling → connecting →

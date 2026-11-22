@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="true"
@@ -40,6 +41,28 @@
              this app never sends notifications yet). Reuses colorAccent,
              already defined in values/colors.xml for the splash theme;
              not a new color resource. -->
+        <!-- Push handling: our service replaces the Capacitor plugin's (it
+             extends it and passes everything except calls through), adding
+             the ringing incoming-call notification. Exactly one service may
+             handle MESSAGING_EVENT. -->
+        <service
+            android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
+            tools:node="remove" />
+        <service
+            android:name=".CampinityMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- "Decline" button on the incoming-call notification. -->
+        <receiver
+            android:name=".CallActionReceiver"
+            android:exported="false" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="campinity_social" />
+
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_stat_notify" />
@@ -57,6 +80,11 @@
          user-initiated tap (see NotificationPermissionBanner.jsx),
          never automatically during splash/startup. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Incoming calls: full-screen ringing alert (on Android 14+ the user
+         must also allow "full-screen notifications"; otherwise the call
+         shows as a heads-up notification) and vibration. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Phase 4 real-device testing gap found and fixed: WebRTC calling
          (useCall.js/useGroupCall.js's getUserMedia) already existed and
