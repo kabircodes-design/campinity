@@ -26,6 +26,9 @@ const people = [
   }
   // A post whose author account no longer exists -> must render as "Student".
   await db.doc('posts/ghost-post').set({ userId: 'ghost-deleted-user', displayName: 'Former Student', username: 'former', text: 'Post from a deleted account', category: 'general', visibility: 'public', likesCount: 0, commentsCount: 0, likedBy: [], collegeId: COLLEGE, createdAt: Timestamp.now() })
-  console.log('seeded: 2 users, 1 college, 1 ghost post')
+  // Alice and Bob already talk (accepted 1:1 chat): lets the chat and media
+  // flows send freely instead of hitting the one-message request limit.
+  await db.doc('chats/alice_bob').set({ type: 'direct', participants: ['alice', 'bob'], status: 'accepted', requestedBy: 'alice', createdAt: Timestamp.now(), lastMessageAt: Timestamp.now(), deletedFor: [], readBy: ['alice', 'bob'] })
+  console.log('seeded: 2 users, 1 college, 1 ghost post, 1 accepted chat')
   process.exit(0)
 })().catch((e) => { console.error('SEED ERROR', e.message); process.exit(1) })

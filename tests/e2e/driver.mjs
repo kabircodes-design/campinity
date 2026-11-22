@@ -68,7 +68,13 @@ async function login(email = 'alice@e2e.test') {
   await go('/login')
   await h(`(__e2e.setValue(document.querySelector('input[type=email]'), '${email}'), __e2e.setValue(document.querySelector('input[type=password]'), 'e2e-password-1'), 1)`)
   await h(`__e2e.click('Log in')`)
-  const ok = await waitFor(`location.pathname === '/home' && __e2e.text().includes('Search Campinity')`, 30000)
+  let ok = await waitFor(`location.pathname === '/home' && __e2e.text().includes('Search Campinity')`, 30000)
+  if (!ok && (await ev('location.pathname')) !== '/login') {
+    // Signed in, but the first Firestore connection to the local emulator
+    // stalled (a known emulator quirk, see release notes): reload once.
+    await go('/home')
+    ok = await waitFor(`location.pathname === '/home' && __e2e.text().includes('Search Campinity')`, 30000)
+  }
   if (!ok) console.log('  (after login: ' + (await ev(`location.pathname + ' | ' + document.body.innerText.slice(0, 160)`)) + ')')
   return ok
 }
@@ -85,7 +91,11 @@ if (flows.includes('identity')) {
 }
 if (flows.includes('chat')) {
   await go('/student/bob_d')
-  const bobOk = await waitFor(`__e2e.text().includes('Bob Dsouza')`, 25000)
+  let bobOk = await waitFor(`__e2e.text().includes('Bob Dsouza')`, 25000)
+  if (!bobOk) {
+    await go('/student/bob_d') // emulator first-connection stall: reload once
+    bobOk = await waitFor(`__e2e.text().includes('Bob Dsouza')`, 25000)
+  }
   check('chat', 'open Bob\'s profile', bobOk, bobOk ? '' : await ev(`location.pathname + ' | ' + document.body.innerText.slice(0, 160)`))
   // First contact shows "Message"; with a pending request it shows "Request sent" (opens the same chat).
   const which = await waitFor(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ['Message', 'Request sent'].includes((x.getAttribute('aria-label') || x.textContent).trim())); return b ? (b.getAttribute('aria-label') || b.textContent).trim() : false })()`)
@@ -104,6 +114,23 @@ if (flows.includes('chat')) {
   check('chat', 'message appears in the thread', await waitFor(`__e2e.text().includes('Hi Bob — e2e test message')`, 15000))
   await shot('chat-thread')
   }
+}
+if (flows.includes('media')) {
+  // Private chat media: the photo is stored as a Storage PATH and shown
+  // through a short-lived URL from getPrivateMediaUrls (mediaProxy here).
+  await go('/messages/alice_bob')
+  const ready = await waitFor(`!!document.querySelector('input[type=file]')`, 20000)
+  check('media', 'chat with an attach control', ready)
+  const attached = ready && (await setFile('input[type=file]', IMAGE))
+  check('media', 'attach a photo', attached)
+  await sleep(1500)
+  const sent = await h(`(() => { const b = [...document.querySelectorAll('button')].find(x => /send/i.test(x.getAttribute('aria-label') || '') || /^send$/i.test(x.textContent.trim())); if (!b) return 'NO SEND'; b.click(); return 'ok' })()`)
+  check('media', 'send the photo', sent === 'ok', sent)
+  const shown = await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /mediaProxy|X-Goog-Signature/.test(i.src))`, 45000)
+  check('media', 'photo shows through a short-lived URL (not a permanent link)', shown, await h(`[...document.images].map(i => i.src.slice(0, 90)).filter(s => /mediaProxy|chatMedia|token=/.test(s)).join(' ; ')`))
+  const noPermanent = await h(`![...document.images].some(i => /chatMedia/.test(i.src) && /token=/.test(i.src))`)
+  check('media', 'no permanent download link in the page', noPermanent)
+  await shot('chat-media')
 }
 if (flows.includes('product')) {
   await go('/marketplace/create')
@@ -145,7 +172,16 @@ if (flows.includes('story')) {
   await sleep(2000)
   const opened = await h(`(() => { const el = [...document.querySelectorAll('button')].find(b => /your story/i.test(b.textContent + (b.getAttribute('aria-label')||''))); if (!el) return 'NO'; el.click(); return 'ok' })()`)
   check('story', 'open own story', opened === 'ok')
-  check('story', 'story viewer shows the image', await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /9299|storage/.test(i.src))`, 15000))
+  // Story media now arrives through a short-lived URL (mediaProxy on the
+  // emulators); give the first proxy fetch time, and reopen once if needed.
+  let storyImg = await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /9299|storage|mediaProxy/.test(i.src))`, 30000)
+  if (!storyImg) {
+    await go('/home')
+    await sleep(2500)
+    await h(`(() => { const el = [...document.querySelectorAll('button')].find(b => /your story/i.test(b.textContent + (b.getAttribute('aria-label')||''))); el && el.click(); return 1 })()`)
+    storyImg = await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /9299|storage|mediaProxy/.test(i.src))`, 30000)
+  }
+  check('story', 'story viewer shows the image (short-lived URL)', storyImg, await h(`[...document.images].map(i => i.src.slice(0, 80)).filter(s => /mediaProxy|9299/.test(s)).join(' ; ')`))
   await shot('story-viewer')
 }
 if (flows.includes('storyview')) {
@@ -155,7 +191,7 @@ if (flows.includes('storyview')) {
   check('storyview', 'story row after reload', true, JSON.stringify(bar))
   const opened = await h(`(() => { const el = [...document.querySelectorAll('button')].find(b => /your story/i.test(b.textContent + (b.getAttribute('aria-label')||''))); if (!el) return 'NO'; el.click(); return 'ok' })()`)
   await sleep(2500)
-  check('storyview', 'tap own story opens the viewer (not the composer)', await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /9299/.test(i.src)) && !/Share to Your Story/.test(__e2e.text())`, 10000), await h(`__e2e.text().slice(0,160).replace(/\s+/g,' ')`))
+  check('storyview', 'tap own story opens the viewer (not the composer)', await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /9299|mediaProxy/.test(i.src)) && !/Share to Your Story/.test(__e2e.text())`, 20000), await h(`__e2e.text().slice(0,160).replace(/\s+/g,' ')`))
   await shot('storyview')
 }
 if (flows.includes('radar')) {
@@ -164,6 +200,13 @@ if (flows.includes('radar')) {
   // jump there from elsewhere would be refused by radarNearby's
   // anti-teleport check, by design).
   const near = process.env.E2E_RADAR_NEAR === '1'
+  if (near) {
+    // Give Bob a FRESH position right before the check (Radar ignores
+    // positions older than 10 minutes), straight through the emulators.
+    const FN = process.env.E2E_FUNCTIONS || 'http://127.0.0.1:5101/demo-campinity-e2e/us-central1'
+    const bob = await (await fetch('http://127.0.0.1:9199/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'bob@e2e.test', password: 'e2e-password-1', returnSecureToken: true }) })).json()
+    await fetch(`${FN}/radarNearby`, { method: 'POST', headers: { Authorization: `Bearer ${bob.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ data: { lat: 19.2109123, lng: 72.8732456, accuracy: 8 } }) }).catch(() => {})
+  }
   await send('Emulation.setGeolocationOverride', near ? { latitude: 19.2111, longitude: 72.8734, accuracy: 10 } : { latitude: 19.2073, longitude: 72.8723, accuracy: 25 })
   await go('/radar')
   check('radar', 'radar page renders', await waitFor(`__e2e.text().length > 50`))
