@@ -183,31 +183,16 @@ service cloud.firestore {
         (isSignedIn() && onlyChanged(['followersCount', 'followingCount']));
       allow delete: if false;
 
-      // users/{uid}/notifications/{notificationId} — per notificationService.js's
-      // own documented rule: create requires actorUid == requester AND
-      // actorUid != uid (no self-notifications); read/delete owner-only;
-      // update restricted to the `read` flag only.
+      // users/{uid}/notifications/{notificationId} — written ONLY by the
+      // server notification engine (functions/functions/notifications/),
+      // from triggers on the real data. No client can create one, so
+      // nobody can put a forged name, picture, text or link into another
+      // person's inbox (previously any signed-in user could). The owner
+      // reads, marks read, and deletes.
       match /notifications/{notificationId} {
         allow read: if isOwner(uid);
-        // Bug fix found while wiring up gamification notifications:
-        // `actorUid != uid` unconditionally blocked every "system"
-        // notification (badge/level_up/streak use the documented
-        // actorUid == uid convention for a non-person sender) from ever
-        // being written — createBadgeNotification/createLevelUpNotification/
-        // createStreakNotification all silently failed permission-denied
-        // (swallowed by their own .catch(() => {})), regardless of who
-        // called them, including the legitimate case of one user's
-        // action (e.g. liking a post) triggering a badge for a
-        // DIFFERENT uid (the post owner) — so `request.auth.uid == uid`
-        // can't be required either. Narrowly allow actorUid == uid only
-        // for this small, disclosed set of cosmetic system types; a
-        // signed-in user could in principle spoof one of these three
-        // into another user's inbox, but it can't touch XP, reputation,
-        // badges, or the leaderboard (all separately hardened above) —
-        // a nuisance ceiling, not a data-integrity one.
-        allow create: if isSignedIn() && request.resource.data.actorUid == request.auth.uid &&
-          (request.resource.data.actorUid != uid || request.resource.data.type in ['badge', 'level_up', 'streak']);
-        allow update: if isOwner(uid) && onlyChanged(['read']);
+        allow create: if false;
+        allow update: if isOwner(uid) && onlyChanged(['read']) && request.resource.data.read is bool;
         allow delete: if isOwner(uid);
       }
 
@@ -938,6 +923,28 @@ service cloud.firestore {
         allow delete: if isSignedIn() && (
           get(/databases/$(database)/documents/communities/$(communityId)).data.ownerId == request.auth.uid ||
           request.auth.uid in get(/databases/$(database)/documents/communities/$(communityId)).data.admins
+        );
+      }
+
+      // communities/{communityId}/announcements/{announcementId} — an
+      // owner/admin posts one; the server fans it out to members'
+      // notifications (notifyOnCommunityAnnouncement). Immutable.
+      match /announcements/{announcementId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && notSuspended() &&
+          request.resource.data.keys().hasOnly(['authorUid', 'text', 'createdAt']) &&
+          request.resource.data.authorUid == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 280 &&
+          request.resource.data.createdAt == request.time &&
+          (
+            get(/databases/$(database)/documents/communities/$(communityId)).data.ownerId == request.auth.uid ||
+            request.auth.uid in get(/databases/$(database)/documents/communities/$(communityId)).data.get('admins', [])
+          );
+        allow update: if false;
+        allow delete: if isSignedIn() && (
+          get(/databases/$(database)/documents/communities/$(communityId)).data.ownerId == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/communities/$(communityId)).data.get('admins', [])
         );
       }
     }

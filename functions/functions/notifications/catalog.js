@@ -1,0 +1,114 @@
+/**
+ * Notification catalog — every notification type the server can create:
+ * which preference category controls it, whether it appears in the in-app
+ * feed and/or as a push, how it groups, which Android channel it uses, and
+ * its push text. Type names match src/utils/notificationText.js (client
+ * text + tap routes) so the feed and push taps stay in sync.
+ */
+
+// Preference categories (users/{uid}.notificationPreferences). All on by
+// default; turning one off stops BOTH the feed entry and the push.
+const PREFERENCE_DEFAULTS = {
+  likes: true,
+  comments: true,
+  mentions: true,
+  follows: true,
+  messages: true,
+  calls: true,
+  communities: true,
+  marketplace: true,
+  lostFound: true,
+  campus: true,
+  achievements: true,
+  announcements: true, // legacy key, kept in step with `campus`
+  messagePreviews: true, // show message text in pushes
+  sound: true,
+  vibrate: true
+}
+
+// Android channels (created natively in NotificationChannels.java).
+const CHANNELS = { calls: 'campinity_calls', messages: 'campinity_messages', social: 'campinity_social', campus: 'campinity_campus', quiet: 'campinity_quiet' }
+
+const name = (n) => n.actorName || 'Someone'
+const clip = (s, n = 90) => (typeof s === 'string' ? (s.length > n ? `${s.slice(0, n - 1)}…` : s) : '')
+const others = (n, verb) => (n.actorCount > 1 ? `${name(n)} and ${n.actorCount - 1} other${n.actorCount > 2 ? 's' : ''} ${verb}` : `${name(n)} ${verb}`)
+
+const TYPES = {
+  like: { category: 'likes', channel: 'social', group: (d) => `like:${d.postId}`, push: (n) => ({ title: 'New like', body: others(n, 'liked your post') }) },
+  comment_like: { category: 'likes', channel: 'social', group: (d) => `comment_like:${d.commentId}`, push: (n) => ({ title: 'New like', body: others(n, 'liked your comment') }) },
+  story_like: { category: 'likes', channel: 'social', group: (d) => `story_like:${d.storyId}`, push: (n) => ({ title: 'New like', body: others(n, 'liked your story') }) },
+  comment: { category: 'comments', channel: 'social', group: (d) => `comment:${d.postId}`, push: (n) => ({ title: name(n), body: n.actorCount > 1 ? others(n, 'commented on your post') : `commented: ${clip(n.preview)}` }) },
+  reply: { category: 'comments', channel: 'social', dedupe: (d) => `reply:${d.commentId}`, push: (n) => ({ title: name(n), body: `replied: ${clip(n.preview)}` }) },
+  story_comment: { category: 'comments', channel: 'social', dedupe: (d) => `story_comment:${d.commentId}`, push: (n) => ({ title: name(n), body: `replied to your story: ${clip(n.preview)}` }) },
+  pin: { category: 'comments', channel: 'social', dedupe: (d) => `pin:${d.commentId}`, push: (n) => ({ title: name(n), body: 'pinned your comment' }) },
+  mention: { category: 'mentions', channel: 'social', dedupe: (d) => `mention:${d.commentId || d.postId}`, push: (n) => ({ title: name(n), body: `mentioned you: ${clip(n.preview)}` }) },
+  follow: { category: 'follows', channel: 'social', dedupe: (d, actorUid) => `follow:${actorUid}`, push: (n) => ({ title: 'New follower', body: `${name(n)} started following you` }) },
+  follow_back: { category: 'follows', channel: 'social', dedupe: (d, actorUid) => `follow:${actorUid}`, push: (n) => ({ title: 'New follower', body: `${name(n)} followed you back` }) },
+  message_request: { category: 'messages', channel: 'messages', dedupe: (d) => `message_request:${d.chatId}`, push: (n) => ({ title: name(n), body: 'wants to send you a message' }) },
+  message_request_accepted: { category: 'messages', channel: 'messages', dedupe: (d) => `message_request_accepted:${d.chatId}`, push: (n) => ({ title: name(n), body: 'accepted your message request' }) },
+  // Direct / group messages: push only (the Messages tab is their feed).
+  message: { category: 'messages', channel: 'messages', feed: false, push: (n) => ({ title: n.groupName ? n.groupName : name(n), body: n.groupName ? `${name(n)}: ${n.preview}` : n.preview }) },
+  marketplace_enquiry: { category: 'marketplace', channel: 'messages', dedupe: (d, actorUid) => `enquiry:${d.productId}:${actorUid}`, push: (n) => ({ title: 'Marketplace enquiry', body: `${name(n)} asked about ${clip(n.productName || 'your listing', 60)}` }) },
+  // Something shared with you in a 1:1 chat. The message push already
+  // announces it, so the feed entry has no push of its own.
+  share: { category: 'messages', channel: 'messages', dedupe: (d, actorUid) => `share:${d.entityType}:${d.entityId}:${actorUid}` },
+  lostFoundClaim: { category: 'lostFound', channel: 'social', dedupe: (d, actorUid) => `claim:${d.itemId}:${actorUid}`, push: (n) => ({ title: 'Lost & Found', body: `${name(n)} responded to “${clip(n.itemTitle || 'your listing', 60)}”` }) },
+  // Calls: the ring itself is a data-only, high-priority push (see engine).
+  call: { category: 'calls', channel: 'calls', feed: false },
+  group_call: { category: 'calls', channel: 'calls', feed: false },
+  call_missed: { category: 'calls', channel: 'messages', dedupe: (d) => `call_missed:${d.callId}`, push: (n) => ({ title: 'Missed call', body: `Missed ${n.callType === 'video' ? 'video' : 'voice'} call from ${name(n)}` }) },
+  group_call_missed: { category: 'calls', channel: 'messages', dedupe: (d) => `group_call_missed:${d.callId}`, push: (n) => ({ title: 'Missed group call', body: `${name(n)} started a group call in ${clip(n.groupName || 'a group', 40)}` }) },
+  community_join_approved: { category: 'communities', channel: 'social', dedupe: (d) => `join:${d.communityId}`, push: (n) => ({ title: n.communityName || 'Community', body: 'Your request to join was approved' }) },
+  community_role_changed: { category: 'communities', channel: 'social', dedupe: (d) => `role:${d.communityId}:${d.newRole}`, push: (n) => ({ title: n.communityName || 'Community', body: `You're now a ${n.newRole}` }) },
+  announcement: { category: 'communities', channel: 'campus', dedupe: (d) => `announcement:${d.announcementId || d.communityId}`, push: (n) => ({ title: n.communityName || 'Announcement', body: clip(n.preview, 120) }) },
+  // Campus / system (server-originated, actor = Campinity).
+  verification_approved: { category: 'campus', channel: 'campus', system: true, push: () => ({ title: 'Campus verified', body: 'Your campus verification was approved' }) },
+  verification_rejected: { category: 'campus', channel: 'campus', system: true, push: () => ({ title: 'Campus verification', body: 'Your verification needs another look — open Campinity for details' }) },
+  achievement_verified: { category: 'achievements', channel: 'campus', system: true, push: (n) => ({ title: 'Achievement verified', body: clip(n.achievementTitle || 'Your achievement was verified', 80) }) },
+  achievement_rejected: { category: 'achievements', channel: 'campus', system: true, push: (n) => ({ title: 'Achievement not verified', body: clip(n.achievementTitle || 'Open Campinity for details', 80) }) },
+  campus_announcement: { category: 'campus', channel: 'campus', system: true, push: (n) => ({ title: n.title || 'Campinity', body: clip(n.preview, 120) }) },
+  badge: { category: 'achievements', channel: 'social', system: true, self: true, dedupe: (d) => `badge:${d.badgeId}`, push: (n) => ({ title: 'New badge', body: `You earned ${clip(n.badgeLabel || 'a badge', 40)}` }) },
+  level_up: { category: 'achievements', channel: 'social', system: true, self: true, dedupe: (d) => `level:${d.newLevel}`, push: (n) => ({ title: 'Level up!', body: `You reached level ${n.newLevel}` }) },
+  streak: { category: 'achievements', channel: 'social', system: true, self: true, dedupe: (d) => `streak:${d.streakDays}`, push: (n) => ({ title: 'Streak', body: `${n.streakDays}-day streak — keep it going!` }) }
+}
+
+// Fields copied from the event into the notification (and push data).
+const DATA_FIELDS = ['postId', 'commentId', 'storyId', 'chatId', 'callId', 'callType', 'communityId', 'communityName', 'newRole', 'itemId', 'itemTitle', 'productId', 'productName', 'badgeId', 'badgeLabel', 'badgeEmoji', 'newLevel', 'levelTitle', 'streakDays', 'achievementId', 'achievementTitle', 'announcementId', 'groupName', 'title', 'rejectionReason', 'entityType', 'entityId', 'message']
+
+/** In-app / push tap route (mirrors getNotificationRoute in the client). */
+function routeFor(n) {
+  switch (n.type) {
+    case 'badge':
+    case 'achievement_verified':
+    case 'achievement_rejected':
+      return '/badges'
+    case 'level_up':
+    case 'streak':
+      return '/progress'
+    case 'message_request':
+      return '/messages/requests'
+    case 'follow':
+    case 'follow_back':
+      return n.actorUsername ? `/student/${n.actorUsername}` : '/notifications'
+    case 'lostFoundClaim':
+      return n.itemId ? `/lost-found?item=${n.itemId}` : '/lost-found'
+    case 'verification_approved':
+    case 'verification_rejected':
+      return '/settings/account'
+    case 'campus_announcement':
+      return n.id ? `/notifications/${n.id}` : '/notifications'
+    case 'share':
+      if (n.entityType === 'post' && n.entityId) return `/post/${n.entityId}`
+      break
+    case 'marketplace_enquiry':
+      return n.chatId ? `/messages/${n.chatId}` : n.productId ? `/marketplace/${n.productId}` : '/marketplace'
+  }
+  if (n.chatId) return `/messages/${n.chatId}`
+  if (n.postId && n.commentId) return `/post/${n.postId}#comment-${n.commentId}`
+  if (n.postId) return `/post/${n.postId}`
+  if (n.storyId) return '/home'
+  if (n.communityId) return `/community/${n.communityId}`
+  return '/notifications'
+}
+
+module.exports = { PREFERENCE_DEFAULTS, CHANNELS, TYPES, DATA_FIELDS, routeFor }
