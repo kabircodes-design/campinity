@@ -90,7 +90,7 @@ function cleanImageUrl(raw, HttpsError) {
 const str = (v) => (typeof v === 'string' ? v.trim() : '')
 
 function makeNoticeHandlers({ db, admin, requireValidAdminSession, HttpsError, logAdminAction, bucket, now = () => Date.now() }) {
-  const { Timestamp, FieldValue } = admin.firestore
+  const { Timestamp, FieldValue } = require('firebase-admin/firestore') // modular: also defined in the Functions emulator
   const groups = () => db().collection('noticeGroups')
   const deliveries = () => db().collection('notices')
   const ms = (t) => (t && t.toMillis ? t.toMillis() : null)

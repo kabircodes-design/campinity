@@ -87,7 +87,7 @@ function privateMediaPathOf(value) {
 }
 
 function makeAdminControlHandlers({ db, admin, requireValidAdminSession, HttpsError, now = () => Date.now(), fetchImpl = globalThis.fetch, privateMediaUrl = null }) {
-  const { Timestamp, FieldPath } = admin.firestore
+  const { Timestamp, FieldPath } = require('firebase-admin/firestore') // modular: also defined in the Functions emulator
   const since = (ms) => Timestamp.fromMillis(now() - ms)
 
   // ---------------------------------------------------------------- dashboard

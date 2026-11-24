@@ -57,5 +57,30 @@ for (const [i, s] of sections.entries()) {
   log(ok && !bad, `section: ${s}`, (txt || '').slice(0, 110))
   await shot(String(i + 1).padStart(2, '0') + '-' + s.toLowerCase().replace(/[^a-z]+/g, '-'))
 }
+// Admin → one student, through the notifications engine (feed + push path).
+{
+  const { createRequire } = await import('node:module')
+  process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8189'
+  const admin = createRequire(path.resolve('functions/functions/index.js'))('firebase-admin')
+  const app = admin.apps.find((a) => a.name === 'admin-review') || admin.initializeApp({ projectId: 'demo-campinity-e2e' }, 'admin-review')
+  const adb = app.firestore()
+  const stamp = `Library closes at 6 pm today (${Date.now()})`
+  await clickText('Notifications & Announcements')
+  await sleep(2500)
+  await set('input[placeholder="username"]', 'bob_d')
+  await ev(`(() => { const el = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, ${JSON.stringify(stamp)}); el.dispatchEvent(new Event('input', { bubbles: true })); return 1 })()`)
+  await sleep(300)
+  const opened = await clickText('Send to @bob_d')
+  await sleep(800)
+  const confirmed = await ev(`(() => { const b = [...document.querySelectorAll('.fixed button')].find((x) => /bg-blue-600/.test(x.className)); if (!b) return false; b.click(); return true })()`)
+  let delivered = null
+  for (let i = 0; i < 40 && !delivered; i++) {
+    const s = await adb.collection('users/bob/notifications').where('type', '==', 'campus_announcement').get()
+    delivered = s.docs.map((d) => d.data()).find((n) => n.message === stamp) || null
+    if (!delivered) await sleep(750)
+  }
+  log(opened && confirmed && delivered && delivered.actorName === 'Campinity' && delivered.server === true, 'admin notice to @bob_d delivered by the engine', delivered ? `${delivered.type} "${delivered.message.slice(0, 40)}" route=${delivered.route}` : `opened=${opened} confirmed=${confirmed}`)
+  await shot('99-notification-sent')
+}
 console.log('exceptions:', errors.length ? errors.slice(0, 4) : 'none')
 process.exit(0)

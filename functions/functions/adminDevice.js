@@ -134,7 +134,7 @@ async function createEnrollmentCodeRecord(firestore, Timestamp, { createdVia, cr
 }
 
 function makeAdminDeviceAuth({ db, admin, HttpsError, logAdminAction, hashSecret, adminConfigDoc, now = () => Date.now() }) {
-  const { Timestamp, FieldValue } = admin.firestore
+  const { Timestamp, FieldValue } = require('firebase-admin/firestore') // modular: also defined in the Functions emulator
   const d = () => db()
   const sessionDoc = (tokenHash) => d().collection('adminSession').doc('tokens').collection('items').doc(tokenHash)
   const ms = (ts) => (ts && typeof ts.toMillis === 'function' ? ts.toMillis() : null)

@@ -66,6 +66,10 @@ const onAdminCall = baseOnCall
 const { onDocumentCreated, onDocumentDeleted, onDocumentWritten, onDocumentUpdated } = require('firebase-functions/v2/firestore')
 const { setGlobalOptions } = require('firebase-functions/v2')
 const admin = require('firebase-admin')
+// Modular imports: the same objects as admin.firestore.* in production, and
+// (unlike the namespace) defined in the Functions emulator, so every
+// function can be exercised locally.
+const { FieldValue, Timestamp, FieldPath } = require('firebase-admin/firestore')
 const { moderateImage } = require('./moderation/openaiProvider.js')
 const { sendVerificationEmail } = require('./email/mailer.js')
 
@@ -155,7 +159,7 @@ async function handleModerateProfilePhoto(request) {
     decision: result.decision,
     provider: result.provider,
     providerVersion: result.providerVersion,
-    moderatedAt: admin.firestore.FieldValue.serverTimestamp()
+    moderatedAt: FieldValue.serverTimestamp()
     // Deliberately NOT storing result.categories or any raw provider
     // payload here — requirement 11, "do not store unnecessary raw
     // moderation data." The decision itself is the durable record;
@@ -345,7 +349,7 @@ exports.setAdminPasscode = onAdminCall({ region: 'us-central1' }, async (request
     await db().collection(PASSCODE_DOC_PATH[0]).doc(PASSCODE_DOC_PATH[1]).set({
       hash,
       salt,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
       updatedBy: uid
     })
 
@@ -568,7 +572,7 @@ exports.setAdminPassword = onAdminCall({ region: 'us-central1' }, async (request
     await adminConfigDoc().set({
       hash,
       salt,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
       createdByUid: uid
     })
     console.log('[setAdminPassword][8] Firestore write completed')
@@ -640,7 +644,7 @@ exports.adminResolveReport = onAdminCall({ region: 'us-central1' }, async (reque
 
     await reportRef.update({
       status,
-      reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+      reviewedAt: FieldValue.serverTimestamp(),
       moderationAction: moderationAction || status,
       reviewedByAdminSession: true // marks this as reviewed via the admin-session path, not a platformAdmins uid, for audit clarity
     })
@@ -756,7 +760,7 @@ async function logAdminAction({ adminUid, action, targetType, targetId, targetUi
       reportId: null,
       reason: reason || null,
       viaAdminSession: true,
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     })
   } catch (err) {
     // Never let a failed audit-log write undo or block the real admin
@@ -801,8 +805,8 @@ async function applyVerifiedCampusReputationBonus(uid) {
     await progressRef.set(
       {
         verifiedCampus: true,
-        reputationScore: admin.firestore.FieldValue.increment(REPUTATION_VERIFIED_CAMPUS_BONUS),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        reputationScore: FieldValue.increment(REPUTATION_VERIFIED_CAMPUS_BONUS),
+        updatedAt: FieldValue.serverTimestamp()
       },
       { merge: true }
     )
@@ -813,7 +817,7 @@ async function applyVerifiedCampusReputationBonus(uid) {
       reputationAwarded: REPUTATION_VERIFIED_CAMPUS_BONUS,
       dedupeKey,
       metadata: {},
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     })
   } catch (err) {
     // Non-fatal — verification itself must still succeed even if this
@@ -846,8 +850,8 @@ async function applyModerationReputationPenalty(uid, status) {
 
     await db().collection('userProgress').doc(uid).set(
       {
-        reputationScore: admin.firestore.FieldValue.increment(delta),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        reputationScore: FieldValue.increment(delta),
+        updatedAt: FieldValue.serverTimestamp()
       },
       { merge: true }
     )
@@ -858,7 +862,7 @@ async function applyModerationReputationPenalty(uid, status) {
       reputationAwarded: delta,
       dedupeKey,
       metadata: { status },
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     })
   } catch (err) {
     console.error('[applyModerationReputationPenalty] failed', { uid, status, message: err?.message })
@@ -895,7 +899,7 @@ exports.adminGetOverviewCounts = onAdminCall({ region: 'us-central1' }, async (r
   const countSince = async (path, field, sinceDate) => {
     const snap = await db()
       .collection(path)
-      .where(field, '>=', admin.firestore.Timestamp.fromDate(sinceDate))
+      .where(field, '>=', Timestamp.fromDate(sinceDate))
       .count()
       .get()
     return snap.data().count
@@ -1096,7 +1100,7 @@ exports.adminReviewVerificationRequest = onAdminCall({ region: 'us-central1' }, 
       }
       const update = {
         status: decision,
-        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+        reviewedAt: FieldValue.serverTimestamp(),
         reviewedByAdminSession: true
       }
       if (decision === 'rejected' && trimmedReason) update.rejectionReason = trimmedReason
@@ -1248,17 +1252,17 @@ exports.adminReviewAchievementSubmission = onAdminCall({ region: 'us-central1' }
           year: data.year || null,
           description: data.description || '',
           verified: true,
-          verifiedAt: admin.firestore.FieldValue.serverTimestamp(),
+          verifiedAt: FieldValue.serverTimestamp(),
           verifiedBy: session.createdByUid,
           relatedSubmissionId: submissionId,
-          earnedAt: admin.firestore.FieldValue.serverTimestamp(),
+          earnedAt: FieldValue.serverTimestamp(),
           seen: false
         })
       }
 
       const update = {
         status: decision,
-        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+        reviewedAt: FieldValue.serverTimestamp(),
         reviewedByAdminSession: true
       }
       if (decision === 'rejected' && trimmedReason) update.rejectionReason = trimmedReason
@@ -1443,7 +1447,7 @@ exports.adminSetUserVerification = onAdminCall({ region: 'us-central1' }, async 
         pendingDocs.forEach((d) => {
           batch.update(d.ref, {
             status: 'approved',
-            reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+            reviewedAt: FieldValue.serverTimestamp(),
             reviewedByAdminSession: true,
             autoResolvedReason: 'verified_via_user_search'
           })
@@ -1520,7 +1524,7 @@ exports.adminModerateContent = onAdminCall({ region: 'us-central1' }, async (req
 
     await reportRef.update({
       status: 'resolved',
-      reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+      reviewedAt: FieldValue.serverTimestamp(),
       moderationAction,
       reviewedByAdminSession: true,
       ...(evidenceCaseId ? { evidenceCaseId } : {})
@@ -1594,7 +1598,7 @@ exports.adminModerateLostFoundItem = onAdminCall({ region: 'us-central1' }, asyn
       console.error('[adminModerateLostFoundItem] failed; item unchanged', { itemId, message: err?.message })
       throw new HttpsError('unavailable', 'Could not update this listing safely. Nothing was changed. Please try again.')
     }
-    await ref.update({ updatedAt: admin.firestore.FieldValue.serverTimestamp() })
+    await ref.update({ updatedAt: FieldValue.serverTimestamp() })
 
     await logAdminAction({
       adminUid: session.createdByUid,
@@ -1708,7 +1712,7 @@ exports.adminSetUserModerationStatus = onAdminCall({ region: 'us-central1' }, as
     // restricted" — matches how verifiedCampus/hidden fields elsewhere
     // in this admin panel use absence-of-field as the "normal" state.
     await userRef.update({
-      moderationStatus: status === 'active' ? admin.firestore.FieldValue.delete() : status
+      moderationStatus: status === 'active' ? FieldValue.delete() : status
     })
 
     if (status === 'restricted' || status === 'suspended') {
@@ -1824,11 +1828,11 @@ exports.adminModerateCommunityMember = onAdminCall({ region: 'us-central1' }, as
         const memberSnap = await tx.get(memberRef)
         if (memberSnap.exists) {
           tx.delete(memberRef)
-          tx.update(communityRef, { membersCount: admin.firestore.FieldValue.increment(-1) })
+          tx.update(communityRef, { membersCount: FieldValue.increment(-1) })
           const admins = community.admins || []
           const moderators = community.moderators || []
-          if (admins.includes(targetUid)) tx.update(communityRef, { admins: admin.firestore.FieldValue.arrayRemove(targetUid) })
-          if (moderators.includes(targetUid)) tx.update(communityRef, { moderators: admin.firestore.FieldValue.arrayRemove(targetUid) })
+          if (admins.includes(targetUid)) tx.update(communityRef, { admins: FieldValue.arrayRemove(targetUid) })
+          if (moderators.includes(targetUid)) tx.update(communityRef, { moderators: FieldValue.arrayRemove(targetUid) })
         }
 
         if (action === 'ban') {
@@ -1836,7 +1840,7 @@ exports.adminModerateCommunityMember = onAdminCall({ region: 'us-central1' }, as
             communityId,
             uid: targetUid,
             bannedBy: session.createdByUid,
-            bannedAt: admin.firestore.FieldValue.serverTimestamp()
+            bannedAt: FieldValue.serverTimestamp()
           })
         }
       })
@@ -1919,7 +1923,7 @@ exports.adminSendNotification = onAdminCall({ region: 'us-central1', timeoutSeco
 
     let announcementId = null
     if (isBroadcast) {
-      const expiresAtTimestamp = expiresAt ? admin.firestore.Timestamp.fromMillis(Number(expiresAt)) : null
+      const expiresAtTimestamp = expiresAt ? Timestamp.fromMillis(Number(expiresAt)) : null
       const announcementRef = await db().collection('announcements').add({
         title: (title || '').trim().slice(0, 120) || null,
         body: trimmed,
@@ -1929,8 +1933,8 @@ exports.adminSendNotification = onAdminCall({ region: 'us-central1', timeoutSeco
         priority: normalizedPriority,
         visibility: 'public',
         expiresAt: expiresAtTimestamp,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
       })
       announcementId = announcementRef.id
     }
@@ -1961,7 +1965,7 @@ exports.adminSetAnnouncementPinned = onAdminCall({ region: 'us-central1' }, asyn
     const ref = db().collection('announcements').doc(announcementId)
     const snap = await ref.get()
     if (!snap.exists) throw new HttpsError('not-found', 'This announcement no longer exists.')
-    await ref.update({ pinned: Boolean(pinned), updatedAt: admin.firestore.FieldValue.serverTimestamp() })
+    await ref.update({ pinned: Boolean(pinned), updatedAt: FieldValue.serverTimestamp() })
     await logAdminAction({
       adminUid: session.createdByUid,
       action: pinned ? 'announcement_pinned' : 'announcement_unpinned',
@@ -2117,7 +2121,7 @@ async function enforceEmailVerificationRateLimit(uid) {
 
     const windowExpired = !data?.windowStart || now - data.windowStart.toMillis() > EMAIL_VERIFICATION_RATE_LIMIT_WINDOW_MS
     if (windowExpired) {
-      transaction.set(rateRef, { windowStart: admin.firestore.Timestamp.fromMillis(now), count: 1, lastSentAt: data?.lastSentAt || null })
+      transaction.set(rateRef, { windowStart: Timestamp.fromMillis(now), count: 1, lastSentAt: data?.lastSentAt || null })
       return
     }
 
@@ -2126,10 +2130,10 @@ async function enforceEmailVerificationRateLimit(uid) {
       throw new HttpsError('resource-exhausted', 'Too many verification emails requested. Please wait a few minutes and try again.', { reason: 'rate-limited', retryAfterSeconds })
     }
 
-    transaction.update(rateRef, { count: admin.firestore.FieldValue.increment(1) })
+    transaction.update(rateRef, { count: FieldValue.increment(1) })
   })
   return async function release() {
-    await rateRef.update({ count: admin.firestore.FieldValue.increment(-1) }).catch(() => {})
+    await rateRef.update({ count: FieldValue.increment(-1) }).catch(() => {})
   }
 }
 
@@ -2170,7 +2174,7 @@ async function issueEmailVerificationToken(uid, email, recipientName = '') {
     throw new HttpsError('unavailable', "We couldn't send the verification email right now. Please try again in a few minutes.", { reason: 'send-failed' })
   }
 
-  const expiresAt = admin.firestore.Timestamp.fromMillis(Date.now() + EMAIL_VERIFICATION_TOKEN_TTL_MS)
+  const expiresAt = Timestamp.fromMillis(Date.now() + EMAIL_VERIFICATION_TOKEN_TTL_MS)
   const activeRef = emailVerificationActiveTokenDoc(uid)
 
   try {
@@ -2181,20 +2185,20 @@ async function issueEmailVerificationToken(uid, email, recipientName = '') {
       if (previousTokenHash && previousTokenHash !== tokenHash) {
         transaction.update(emailVerificationTokens().doc(previousTokenHash), {
           status: 'invalidated',
-          invalidatedAt: admin.firestore.FieldValue.serverTimestamp()
+          invalidatedAt: FieldValue.serverTimestamp()
         })
       }
 
       transaction.set(emailVerificationTokens().doc(tokenHash), {
         uid,
         email,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
         expiresAt,
         status: 'active'
       })
       transaction.set(activeRef, { tokenHash, expiresAt })
       // Successful send: start the resend cooldown.
-      transaction.set(emailVerificationRateLimitDoc(uid), { lastSentAt: admin.firestore.Timestamp.fromMillis(Date.now()) }, { merge: true })
+      transaction.set(emailVerificationRateLimitDoc(uid), { lastSentAt: Timestamp.fromMillis(Date.now()) }, { merge: true })
     })
   } catch (err) {
     // The email is already out with a working link at this point — a
@@ -2253,7 +2257,7 @@ async function claimEmailVerificationToken(tokenRef) {
       // Stale claim from a crashed/failed previous attempt — safe to retry.
     }
 
-    transaction.update(tokenRef, { status: 'claiming', claimedAt: admin.firestore.FieldValue.serverTimestamp() })
+    transaction.update(tokenRef, { status: 'claiming', claimedAt: FieldValue.serverTimestamp() })
     return { uid: data.uid, email: data.email }
   })
 }
@@ -2385,12 +2389,12 @@ exports.verifyEmailVerificationToken = onCall({ region: 'us-central1' }, async (
     }
 
     await admin.auth().updateUser(claim.uid, { emailVerified: true })
-    await tokenRef.update({ status: 'verified', verifiedAt: admin.firestore.FieldValue.serverTimestamp() })
+    await tokenRef.update({ status: 'verified', verifiedAt: FieldValue.serverTimestamp() })
     return { ok: true }
   } catch (err) {
     // Roll the claim back so a legitimate retry can still complete —
     // see this function's own doc comment and Task 9.
-    await tokenRef.update({ status: 'active', claimedAt: admin.firestore.FieldValue.delete() }).catch((rollbackErr) => {
+    await tokenRef.update({ status: 'active', claimedAt: FieldValue.delete() }).catch((rollbackErr) => {
       console.error('[verifyEmailVerificationToken] rollback failed', { uid: claim.uid, message: rollbackErr?.message })
     })
 
@@ -2519,7 +2523,7 @@ exports.callAction = onRequest({ region: 'us-central1', cors: false }, async (re
         if (!snap.exists) return
         const call = snap.data()
         if (call.calleeUid !== claims.uid || call.status !== 'ringing') return
-        const now = admin.firestore.FieldValue.serverTimestamp()
+        const now = FieldValue.serverTimestamp()
         tx.update(ref, { status: 'declined', updatedAt: now, endedAt: now })
       })
     } else {
@@ -2530,7 +2534,7 @@ exports.callAction = onRequest({ region: 'us-central1', cors: false }, async (re
         await db().runTransaction(async (tx) => {
           const p = await tx.get(pRef)
           if (p.exists) return // already joined/declined
-          tx.set(pRef, { uid: claims.uid, state: 'declined', leftAt: admin.firestore.FieldValue.serverTimestamp() })
+          tx.set(pRef, { uid: claims.uid, state: 'declined', leftAt: FieldValue.serverTimestamp() })
         })
       }
     }
@@ -2743,7 +2747,7 @@ exports.scheduledRetentionCleanup = require('firebase-functions/v2/scheduler').o
 
 exports.radarNearby = onCall({ region: 'us-central1' }, (request) =>
   // FieldValue from the modular entry point: identical object in production,
-  // and (unlike admin.firestore.FieldValue) defined in the Functions emulator.
+  // and (unlike FieldValue) defined in the Functions emulator.
   makeRadarNearbyHandler({ db: db(), FieldValue: require('firebase-admin/firestore').FieldValue, HttpsError })(request)
 )
 
