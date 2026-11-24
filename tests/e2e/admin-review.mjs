@@ -46,7 +46,8 @@ if (await ev(`!!document.querySelector('input[placeholder="XXXX-XXXX-XXXX"]')`))
   await set('input[placeholder="Admin password"]', TEST_ONLY_PASSWORD)
   await set('input[placeholder="Device name"]', 'E2E browser')
   await clickText('Authorize this device')
-  log(await waitFor(`document.body.innerText.includes('Overview') && !document.querySelector('input[placeholder="XXXX-XXXX-XXXX"]')`, 30000), 'device enrolled -> admin shell')
+  const enrolled = await waitFor(`document.body.innerText.includes('Overview') && !document.querySelector('input[placeholder="XXXX-XXXX-XXXX"]')`, 30000)
+  log(enrolled, 'device enrolled -> admin shell', enrolled ? '' : await ev(`(document.querySelector('[role=alert]') || {}).textContent || document.body.innerText.slice(-200)`))
 }
 const sections = ['Overview', 'Users', 'Reports', 'Content Moderation', 'Verification', 'Communities', 'Colleges', 'Marketplace', 'Lost & Found', 'Achievements', 'Notice Board', 'Notifications & Announcements', 'Audit Logs', 'System Health', 'Devices']
 for (const [i, s] of sections.entries()) {
@@ -72,14 +73,17 @@ for (const [i, s] of sections.entries()) {
   await sleep(300)
   const opened = await clickText('Send to @bob_d')
   await sleep(800)
-  const confirmed = await ev(`(() => { const b = [...document.querySelectorAll('.fixed button')].find((x) => /bg-blue-600/.test(x.className)); if (!b) return false; b.click(); return true })()`)
+  // The confirmation dialog's own "Send" button (exact text), not any blue button.
+  const confirmed = await ev(`(() => { const b = [...document.querySelectorAll('.fixed button')].find((x) => x.textContent.trim() === 'Send'); if (!b) return false; b.click(); return true })()`)
+  await sleep(4000)
+  const toastText = await ev(`(document.querySelector('[role=status],[role=alert]') || {}).textContent || ''`)
   let delivered = null
-  for (let i = 0; i < 40 && !delivered; i++) {
+  for (let i = 0; i < 120 && !delivered; i++) { // up to 90 s: the emulator can queue requests
     const s = await adb.collection('users/bob/notifications').where('type', '==', 'campus_announcement').get()
     delivered = s.docs.map((d) => d.data()).find((n) => n.message === stamp) || null
     if (!delivered) await sleep(750)
   }
-  log(opened && confirmed && delivered && delivered.actorName === 'Campinity' && delivered.server === true, 'admin notice to @bob_d delivered by the engine', delivered ? `${delivered.type} "${delivered.message.slice(0, 40)}" route=${delivered.route}` : `opened=${opened} confirmed=${confirmed}`)
+  log(opened && confirmed && delivered && delivered.actorName === 'Campinity' && delivered.server === true, 'admin notice to @bob_d delivered by the engine', delivered ? `${delivered.type} "${delivered.message.slice(0, 40)}" route=${delivered.route}` : `opened=${opened} confirmed=${confirmed} toast=${toastText}`)
   await shot('99-notification-sent')
 }
 console.log('exceptions:', errors.length ? errors.slice(0, 4) : 'none')

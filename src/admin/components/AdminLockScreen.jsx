@@ -75,7 +75,7 @@ export default function AdminLockScreen({ onSignOut, accountLabel }) {
       await getAdminCapabilities()
     } catch (err) {
       setCheckError(err?.code === 'admin/backend-outdated' || err?.code === 'functions/not-found' || err?.code === 'functions/internal' ? '' : errText(err, 'Could not reach the admin backend.'))
-      setMode(err?.code === 'functions/unavailable' || /network|failed to fetch/i.test(err?.message || '') ? 'check-error' : 'outdated')
+      setMode(err?.code === 'functions/unavailable' || err?.code === 'functions/deadline-exceeded' || /network|failed to fetch/i.test(err?.message || '') ? 'check-error' : 'outdated')
       return
     }
     try {

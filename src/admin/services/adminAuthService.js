@@ -11,7 +11,7 @@ export const REQUIRED_API_VERSION = 2
 
 /** Resolves the backend's capabilities, or throws if the backend is older / unreachable. */
 export async function getAdminCapabilities() {
-  const caps = await callAdminPublic('adminGetCapabilities')
+  const caps = await callAdminPublic('adminGetCapabilities', undefined, { timeout: 25000 })
   if (!caps || caps.apiVersion < REQUIRED_API_VERSION || !caps.deviceAuth || !caps.verificationListReadOnly) {
     const err = new Error('The admin backend is older than this app.')
     err.code = 'admin/backend-outdated'
@@ -21,7 +21,7 @@ export async function getAdminCapabilities() {
 }
 
 export async function checkAdminPasswordExists() {
-  const data = await callAdminPublic('checkAdminPasswordExists')
+  const data = await callAdminPublic('checkAdminPasswordExists', undefined, { timeout: 25000 })
   return Boolean(data?.exists)
 }
 

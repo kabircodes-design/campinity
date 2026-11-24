@@ -39,7 +39,10 @@ export async function callAdmin(name, data) {
 }
 
 /** Unsigned call for the sign-in / enrollment steps (no session yet). */
-export async function callAdminPublic(name, data) {
-  const result = await httpsCallable(getFunctions(), name)(data || {})
+export async function callAdminPublic(name, data, options = undefined) {
+  // options.timeout: the lock screen's quick status checks pass a short one
+  // so an unresponsive backend shows "retry" instead of a long "Checking…".
+  // Sign-in and enrollment keep the default (password hashing + cold starts).
+  const result = await httpsCallable(getFunctions(), name, options)(data || {})
   return result.data
 }

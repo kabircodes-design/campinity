@@ -217,8 +217,9 @@ if (flows.includes('notifications')) {
   const created = await (async () => { for (let i = 0; i < 60; i++) { const s = await adb.collection('users/alice/notifications').get(); if (s.size >= 2) return s.docs.map((d) => d.data()); await sleep(1000) } return null })()
   check('notifications', 'server triggers created the notifications', created && created.some((n) => n.type === 'like') && created.some((n) => n.type === 'follow'), created ? created.map((n) => n.type + ':' + n.actorName).join(', ') : 'none after 60 s')
   check('notifications', 'real name from the server, not the client', created && created.every((n) => n.actorName === 'Bob Dsouza' && n.server === true))
-  const badge = await waitFor(`(() => { const b = document.querySelector('[data-testid=notif-badge]'); return b ? b.textContent.trim() : false })()`, 20000)
-  check('notifications', 'bell shows the unread count', badge === '2', badge)
+  // Wait for the count to settle at 2 (the second trigger can land a moment after the first).
+  const badgeOk = await waitFor(`(() => { const b = document.querySelector('[data-testid=notif-badge]'); return b && b.textContent.trim() === '2' })()`, 20000)
+  check('notifications', 'bell shows the unread count', badgeOk, await h(`(document.querySelector('[data-testid=notif-badge]') || {}).textContent`))
   await go('/notifications')
   const likeText = `/Bob Dsouza\\s*liked your post/.test(__e2e.text())`
   let likeShown = await waitFor(likeText, 20000)
@@ -288,8 +289,18 @@ if (flows.includes('storyview-other')) {
   await go('/home')
   const bubble = await waitFor(`[...document.querySelectorAll('button,[role=button]')].some((b) => /Priya/.test(b.textContent + (b.getAttribute('aria-label') || '')))`, 25000)
   check('storyview-other', "Priya's story appears in Alice's story row", bubble)
-  await h(`(() => { const b = [...document.querySelectorAll('button,[role=button]')].find((x) => /Priya/.test(x.textContent + (x.getAttribute('aria-label') || ''))); b && b.click(); return 1 })()`)
-  const shown = await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /mediaProxy|X-Goog-Signature/.test(i.src))`, 40000)
+  const openPriya = () => h(`(() => { const b = [...document.querySelectorAll('button,[role=button]')].find((x) => /Priya/.test(x.textContent + (x.getAttribute('aria-label') || ''))); b && b.click(); return 1 })()`)
+  const storyImg = `[...document.images].some(i => i.complete && i.naturalWidth > 0 && /mediaProxy|X-Goog-Signature/.test(i.src))`
+  await openPriya()
+  let shown = await waitFor(storyImg, 40000)
+  if (!shown) {
+    // First proxy fetch after an emulator (re)start can be slow: reopen once,
+    // exactly as the own-story check does.
+    await go('/home')
+    await waitFor(`[...document.querySelectorAll('button,[role=button]')].some((b) => /Priya/.test(b.textContent + (b.getAttribute('aria-label') || '')))`, 25000)
+    await openPriya()
+    shown = await waitFor(storyImg, 40000)
+  }
   check('storyview-other', 'story photo shown through a short-lived URL', shown, await h(`[...document.images].map(i => i.src.slice(0, 70)).filter(s => /mediaProxy|stories|token/.test(s)).join(' ; ')`))
   check('storyview-other', 'no permanent link to story media in the page', await h(`![...document.images].some(i => /stories/.test(i.src) && /token=/.test(i.src))`))
   await shot('storyview-other')
@@ -357,6 +368,8 @@ if (flows.includes('deletion')) {
   check('deletion', "their messages removed; the other person's kept; chat marked", chat && (chat.deletedParticipants || []).includes(uid) && !(await exists('chats/alice_dora/messages/m-dora')) && (await exists('chats/alice_dora/messages/m-alice')))
 }
 if (flows.includes('radar')) {
+  // The signup and deletion flows (which run earlier) leave the browser signed out.
+  if (flows.includes('signup') || flows.includes('deletion')) await login()
   await send('Browser.grantPermissions', { origin: BASE, permissions: ['geolocation'] })
   // With E2E_RADAR_NEAR=1 Alice starts ~27 m from Bob's seeded position (a
   // jump there from elsewhere would be refused by radarNearby's
