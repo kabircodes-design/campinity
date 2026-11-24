@@ -15,7 +15,7 @@ import { auth, googleProvider } from '../../firebase/firebase.js'
 import { getUserProfile } from '../utils/userProfile.js'
 import { resolveOnboardingRoute } from '../components/ProtectedRoute.jsx'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
-import { completeGoogleRedirect, routeAfterGoogleSignIn, signInWithGoogle } from '../utils/googleAuth.js'
+import { completeGoogleRedirect, googleSignInAvailable, routeAfterGoogleSignIn, signInWithGoogle } from '../utils/googleAuth.js'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -119,17 +119,25 @@ export default function LoginPage() {
           {verifyNotice}
         </p>
       )}
-      <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
-        Continue with Google
-      </Button>
+      {googleSignInAvailable() ? (
+        <>
+          <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
+            Continue with Google
+          </Button>
 
-      {googleError && (
-        <p role="alert" className="mt-3 rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
-          {googleError}
+          {googleError && (
+            <p role="alert" className="mt-3 rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
+              {googleError}
+            </p>
+          )}
+
+          <Divider />
+        </>
+      ) : (
+        <p className="mb-4 rounded-xl2 bg-gray-50 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[12.5px] px-4 py-3">
+          Signed up with Google on the website? Tap “Forgot password” below to set a password for your account, then log in here.
         </p>
       )}
-
-      <Divider />
 
       <form onSubmit={onSubmit} noValidate className="space-y-3.5">
         <Input

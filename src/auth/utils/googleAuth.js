@@ -24,6 +24,20 @@ const POPUP_FALLBACK_CODES = new Set(['auth/popup-blocked', 'auth/operation-not-
  * when a redirect was just started — the page is about to navigate
  * away, so the caller has nothing further to do.
  */
+/**
+ * Google blocks its sign-in page inside embedded WebViews (the Android
+ * app), and the app has no native Google sign-in yet, so the button is
+ * hidden there. Web keeps it. See docs/play-store/PLAY_LAUNCH.md.
+ */
+export function googleSignInAvailable() {
+  try {
+    const cap = typeof window !== 'undefined' ? window.Capacitor : null
+    return !(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform())
+  } catch {
+    return true
+  }
+}
+
 export async function signInWithGoogle(auth, googleProvider) {
   try {
     const { user } = await signInWithPopup(auth, googleProvider)

@@ -17,7 +17,7 @@ import { auth, googleProvider } from '../../firebase/firebase.js'
 import { createInitialUserDoc } from '../utils/userProfile.js'
 import { sendVerificationEmail } from '../../firebase/emailVerificationService.js'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
-import { completeGoogleRedirect, routeAfterGoogleSignIn, signInWithGoogle } from '../utils/googleAuth.js'
+import { completeGoogleRedirect, googleSignInAvailable, routeAfterGoogleSignIn, signInWithGoogle } from '../utils/googleAuth.js'
 
 export default function SignupPage() {
   const navigate = useNavigate()
@@ -146,17 +146,21 @@ export default function SignupPage() {
           </>
         }
       >
-        <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
-          Continue with Google
-        </Button>
+        {googleSignInAvailable() && (
+          <>
+            <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
+              Continue with Google
+            </Button>
 
-        {googleError && (
-          <p role="alert" className="mt-3 rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
-            {googleError}
-          </p>
+            {googleError && (
+              <p role="alert" className="mt-3 rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
+                {googleError}
+              </p>
+            )}
+
+            <Divider />
+          </>
         )}
-
-        <Divider />
 
         <form onSubmit={onSubmit} noValidate className="space-y-3.5">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
