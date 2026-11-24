@@ -273,6 +273,53 @@ if (flows.includes('notifications')) {
   check('notifications', 'Likes switched off: no new like notification', (await adb.collection('users/alice/notifications').get()).size === before && !(likeDoc?.actorUids || []).includes('eve'))
   await adb.doc('users/alice/settings/notifications').delete()
 }
+if (flows.includes('storyview-other')) {
+  // Someone else's story (Priya, seeded into the Storage emulator as a
+  // path-only private file) opened by Alice: the photo must arrive through a
+  // short-lived URL authorised by the server, never a permanent link.
+  const { createRequire } = await import('node:module')
+  process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8189'
+  process.env.FIREBASE_STORAGE_EMULATOR_HOST = process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0.0.1:9299'
+  const admin = createRequire(path.resolve('functions/functions/index.js'))('firebase-admin')
+  const app = admin.apps.find((a) => a.name === 'e2e-story') || admin.initializeApp({ projectId: 'demo-campinity-e2e', storageBucket: 'demo-campinity-e2e.appspot.com' }, 'e2e-story')
+  const p = 'stories/priya/story-priya-1/1-mascot.png'
+  await app.storage().bucket().file(p).save(fs.readFileSync(IMAGE), { contentType: 'image/png' })
+  await app.firestore().doc('stories/story-priya-1').set({ userId: 'priya', displayName: 'Priya Nair', username: 'priya.codes', profilePhoto: '', mediaUrl: p, storagePath: p, mediaType: 'image', visibility: 'public', createdAt: new Date(), expiresAt: new Date(Date.now() + 20 * 3600 * 1000) })
+  await go('/home')
+  const bubble = await waitFor(`[...document.querySelectorAll('button,[role=button]')].some((b) => /Priya/.test(b.textContent + (b.getAttribute('aria-label') || '')))`, 25000)
+  check('storyview-other', "Priya's story appears in Alice's story row", bubble)
+  await h(`(() => { const b = [...document.querySelectorAll('button,[role=button]')].find((x) => /Priya/.test(x.textContent + (x.getAttribute('aria-label') || ''))); b && b.click(); return 1 })()`)
+  const shown = await waitFor(`[...document.images].some(i => i.complete && i.naturalWidth > 0 && /mediaProxy|X-Goog-Signature/.test(i.src))`, 40000)
+  check('storyview-other', 'story photo shown through a short-lived URL', shown, await h(`[...document.images].map(i => i.src.slice(0, 70)).filter(s => /mediaProxy|stories|token/.test(s)).join(' ; ')`))
+  check('storyview-other', 'no permanent link to story media in the page', await h(`![...document.images].some(i => /stories/.test(i.src) && /token=/.test(i.src))`))
+  await shot('storyview-other')
+}
+if (flows.includes('signup')) {
+  // A brand-new account through the sign-up form (emulator only), up to the
+  // email-verification step. The account is removed afterwards.
+  const email = `newcomer-${Date.now()}@e2e.test`
+  await send('Page.navigate', { url: 'about:blank' })
+  await sleep(800)
+  await send('Storage.clearDataForOrigin', { origin: new URL(BASE).origin, storageTypes: 'all' })
+  await go('/signup')
+  const formOk = await waitFor(`!!document.querySelector('input[placeholder="Aarav Sharma"]')`, 20000)
+  check('signup', 'sign-up form', formOk)
+  check('signup', 'no Google button inside the Android app (web keeps it)', process.env.E2E_DEVICE === '1' ? !(await h(`/Continue with Google/.test(__e2e.text())`)) : await h(`/Continue with Google/.test(__e2e.text())`))
+  await h(`(__e2e.setValue(document.querySelector('input[placeholder="Aarav Sharma"]'), 'Nia Newcomer'), __e2e.setValue(document.querySelector('input[type=email]'), '${email}'), __e2e.setValue(document.querySelector('input[placeholder="Create a password"]'), 'Newcomer-Pass-2026!'), __e2e.setValue(document.querySelector('input[placeholder="Re-enter your password"]'), 'Newcomer-Pass-2026!'), 1)`)
+  await sleep(300)
+  await h(`__e2e.click('Create account')`)
+  const atVerify = await waitFor(`location.pathname === '/verify-email'`, 30000)
+  check('signup', 'account created → email verification step', atVerify, await ev('location.pathname'))
+  const { createRequire } = await import('node:module')
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9199'
+  process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8189'
+  const admin = createRequire(path.resolve('functions/functions/index.js'))('firebase-admin')
+  const app = admin.apps.find((a) => a.name === 'e2e-signup') || admin.initializeApp({ projectId: 'demo-campinity-e2e' }, 'e2e-signup')
+  const user = await app.auth().getUserByEmail(email).catch(() => null)
+  const profile = user ? (await app.firestore().doc(`users/${user.uid}`).get()).data() : null
+  check('signup', 'profile created without a public email field', Boolean(user) && Boolean(profile) && !('email' in (profile || {})), profile ? Object.keys(profile).slice(0, 8).join(',') : 'no profile')
+  if (user) { await app.firestore().recursiveDelete(app.firestore().doc(`users/${user.uid}`)); await app.auth().deleteUser(user.uid) }
+}
 if (flows.includes('deletion')) {
   // A throwaway emulator user with real content deletes their account
   // through Settings; the server-side policy is then checked directly.

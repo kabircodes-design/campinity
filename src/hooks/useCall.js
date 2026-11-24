@@ -20,6 +20,27 @@ import {
 
 const RING_TIMEOUT_MS = 45000
 const CONNECT_TIMEOUT_MS = 20000
+
+/** Resolves with the caller's offer once it's on the call document (null if the call stops ringing or time runs out). */
+function waitForOffer(callId, timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false
+    let unsubscribe = () => {}
+    const finish = (value) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      unsubscribe()
+      resolve(value)
+    }
+    const timer = setTimeout(() => finish(null), timeoutMs)
+    unsubscribe = subscribeToCall(callId, (data) => {
+      if (!data || (data.status !== 'ringing' && data.status !== 'active')) return finish(null)
+      if (data.offer?.type && data.offer?.sdp) finish(data.offer)
+    })
+    if (done) unsubscribe()
+  })
+}
 // How long a 'disconnected' peer connection is given to self-recover
 // (the ICE agent keeps probing on its own during this state — this is
 // not idle waiting, see attachPeerConnectionHandlers' own comment)
@@ -227,7 +248,10 @@ export function useCall() {
         // Already on an active/connecting call of our own — tell any
         // new caller we're busy instead of leaving them on "Calling…"
         // forever.
-        calls.forEach((c) => setCallStatus(c.id, 'busy').catch(() => {}))
+        // Never the call we're answering right now: it is still "ringing"
+        // until our answer lands, and an update to it (e.g. the caller's
+        // offer arriving) must not mark it busy and kill it.
+        calls.filter((c) => c.id !== callIdRef.current).forEach((c) => setCallStatus(c.id, 'busy').catch(() => {}))
         return
       }
 
@@ -484,10 +508,15 @@ export function useCall() {
       // (e.g. a very fast tap racing the caller's own offer write),
       // fail cleanly here instead of letting the constructor throw a
       // raw browser error up through the catch block below.
-      if (!call.offer?.type || !call.offer?.sdp) {
+      // The ring appears as soon as the call document exists; the caller's
+      // offer lands a moment later. A quick tap (or Answer on the Android
+      // notification, which answers the instant the call shows up) used to
+      // fail here — wait for the offer instead (up to 15 s).
+      const offer = call.offer?.type && call.offer?.sdp ? call.offer : await waitForOffer(call.id, 15000)
+      if (!offer) {
         throw new Error("Couldn't connect the call. Please try again.")
       }
-      await pc.setRemoteDescription(new RTCSessionDescription(call.offer))
+      await pc.setRemoteDescription(new RTCSessionDescription(offer))
       remoteDescSetRef.current = true
 
       const unsubscribeCandidates = subscribeToCallerCandidates(call.id, async (candidate) => {
