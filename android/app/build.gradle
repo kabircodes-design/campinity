@@ -1,5 +1,24 @@
 apply plugin: 'com.android.application'
 
+// Play Store release signing (UPLOAD key) comes only from
+// android/keystore.properties — gitignored, never committed. Without it,
+// `bundleRelease` produces an UNSIGNED bundle that Play will not accept.
+//   storeFile=C:/path/to/campinity-upload.jks
+//   storePassword=...
+//   keyAlias=campinity-upload
+//   keyPassword=...
+// Google Play App Signing holds the app signing key; this is the upload key.
+def releaseKeystorePropsFile = rootProject.file('keystore.properties')
+def releaseKeystoreProps = new Properties()
+if (releaseKeystorePropsFile.exists()) {
+    releaseKeystorePropsFile.withInputStream { releaseKeystoreProps.load(it) }
+}
+
+// Every Play upload needs a higher versionCode: pass -PcampinityVersionCode=N
+// (and -PcampinityVersionName=x.y.z) or edit the defaults below.
+def campinityVersionCode = (project.findProperty('campinityVersionCode') ?: '1') as Integer
+def campinityVersionName = (project.findProperty('campinityVersionName') ?: '1.0.0') as String
+
 android {
     namespace = "com.campinity.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +26,8 @@ android {
         applicationId "com.campinity.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode campinityVersionCode
+        versionName campinityVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -20,10 +39,23 @@ android {
         // BuildConfig.DEBUG gates the debug-only call-notification test hook.
         buildConfig true
     }
+    signingConfigs {
+        if (releaseKeystorePropsFile.exists()) {
+            release {
+                storeFile file(releaseKeystoreProps['storeFile'])
+                storePassword releaseKeystoreProps['storePassword']
+                keyAlias releaseKeystoreProps['keyAlias']
+                keyPassword releaseKeystoreProps['keyPassword']
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (releaseKeystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

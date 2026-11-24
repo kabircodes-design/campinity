@@ -138,16 +138,30 @@ describe('About', () => {
 })
 
 describe('Public legal pages', () => {
-  test('policy summaries render without an account and say they are summaries', async () => {
+  const renderDoc = async (doc) => {
     const { default: LegalPage } = await import(`${SRC}/pages/LegalPage.jsx`)
-    render(
-      <MemoryRouter initialEntries={['/legal/privacy']}>
+    return render(
+      <MemoryRouter initialEntries={[`/legal/${doc}`]}>
         <Routes>
           <Route path="/legal/:doc" element={<LegalPage publicView />} />
         </Routes>
       </MemoryRouter>
     )
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/privacy/i)
-    expect(screen.getByText(/summary, not the full legal policy/i)).toBeTruthy()
+  }
+  test('the Privacy Policy renders publicly (Play Store URL), with retention and deletion', async () => {
+    await renderDoc('privacy')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/privacy policy/i)
+    expect(screen.getByText(/kept for 180 days/i)).toBeTruthy()
+    expect(screen.getByText(/We do not show ads/i)).toBeTruthy()
+    expect(screen.queryByText(/summary, not the full/i)).toBeNull()
+  })
+  test('the account-deletion page renders publicly (Play Store URL)', async () => {
+    await renderDoc('delete-account')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/delete your account/i)
+    expect(screen.getByText(/What is kept/)).toBeTruthy()
+  })
+  test('the terms remain clearly marked as a summary', async () => {
+    await renderDoc('terms')
+    expect(screen.getByText(/summary, not the full terms/i)).toBeTruthy()
   })
 })

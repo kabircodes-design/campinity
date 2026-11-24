@@ -98,7 +98,7 @@ export default function HelpSettingsPage() {
 
       <SectionLabel>Policies</SectionLabel>
       <SettingsItem icon={HeartHandshake} label="Community guidelines" onClick={() => navigate('/settings/legal/guidelines')} />
-      <SettingsItem icon={Lock} label="Privacy (summary)" onClick={() => navigate('/settings/legal/privacy')} />
+      <SettingsItem icon={Lock} label="Privacy Policy" onClick={() => navigate('/settings/legal/privacy')} />
       <SettingsItem icon={FileText} label="Terms (summary)" onClick={() => navigate('/settings/legal/terms')} />
       <Notice tone="info">Questions about a notice or your account can also be sent with “Report a problem”.</Notice>
     </SettingsPageShell>
