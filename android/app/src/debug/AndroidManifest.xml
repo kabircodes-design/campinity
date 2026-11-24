@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: adb test trigger for the incoming-call notification. -->
+<!-- Debug builds only: adb test trigger for the incoming-call notification,
+     and plain HTTP to localhost (adb-reversed local emulators). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:networkSecurityConfig="@xml/network_security_config_debug">
         <!-- Exported so `adb shell am broadcast` can reach it; debug APKs only.
              Only the shell user (adb) can send to it. -->
         <receiver
@@ -11,6 +12,7 @@
             <intent-filter>
                 <action android:name="com.campinity.app.DEBUG_RING" />
                 <action android:name="com.campinity.app.DEBUG_CANCEL" />
+                <action android:name="com.campinity.app.DEBUG_DECLINE" />
             </intent-filter>
         </receiver>
     </application>

@@ -43,7 +43,18 @@ public class CallNotificationPlugin extends Plugin {
         String callId = intent.getStringExtra(IncomingCallNotification.EXTRA_CALL_ID);
         if (action == null || callId == null) return;
         intent.removeExtra(IncomingCallNotification.EXTRA_ACTION); // handle once
-        if ("answer".equals(action)) IncomingCallNotification.cancel(context, callId);
+        if ("answer".equals(action)) {
+            // Only our own notification's Answer button carries the per-ring
+            // secret. Anything else (another app firing this exported
+            // activity) is downgraded to "open": it can never answer a call.
+            String nonce = intent.getStringExtra(IncomingCallNotification.EXTRA_NONCE);
+            intent.removeExtra(IncomingCallNotification.EXTRA_NONCE);
+            if (IncomingCallNotification.consumeAnswerNonce(context, callId, nonce)) {
+                IncomingCallNotification.cancel(context, callId);
+            } else {
+                action = "open";
+            }
+        }
         JSObject data = new JSObject();
         data.put("action", action);
         data.put("callId", callId);

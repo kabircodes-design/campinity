@@ -15,8 +15,8 @@ import java.util.Map;
  *   adb shell am broadcast -n com.campinity.app/.DebugCallTrigger -a com.campinity.app.DEBUG_CANCEL --es callId debug-1
  *
  * It goes through the same code path as a real ring push
- * (IncomingCallNotification.show / cancel), with no decline URL, so a
- * Decline tap only stops the ringing.
+ * (IncomingCallNotification.show / cancel). Without declineUrl/declineToken
+ * extras a Decline tap only stops the ringing.
  */
 public class DebugCallTrigger extends BroadcastReceiver {
     @Override
@@ -28,6 +28,15 @@ public class DebugCallTrigger extends BroadcastReceiver {
             IncomingCallNotification.cancel(context, callId);
             return;
         }
+        if ("com.campinity.app.DEBUG_DECLINE".equals(intent.getAction())) {
+            // Exactly what the Decline button's PendingIntent delivers.
+            context.sendBroadcast(new Intent(context, CallActionReceiver.class)
+                .setAction(CallActionReceiver.ACTION_DECLINE)
+                .putExtra(IncomingCallNotification.EXTRA_CALL_ID, callId)
+                .putExtra(CallActionReceiver.EXTRA_URL, intent.getStringExtra("declineUrl"))
+                .putExtra(CallActionReceiver.EXTRA_TOKEN, intent.getStringExtra("declineToken")));
+            return;
+        }
         if (!"com.campinity.app.DEBUG_RING".equals(intent.getAction())) return;
         final Map<String, String> data = new HashMap<>();
         data.put("type", "call_incoming");
@@ -37,6 +46,11 @@ public class DebugCallTrigger extends BroadcastReceiver {
         data.put("isGroup", intent.getBooleanExtra("isGroup", false) ? "1" : "0");
         data.put("groupName", intent.getStringExtra("groupName") == null ? "" : intent.getStringExtra("groupName"));
         data.put("expiresAtMs", String.valueOf(System.currentTimeMillis() + intent.getLongExtra("ringMs", 30_000L)));
+        data.put("chatId", intent.getStringExtra("chatId") == null ? "" : intent.getStringExtra("chatId"));
+        // Optional: a real decline link + token (as the server's ring push
+        // carries) to exercise Decline end to end against the emulator.
+        if (intent.getStringExtra("declineUrl") != null) data.put("declineUrl", intent.getStringExtra("declineUrl"));
+        if (intent.getStringExtra("declineToken") != null) data.put("declineToken", intent.getStringExtra("declineToken"));
         final Context app = context.getApplicationContext();
         final PendingResult pending = goAsync();
         new Thread(() -> {

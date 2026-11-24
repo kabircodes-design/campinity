@@ -26,6 +26,7 @@ public class CallActionReceiver extends BroadcastReceiver {
         if (intent == null || !ACTION_DECLINE.equals(intent.getAction())) return;
         String callId = intent.getStringExtra(IncomingCallNotification.EXTRA_CALL_ID);
         IncomingCallNotification.cancel(context, callId);
+        IncomingCallNotification.forget(context, callId);
         String url = intent.getStringExtra(EXTRA_URL);
         String token = intent.getStringExtra(EXTRA_TOKEN);
         if (url == null || token == null) return;

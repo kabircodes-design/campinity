@@ -36,6 +36,7 @@ public class CampinityMessagingService extends MessagingService {
         }
         if ("call_cancel".equals(type)) {
             IncomingCallNotification.cancel(this, data.get("callId"));
+            IncomingCallNotification.forget(this, data.get("callId"));
             return;
         }
         super.onMessageReceived(message);

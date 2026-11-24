@@ -6,10 +6,12 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Build;
+import android.util.Base64;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -19,6 +21,8 @@ import androidx.core.graphics.drawable.IconCompat;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Map;
 
 /**
@@ -42,9 +46,42 @@ public final class IncomingCallNotification {
     static final String EXTRA_CALL_ID = "campinity_call_id";
     static final String EXTRA_IS_GROUP = "campinity_call_is_group";
     static final String EXTRA_CHAT_ID = "campinity_call_chat_id";
+    static final String EXTRA_NONCE = "campinity_call_nonce";
     static final long DEFAULT_RING_MS = 45_000L;
+    private static final String NONCE_PREFS = "campinity_call_nonces";
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private IncomingCallNotification() {}
+
+    /**
+     * MainActivity is exported (it's the launcher), so any app on the phone
+     * could send it "answer call X". Only our own notification's Answer
+     * button carries this per-ring random secret; without a matching one an
+     * intent can just open the app, never answer a call (no auto-answer, so
+     * no hot microphone triggered by another app). Kept in private app
+     * storage so it survives the process being killed while ringing.
+     */
+    private static String newAnswerNonce(Context context, String callId, long expiresAt) {
+        byte[] b = new byte[24];
+        RANDOM.nextBytes(b);
+        String nonce = Base64.encodeToString(b, Base64.NO_WRAP | Base64.URL_SAFE | Base64.NO_PADDING);
+        context.getSharedPreferences(NONCE_PREFS, Context.MODE_PRIVATE).edit()
+            .putString(callId, nonce + "|" + (expiresAt + 15_000L)).apply();
+        return nonce;
+    }
+
+    /** True once for the matching, unexpired secret of this call; consumed either way. */
+    static boolean consumeAnswerNonce(Context context, String callId, String nonce) {
+        SharedPreferences prefs = context.getSharedPreferences(NONCE_PREFS, Context.MODE_PRIVATE);
+        String stored = prefs.getString(callId, null);
+        prefs.edit().remove(callId).apply();
+        if (stored == null || nonce == null) return false;
+        int bar = stored.lastIndexOf('|');
+        if (bar < 0) return false;
+        long validUntil = parseLong(stored.substring(bar + 1), 0L);
+        return System.currentTimeMillis() <= validUntil
+            && MessageDigest.isEqual(stored.substring(0, bar).getBytes(), nonce.getBytes());
+    }
 
     static int idFor(String callId) {
         return ("call:" + callId).hashCode();
@@ -70,8 +107,10 @@ public final class IncomingCallNotification {
         NotificationChannels.ensure(context);
         int requestBase = idFor(callId);
 
-        PendingIntent openPi = activityIntent(context, "open", callId, isGroup, chatId, requestBase);
-        PendingIntent answerPi = activityIntent(context, "answer", callId, isGroup, chatId, requestBase + 1);
+        PendingIntent openPi = activityIntent(context, "open", callId, isGroup, chatId, requestBase, null);
+        String answerNonce = newAnswerNonce(context, callId, expiresAt);
+        if (BuildConfig.DEBUG) android.util.Log.d("CampinityCallDebug", "answerNonce " + callId + " " + answerNonce); // debug builds only (device tests)
+        PendingIntent answerPi = activityIntent(context, "answer", callId, isGroup, chatId, requestBase + 1, answerNonce);
         Intent decline = new Intent(context, CallActionReceiver.class)
             .setAction(CallActionReceiver.ACTION_DECLINE)
             .putExtra(EXTRA_CALL_ID, callId)
@@ -145,13 +184,19 @@ public final class IncomingCallNotification {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_TAG, idFor(callId));
     }
 
+    /** Ringing over for good (declined, answered elsewhere, cancelled): forget the answer secret. */
+    static void forget(Context context, String callId) {
+        if (callId == null) return;
+        context.getSharedPreferences(NONCE_PREFS, Context.MODE_PRIVATE).edit().remove(callId).apply();
+    }
+
     static boolean canUseFullScreenIntent(Context context) {
         if (Build.VERSION.SDK_INT < 34) return true;
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         return nm != null && nm.canUseFullScreenIntent();
     }
 
-    private static PendingIntent activityIntent(Context context, String action, String callId, boolean isGroup, String chatId, int requestCode) {
+    private static PendingIntent activityIntent(Context context, String action, String callId, boolean isGroup, String chatId, int requestCode, String nonce) {
         Intent intent = new Intent(context, MainActivity.class)
             .setAction("com.campinity.app.CALL_" + action.toUpperCase())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -159,6 +204,7 @@ public final class IncomingCallNotification {
             .putExtra(EXTRA_CALL_ID, callId)
             .putExtra(EXTRA_IS_GROUP, isGroup)
             .putExtra(EXTRA_CHAT_ID, chatId);
+        if (nonce != null) intent.putExtra(EXTRA_NONCE, nonce);
         return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
