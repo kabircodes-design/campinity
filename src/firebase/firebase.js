@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { connectAuthEmulator, getAuth, GoogleAuthProvider } from "firebase/auth";
-import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+import { connectFirestoreEmulator, getFirestore, initializeFirestore } from "firebase/firestore";
 import { connectStorageEmulator, getStorage } from "firebase/storage";
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
 
@@ -44,15 +44,22 @@ console.log('[Firebase Config Check]', {
   authDomain: firebaseConfig.authDomain
 });
 
+// Local emulators only (see below): the Firestore emulator speaks HTTP/1.1,
+// where Chrome allows just 6 connections per host. The default streaming
+// transport leaves long-lived requests behind across page loads and
+// exhausts them, stalling every second pair of loads for 30 s+ (measured).
+// Long-polling avoids it. Production (HTTP/2) keeps the default transport.
+const USE_EMULATORS = import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
+
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+export const db = USE_EMULATORS ? initializeFirestore(app, { experimentalForceLongPolling: true }) : getFirestore(app);
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 
 // LOCAL TEST ENVIRONMENT ONLY — Firebase Emulator Suite (tests/e2e/).
 // Active only in a dev build (never in `vite build` output) AND only when
 // VITE_USE_FIREBASE_EMULATORS=true, so production can never point here.
-if (import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true') {
+if (USE_EMULATORS) {
   const host = import.meta.env.VITE_EMULATOR_HOST || '127.0.0.1';
   connectAuthEmulator(auth, `http://${host}:9199`, { disableWarnings: true });
   connectFirestoreEmulator(db, host, 8189);
