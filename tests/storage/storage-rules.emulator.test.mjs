@@ -157,3 +157,41 @@ describe('revoke-media-tokens.cjs (prepared; never run against production)', () 
     expect(script()).toMatch(/withPermanentLink: 0/)
   })
 })
+
+describe('upload limits: size caps and no web-active file types', () => {
+  const big = (mb) => new Uint8Array(Math.round(mb * 1024 * 1024))
+  beforeAll(async () => {
+    await adb.doc('users/alice').set({ verifiedCampus: true })
+    await adb.doc('users/bob').set({ verifiedCampus: true })
+    await adb.doc('communities/c1').set({ ownerId: 'alice', admins: [], name: 'Robotics' })
+  })
+  test('chat attachments up to 15 MB are accepted, larger ones refused', async () => {
+    await allowed(uploadBytes(ref(as('alice'), 'chatMedia/alice_bob/alice/ok.jpg'), big(14.9), { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('alice'), 'chatMedia/alice_bob/alice/huge.jpg'), big(15.5), { contentType: 'image/jpeg' }))
+  })
+  test('HTML, SVG and script files are refused everywhere (no phishing pages on our bucket)', async () => {
+    await denied(uploadBytes(ref(as('alice'), 'chatMedia/alice_bob/alice/page.html'), BYTES, { contentType: 'text/html' }))
+    await denied(uploadBytes(ref(as('alice'), 'profileImages/alice'), BYTES, { contentType: 'image/svg+xml' }))
+    await denied(uploadBytes(ref(as('alice'), 'products/alice/x.js'), BYTES, { contentType: 'Application/JavaScript' }))
+    await allowed(uploadBytes(ref(as('alice'), 'chatMedia/alice_bob/alice/notes.pdf'), BYTES, { contentType: 'application/pdf' }))
+    await allowed(uploadBytes(ref(as('alice'), 'chatMedia/alice_bob/alice/voice.webm'), BYTES, { contentType: 'audio/webm' }))
+  })
+  test('empty files are refused', () => denied(uploadBytes(ref(as('alice'), 'profileImages/alice'), new Uint8Array(0), { contentType: 'image/jpeg' })))
+  test('story videos up to 50 MB; profile photos up to 10 MB', async () => {
+    await allowed(uploadBytes(ref(as('alice'), 'stories/alice/s9/v.mp4'), big(30), { contentType: 'video/mp4' }))
+    await denied(uploadBytes(ref(as('alice'), 'stories/alice/s9/w.mp4'), big(51), { contentType: 'video/mp4' }))
+    await denied(uploadBytes(ref(as('alice'), 'profileImages/alice'), big(11), { contentType: 'image/jpeg' }))
+  })
+  test('deletes still work (no upload to check)', async () => {
+    await allowed(uploadBytes(ref(as('alice'), 'profileImages/alice'), BYTES, { contentType: 'image/jpeg' }))
+    await allowed(deleteObject(ref(as('alice'), 'profileImages/alice')).then(() => true))
+    await allowed(deleteObject(ref(as('alice'), 'stories/alice/s9/v.mp4')).then(() => true))
+  })
+  test('only a community owner/admin can change its images', async () => {
+    await allowed(uploadBytes(ref(as('alice'), 'communities/c1/cover-1.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('bob'), 'communities/c1/cover-2.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await adb.doc('communities/c1').update({ admins: ['bob'] })
+    await allowed(uploadBytes(ref(as('bob'), 'communities/c1/cover-3.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(deleteObject(ref(as('cy'), 'communities/c1/cover-1.jpg')))
+  })
+})

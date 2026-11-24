@@ -34,7 +34,11 @@ export function newStoryId() {
   return doc(collection(db, COLLECTION)).id
 }
 
+// Matches the 50 MB cap in storage.rules.
+export const MAX_STORY_BYTES = 50 * 1024 * 1024
+
 export async function uploadStoryMedia(uid, file, storyId = newStoryId()) {
+  if (file && file.size > MAX_STORY_BYTES) throw new Error('That file is too large for a story (max 50 MB).')
   const path = `stories/${uid}/${storyId}/${Date.now()}-${file.name}`
   const fileRef = ref(storage, path)
   await uploadBytes(fileRef, file)

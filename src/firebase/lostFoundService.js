@@ -232,6 +232,8 @@ export async function getRecentlyResolvedItems({ pageSize = 5 } = {}) {
 /** Uploads a listing image to Storage, returns { url, path } — same ref()+uploadBytes()+getDownloadURL() pattern as uploadCommunityAsset. */
 export async function uploadLostFoundImage(uid, file) {
   if (!uid) throw new Error('You need to be signed in to upload an image.')
+  // Matches the 15 MB cap in storage.rules.
+  if (file && file.size > 15 * 1024 * 1024) throw new Error('That photo is too large (max 15 MB).')
   const storage = getStorage()
   const path = `lostFound/${uid}/${Date.now()}-${file.name}`
   const storageRef = ref(storage, path)

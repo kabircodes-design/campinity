@@ -1,17 +1,12 @@
 rules_version = '2';
 
 // =============================================================================
-// NEW FILE — no storage.rules existed anywhere in this repo before this pass,
-// even though firebase.json already referenced one (`"storage": { "rules":
-// "storage.rules" }`). Whatever access rule is actually live on Storage today
-// was configured directly in the Firebase Console and is NOT visible from
-// here — this file was authored purely from the real upload paths found by
-// grepping every `ref(storage, ...)` call in src/ (see this feature's final
-// report for the exact list). It has NOT been deployed and has NOT been
-// validated against a running emulator (this environment's Java is 1.8; the
-// Firestore/Storage emulator requires JDK 21+). Review this file yourself
-// and deploy it deliberately (`firebase deploy --only storage`) — do not
-// assume it is already protecting anything until you do.
+// Cloud Storage rules. Authored from every real upload path in src/ and
+// covered by tests/storage/storage-rules.emulator.test.mjs (Storage + Firestore
+// emulators). Several checks read Firestore (firestore.get): deploying them
+// needs the "Firebase Rules Firestore Service Agent" role (the CLI offers to
+// grant it). The rules live in production today are whatever was set in the
+// console; compare before the first deploy (docs/RELEASE_CHECKLIST.md).
 // =============================================================================
 
 service firebase.storage {
@@ -33,13 +28,32 @@ service firebase.storage {
         firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('verifiedCampus', false) == true;
     }
 
+    // Every upload: a size cap (matching the app's own limits) and never a
+    // type a browser would run as a web page or script, so the bucket can't
+    // host phishing pages or huge files. (request.resource is null on
+    // delete, so deletes have their own rule everywhere.)
+    function fileOk(maxMb) {
+      return request.resource.size > 0 &&
+        request.resource.size <= maxMb * 1024 * 1024 &&
+        !request.resource.contentType.lower().matches('(text/html|application/xhtml|image/svg|text/javascript|application/javascript|application/x-javascript|application/ecmascript|text/xml|application/xml).*');
+    }
+
+    // Only a community's owner or its admins change its images.
+    function isCommunityManager(communityId) {
+      return isSignedIn() && (
+        firestore.get(/databases/(default)/documents/communities/$(communityId)).data.ownerId == request.auth.uid ||
+        request.auth.uid in firestore.get(/databases/(default)/documents/communities/$(communityId)).data.get('admins', [])
+      );
+    }
+
     // profileImages/{uid} — single file, auth/utils/storage.js.
     // Not verification-gated: a profile photo is part of the onboarding
     // identity itself, not a "restricted action" in the task's list, and
     // gating it could make onboarding circular for a brand-new user.
     match /profileImages/{uid} {
       allow read: if isSignedIn();
-      allow write, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && fileOk(10);
+      allow delete: if isOwner(uid);
     }
 
     // studentIds/{uid} and verificationDocuments/{uid}/{requestId}/{file} —
@@ -52,10 +66,14 @@ service firebase.storage {
     // SDK, which bypasses these rules entirely) — never a direct client
     // read, so no admin-read branch is needed here.
     match /studentIds/{uid} {
-      allow read, write, delete: if isOwner(uid);
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && fileOk(10);
+      allow delete: if isOwner(uid);
     }
     match /verificationDocuments/{uid}/{requestId}/{fileName} {
-      allow read, write: if isOwner(uid);
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && fileOk(10);
+      allow delete: if isOwner(uid);
     }
 
     // achievementCertificates/{uid}/{submissionId}/{file} — Verified
@@ -66,21 +84,26 @@ service firebase.storage {
     // unchanged (Admin SDK, bypasses these rules), so no admin-read
     // branch is needed here either.
     match /achievementCertificates/{uid}/{submissionId}/{fileName} {
-      allow read, write: if isOwner(uid);
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && fileOk(10);
+      allow delete: if isOwner(uid);
     }
 
     // campusAvatars/{uid}/{file} — avatarStorage.js. Same reasoning as
     // profileImages: identity-setup content, not gated.
     match /campusAvatars/{uid}/{fileName} {
       allow read: if isSignedIn();
-      allow write, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && fileOk(10);
+      allow delete: if isOwner(uid);
     }
 
     // quarantine/profilePhotos/{uid}/{file} — quarantineUpload.js's
     // pre-moderation staging area. Owner-only in both directions; this is
     // explicitly NOT meant to be publicly viewable content yet.
     match /quarantine/profilePhotos/{uid}/{fileName} {
-      allow read, write, delete: if isOwner(uid);
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && fileOk(10);
+      allow delete: if isOwner(uid);
     }
 
     // postImages/{uid}/{file} — postService.js, post PHOTOS only.
@@ -91,7 +114,7 @@ service firebase.storage {
     // signed-in browser, per "browsing allowed for everyone."
     match /postImages/{uid}/{fileName} {
       allow read: if isSignedIn();
-      allow write: if isOwner(uid) && isVerified();
+      allow create, update: if isOwner(uid) && isVerified() && fileOk(10);
       allow delete: if isOwner(uid);
     }
 
@@ -106,7 +129,7 @@ service firebase.storage {
     // SDK calls attempting to skip that function.
     match /postDocuments/{uid}/{fileName} {
       allow read: if isVerified();
-      allow write: if isOwner(uid) && isVerified();
+      allow create, update: if isOwner(uid) && isVerified() && fileOk(20);
       allow delete: if isOwner(uid);
     }
 
@@ -127,7 +150,7 @@ service firebase.storage {
     // was created to close.
     match /campusDocuments/{uid}/{documentId}/{fileName} {
       allow read: if isOwner(uid) || isVerified();
-      allow write: if isOwner(uid) && isVerified();
+      allow create, update: if isOwner(uid) && isVerified() && fileOk(20);
       allow delete: if isOwner(uid);
     }
 
@@ -135,7 +158,7 @@ service firebase.storage {
     // mirrors products/{productId}'s create rule.
     match /products/{uid}/{fileName} {
       allow read: if isSignedIn();
-      allow write: if isOwner(uid) && isVerified();
+      allow create, update: if isOwner(uid) && isVerified() && fileOk(15);
       allow delete: if isOwner(uid);
     }
 
@@ -143,7 +166,7 @@ service firebase.storage {
     // mirrors lostFound/{itemId}'s create rule.
     match /lostFound/{uid}/{fileName} {
       allow read: if isSignedIn();
-      allow write: if isOwner(uid) && isVerified();
+      allow create, update: if isOwner(uid) && isVerified() && fileOk(15);
       allow delete: if isOwner(uid);
     }
 
@@ -157,7 +180,8 @@ service firebase.storage {
     // admin on a community in the first place.
     match /communities/{communityId}/{fileName} {
       allow read: if isSignedIn();
-      allow write: if isVerified();
+      allow create, update: if isVerified() && isCommunityManager(communityId) && fileOk(15);
+      allow delete: if isCommunityManager(communityId);
     }
 
     // PRIVATE MEDIA — chat media and story media are never readable by path
@@ -177,18 +201,22 @@ service firebase.storage {
     match /chatMedia/{chatId}/{uid}/{fileName} {
       allow get: if isOwner(uid);
       allow list: if false; // no enumeration of conversation folders
-      allow create, update: if isOwner(uid) && isChatParticipant(chatId);
+      allow create, update: if isOwner(uid) && isChatParticipant(chatId) && fileOk(15);
       allow delete: if isOwner(uid);
     }
 
     // stories/{ownerUid}/{storyId}/{file} — story media (current uploads).
     match /stories/{ownerUid}/{storyId}/{fileName} {
-      allow read, write, delete: if isOwner(ownerUid);
+      allow read: if isOwner(ownerUid);
+      allow create, update: if isOwner(ownerUid) && fileOk(50);
+      allow delete: if isOwner(ownerUid);
     }
 
     // stories/{uid}/{file} — LEGACY flat path (older app builds). Owner-only.
     match /stories/{uid}/{fileName} {
-      allow read, write, delete: if isOwner(uid);
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && fileOk(50);
+      allow delete: if isOwner(uid);
     }
 
     // moderationEvidence/** — copies kept for admin review after removals.

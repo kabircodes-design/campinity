@@ -62,6 +62,8 @@ export async function getProductById(productId) {
 }
 
 export async function uploadProductImage(uid, file) {
+  // Matches the 15 MB cap in storage.rules.
+  if (file && file.size > 15 * 1024 * 1024) throw new Error('That photo is too large (max 15 MB).')
   const path = `products/${uid}/${Date.now()}-${file.name}`
   const storageRef = ref(storage, path)
   await uploadBytes(storageRef, file)
