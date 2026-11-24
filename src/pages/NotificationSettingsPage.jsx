@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AtSign, Award, BellRing, Eye, Heart, Megaphone, MessageCircle, MessageSquareText, Moon, PackageSearch, Phone, ShoppingBag, UserPlus, Users, Vibrate, Volume2 } from 'lucide-react'
+import { AtSign, Award, BellRing, ChevronRight, Eye, Heart, Megaphone, MessageCircle, MessageSquareText, Moon, PackageSearch, Phone, ShoppingBag, UserPlus, Users, Vibrate, Volume2 } from 'lucide-react'
 import Loader from '../auth/components/Loader.jsx'
 import { auth } from '../firebase/firebase.js'
 import SettingsPageShell, { Notice } from '../components/settings/SettingsPageShell.jsx'
@@ -9,6 +9,7 @@ import {
   updateNotificationPreferences,
   NOTIFICATION_PREFERENCE_DEFAULTS
 } from '../firebase/notificationService.js'
+import { getFullScreenCallStatus, openFullScreenCallSettings } from '../native/callNotifications.js'
 
 const GROUPS = [
   {
@@ -59,6 +60,15 @@ export default function NotificationSettingsPage() {
   const [busyKey, setBusyKey] = useState(null)
   const [toast, setToast] = useState({ message: '', tone: 'neutral' })
   const toastTimer = useRef(null)
+  // Android 14+: full-screen incoming-call alerts need the user's permission.
+  const [fullScreenAllowed, setFullScreenAllowed] = useState(true)
+  useEffect(() => {
+    const check = () => getFullScreenCallStatus().then((r) => setFullScreenAllowed(r?.allowed !== false)).catch(() => {})
+    check()
+    const onVisible = () => document.visibilityState === 'visible' && check()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
 
   const flash = (message, tone = 'neutral') => {
     setToast({ message, tone })
@@ -177,6 +187,20 @@ export default function NotificationSettingsPage() {
               </>
             )}
           </RowGroup>
+          {!fullScreenAllowed && prefs.calls !== false && (
+            <button
+              type="button"
+              onClick={() => openFullScreenCallSettings()}
+              className="w-full flex items-center gap-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-left"
+            >
+              <IconTile icon={Phone} tone="amber" />
+              <div className="flex-1 min-w-0">
+                <p className="text-[14px] font-semibold text-gray-900 dark:text-gray-50">Show incoming calls full screen</p>
+                <p className="text-[12.5px] text-gray-600 dark:text-gray-300 leading-snug">Android needs your permission. Without it, calls ring as a notification at the top of the screen.</p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-gray-400 flex-shrink-0" />
+            </button>
+          )}
           <p className="px-1 text-[12px] text-gray-400 dark:text-gray-500 leading-relaxed">
             Notifications from people you’ve blocked never reach you. On Android you can also fine-tune sound and vibration per type in the system’s notification settings for Campinity.
           </p>
