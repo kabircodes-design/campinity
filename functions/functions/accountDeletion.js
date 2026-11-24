@@ -313,10 +313,17 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
 
   async function run(uid) {
     const jobRef = col('accountDeletions').doc(uid)
+    // "completed" is only trusted while the sign-in account is really gone
+    // (a retry right after deletion can still carry a valid token). If it
+    // still exists, the deletion did not finish: run again (every step is
+    // idempotent). Any lookup error other than "not found" also re-runs.
+    const authGone = await Promise.resolve()
+      .then(() => auth.getUser(uid))
+      .then(() => false, (err) => Boolean(err && err.code === 'auth/user-not-found'))
     const claimed = await db.runTransaction(async (tx) => {
       const snap = await tx.get(jobRef)
       const job = snap.exists ? snap.data() : null
-      if (job && job.status === 'completed') return 'completed'
+      if (job && job.status === 'completed' && authGone) return 'completed'
       if (job && job.status === 'running' && job.leaseUntilMs > now()) return 'busy'
       tx.set(jobRef, {
         uid,

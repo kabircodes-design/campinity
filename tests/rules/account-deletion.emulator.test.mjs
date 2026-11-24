@@ -46,7 +46,11 @@ function fakeBucket(names, { failOnce = false } = {}) {
 function fakeAuth({ failOnce = false } = {}) {
   const deleted = []
   let failed = false
-  return { deleted, async deleteUser(uid) { if (failOnce && !failed) { failed = true; throw new Error('auth backend unavailable') } deleted.push(uid) } }
+  return {
+    deleted,
+    async deleteUser(uid) { if (failOnce && !failed) { failed = true; throw new Error('auth backend unavailable') } deleted.push(uid) },
+    async getUser(uid) { if (deleted.includes(uid)) { const e = new Error('no user record'); e.code = 'auth/user-not-found'; throw e } return { uid } }
+  }
 }
 const engine = (bucket, auth, now) => makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, ...(now ? { now } : {}) })
 const freshAuth = (uid) => ({ auth: { uid, token: { auth_time: Math.floor(Date.now() / 1000) - 30 } }, data: {} })
@@ -224,6 +228,14 @@ describe('deleteMyAccount — deletion policy', () => {
     const e = engine(fakeBucket([]), fakeAuth())
     await e.handle(freshAuth('bob'))
     expect(await e.handle(freshAuth('bob'))).toEqual({ ok: true, alreadyCompleted: true })
+  })
+  test('a "completed" record is not trusted while the sign-in account still exists: it runs again', async () => {
+    await db.doc('accountDeletions/bob').set({ uid: 'bob', status: 'completed', completedSteps: [] })
+    const auth = fakeAuth() // bob still exists here
+    const res = await engine(fakeBucket([]), auth).handle(freshAuth('bob'))
+    expect(res.alreadyCompleted).toBeUndefined()
+    expect(auth.deleted).toEqual(['bob'])
+    expect((await db.doc('users/bob').get()).exists).toBe(false)
   })
 })
 

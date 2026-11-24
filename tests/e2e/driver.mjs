@@ -34,7 +34,8 @@ const ev = async (expr) => {
 await send('Runtime.enable')
 await send('Page.enable')
 await send('DOM.enable')
-await send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2, mobile: true })
+// On a real phone (E2E_DEVICE=1) keep the device's own screen.
+if (process.env.E2E_DEVICE !== '1') await send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2, mobile: true })
 
 const HELPERS = `
 window.__e2e = {
