@@ -272,6 +272,42 @@ if (flows.includes('notifications')) {
   check('notifications', 'Likes switched off: no new like notification', (await adb.collection('users/alice/notifications').get()).size === before && !(likeDoc?.actorUids || []).includes('eve'))
   await adb.doc('users/alice/settings/notifications').delete()
 }
+if (flows.includes('deletion')) {
+  // A throwaway emulator user with real content deletes their account
+  // through Settings; the server-side policy is then checked directly.
+  const { createRequire } = await import('node:module')
+  process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8189'
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9199'
+  const req = createRequire(path.resolve('functions/functions/index.js'))
+  const admin = req('firebase-admin')
+  const app = admin.apps.find((a) => a.name === 'e2e-delete') || admin.initializeApp({ projectId: 'demo-campinity-e2e' }, 'e2e-delete')
+  const adb = app.firestore()
+  const uid = 'dora'
+  await app.auth().deleteUser(uid).catch(() => {})
+  await app.auth().createUser({ uid, email: 'dora@e2e.test', password: 'e2e-password-1', emailVerified: true, displayName: 'Dora Throwaway' })
+  await adb.doc(`users/${uid}`).set({ uid, displayName: 'Dora Throwaway', username: 'dora_t', usernameReserved: true, profileCompleted: true, verifiedCampus: true, collegeId: 'thakur-college-science-commerce', role: 'student' })
+  await adb.doc('usernames/dora_t').set({ uid })
+  await adb.doc('posts/dora-post').set({ userId: uid, text: 'Dora was here', likedBy: [], mentions: [], visibility: 'public', createdAt: new Date() })
+  await adb.doc('follows/dora_alice').set({ followerId: uid, followingId: 'alice' })
+  await adb.doc('chats/alice_dora').set({ type: 'direct', participants: ['alice', uid], status: 'accepted', createdAt: new Date() })
+  await adb.doc('chats/alice_dora/messages/m-dora').set({ senderId: uid, text: 'from dora', type: 'text', createdAt: new Date() })
+  await adb.doc('chats/alice_dora/messages/m-alice').set({ senderId: 'alice', text: 'from alice', type: 'text', createdAt: new Date() })
+  check('deletion', 'sign in as a throwaway user', await login('dora@e2e.test'))
+  await go('/settings/delete-account')
+  const formReady = await waitFor(`!!document.getElementById('delete-confirm')`, 20000)
+  check('deletion', 'Settings → Delete account form', formReady)
+  await h(`(__e2e.setValue(document.getElementById('delete-password'), 'e2e-password-1'), __e2e.setValue(document.getElementById('delete-confirm'), 'DELETE'), 1)`)
+  await sleep(400)
+  await h(`__e2e.click('Delete My Account')`)
+  const signedOut = await waitFor(`location.pathname === '/login'`, 90000)
+  check('deletion', 'deleting signs the user out', signedOut, await ev('location.pathname'))
+  const exists = async (p) => (await adb.doc(p).get()).exists
+  const authGone = await app.auth().getUser(uid).then(() => false).catch((e) => e.code === 'auth/user-not-found')
+  check('deletion', 'sign-in account removed', authGone)
+  check('deletion', 'profile, username, post and follow removed', !(await exists(`users/${uid}`)) && !(await exists('usernames/dora_t')) && !(await exists('posts/dora-post')) && !(await exists('follows/dora_alice')))
+  const chat = (await adb.doc('chats/alice_dora').get()).data()
+  check('deletion', "their messages removed; the other person's kept; chat marked", chat && (chat.deletedParticipants || []).includes(uid) && !(await exists('chats/alice_dora/messages/m-dora')) && (await exists('chats/alice_dora/messages/m-alice')))
+}
 if (flows.includes('radar')) {
   await send('Browser.grantPermissions', { origin: BASE, permissions: ['geolocation'] })
   // With E2E_RADAR_NEAR=1 Alice starts ~27 m from Bob's seeded position (a
