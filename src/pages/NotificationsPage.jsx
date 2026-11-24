@@ -278,18 +278,33 @@ export default function NotificationsPage() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label="Notification settings"
-                onClick={() => navigate('/settings/notifications')}
-                className="flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/15 active:scale-95 transition-all duration-200"
-              >
-                <Settings2 className="w-5 h-5" />
-              </button>
+              <div className="flex-shrink-0 flex items-center gap-2">
+                {/* Next to Settings (not beside the filter chips), so the
+                    chips keep the full width on 360 px phones. */}
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllAsRead}
+                    aria-label="Mark all read"
+                    title="Mark all read"
+                    className="w-10 h-10 rounded-xl flex items-center justify-center bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/20 active:scale-95 transition-all duration-200"
+                  >
+                    <CheckCheck className="w-5 h-5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Notification settings"
+                  onClick={() => navigate('/settings/notifications')}
+                  className="w-10 h-10 rounded-xl flex items-center justify-center bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/15 active:scale-95 transition-all duration-200"
+                >
+                  <Settings2 className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
-            <div className="mt-4 pb-3 flex items-center justify-between gap-2">
-              <div className="min-w-0 flex-1 overflow-x-auto scroll-hidden"><div className="inline-flex items-center gap-1 rounded-full bg-gray-100 dark:bg-white/[0.06] p-1" role="tablist" aria-label="Filter notifications">
+            <div className="mt-4 pb-3">
+              <div className="overflow-x-auto scroll-hidden -mx-4 px-4 lg:mx-0 lg:px-0"><div className="inline-flex items-center gap-1 rounded-full bg-gray-100 dark:bg-white/[0.06] p-1" role="tablist" aria-label="Filter notifications">
                 {filters.map((f) => {
                   const isActive = filter === f.key
                   return (
@@ -313,16 +328,6 @@ export default function NotificationsPage() {
                   )
                 })}
               </div></div>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={markAllAsRead}
-                  className="flex-shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 h-9 text-[13px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10 active:scale-95 transition-all duration-200"
-                >
-                  <CheckCheck className="w-4 h-4" />
-                  Mark all read
-                </button>
-              )}
             </div>
           </header>
 

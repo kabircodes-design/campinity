@@ -662,7 +662,7 @@ export default function CommunityDetailPage() {
         </div>
 
         <div className="px-4 lg:px-6 pb-4">
-          <div className="-mt-8 lg:-mt-9 flex items-end gap-3">
+          <div className="-mt-8 lg:-mt-9 flex items-start lg:items-end gap-3">
             <div className="relative w-16 h-16 lg:w-20 lg:h-20 rounded-2xl bg-white border-4 border-white shadow-sm flex items-center justify-center overflow-hidden flex-shrink-0">
               {community.icon ? (
                 <img src={community.icon} alt="" className="w-full h-full object-cover" />
@@ -681,7 +681,7 @@ export default function CommunityDetailPage() {
               )}
             </div>
 
-            <div className="flex-1 min-w-0 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3 pb-1">
+            <div className="flex-1 min-w-0 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3 pb-1 pt-10 lg:pt-0">
               <div className="min-w-0">
                 <h1 className="text-lg lg:text-xl font-bold text-gray-900 tracking-tight truncate">{community.name}</h1>
                 <p className="text-sm text-gray-400">@{community.handle}</p>
