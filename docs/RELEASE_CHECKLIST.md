@@ -7,7 +7,9 @@ Every step that touches GitHub, Vercel, Google Cloud IAM or the `campinity-app` 
 - Worktree `campinity-ui-restore`, branch `release/approved-ui`, many commits ahead of `main` (`git log --oneline main..HEAD`). **Nothing pushed.**
 - The original folder `campinity/` is not part of this release.
 - No secrets tracked (`.env*` ignored). `android/app/google-services.json` is tracked as on `main` (public client config only).
-- `docs/PRIVACY_POLICY_DRAFT.md` is a draft with open **[DECISION]** items; publish only after legal review **and** after the deploy (several statements are only true once the release is live).
+- `docs/PRIVACY_POLICY_DRAFT.md` is a draft with open **[DECISION]** items; publish only after legal review **and** after the deploy (several statements are only true once the release is live). The public pages `/legal/privacy` and `/legal/delete-account` (`src/legal/policies.js`) go live with the web deploy — set `VITE_SUPPORT_EMAIL` first.
+- Local test results (2026-11-24): unit 318, Firestore emulator 420, Storage emulator 26, desktop E2E 60/60, admin review all green; on the Samsung A15 (test build against the local emulators): login, identity, chat, notifications, sign-up, account deletion, other-user stories, a two-way call (12/12) and the native incoming-call notification (18/18). Production FCM, production sign-in and Play distribution are **not** tested (see §4).
+- Google Play: listing, graphics, screenshots and Console declarations in `docs/play-store/`; signing key needed (`docs/play-store/PLAY_CONSOLE.md` §6).
 
 ## 1. Before anything (approvals)
 
@@ -81,6 +83,7 @@ firebase deploy --only functions:onPrivateMediaFinalized --project campinity-app
 
 - Check `STORAGE_TRIGGER_REGION` (default `us-central1`) is compatible with the bucket's location (console → Storage → bucket details). If the bucket is in `asia-south1`, set `STORAGE_TRIGGER_REGION=asia-south1` in `functions/functions/.env.campinity-app` first.
 - **Verify on one object:** upload one chat photo with a test account, then confirm in the console that its metadata has no `firebaseStorageDownloadTokens` (or a `revoked-…` value) and that the app still shows it.
+- The new rules also cap upload sizes (chat 15 MB, stories 50 MB, profile 10 MB, listings 15 MB, documents 20 MB), refuse HTML/SVG/JS uploads, and limit community images to owners/admins — check one upload of each kind still works.
 
 ### 3.7 Revoke old permanent links (separate approval; cancels existing links)
 
@@ -89,11 +92,11 @@ node functions/scripts/revoke-media-tokens.cjs --project=campinity-app          
 node functions/scripts/revoke-media-tokens.cjs --project=campinity-app --execute --confirm=campinity-app
 ```
 
-Old Android builds stop loading private media after this. Pre-launch: acceptable once testers have the new build.
+Old Android builds stop loading private media after this. Pre-launch: acceptable once testers have the new build. The script was exercised on the local emulator (dry run: counts only, nothing written).
 
 ### 3.8 Email migration (separate approval)
 
-Follow `EMAIL_MIGRATION_PLAN.md`: dry run → export → copy → remove.
+Follow `EMAIL_MIGRATION_PLAN.md`: dry run → export → copy → remove. Dry run on the local emulator: `node functions/scripts/migrate-public-email.cjs --project=demo-campinity-e2e --emulator=127.0.0.1:8189 --phase=copy` (counts only). The production dry run (`--project=campinity-app --phase=copy`) only reads data, but still needs your approval because it reads production.
 
 ### 3.9 Later, each separately approved
 
@@ -101,12 +104,20 @@ App Check (`APP_CHECK_ROLLOUT.md`), backups/PITR (`BACKUP_RECOVERY_PLAN.md`), TU
 
 ## 4. Post-deploy verification (production, with the owner's test accounts only)
 
-1. Sign in on web and on the A15; Home, profile, Messages load.
-2. **Notifications:** with two test accounts A and B: B likes A's post → A gets a feed entry and (Android, app in background) a push on the "Activity" channel; B comments, follows, sends a DM (push on "Messages"), sends a message request. Toggle a category off → no notification. Block → nothing.
-3. **Calls:** B calls A while A's app is in the background / swiped away → A's phone rings with Answer/Decline; Decline stops it on A and B sees "declined"; Answer opens the app and connects; an unanswered call leaves a "Missed call" notification.
-4. Private media: a chat photo shows; its URL is short-lived (`X-Goog-Signature` or `mediaProxy`).
-5. Admin app: moderation evidence viewable, audit entries written.
-6. Logs: no `[notifications] … failed` errors; `scheduledRetentionCleanup` runs hourly.
+1. Sign in on web and on the A15 (Play internal-testing install); Home, profile, Messages load. In the Android app there is no Google button; on the web there is.
+2. **FCM production verification plan** (two approved test accounts A and B; A on the A15, B on web or a second phone):
+   1. A opens the app once, allows notifications → Firestore `users/A/devices/*` has `enabled: true` and an `fcmToken`.
+   2. A puts the app in the background. B likes A's post → within seconds A's phone shows "B liked your post" on the **Activity** channel; tapping it opens the post. Functions log: no `[notifications] push failed`.
+   3. A swipes the app away. B sends a DM → push on **Messages** with the text; turn "Show message previews" off → the next push says "New message".
+   4. B likes again, then a third account likes → one grouped notification ("… and 1 other").
+   5. A sets quiet hours covering now → the next push arrives silently (Quiet hours channel). Turn "Likes" off → no like notifications. A blocks B → nothing from B.
+   6. **Calls:** B calls A with the app in the background, then with it swiped away, then with the phone locked → A's phone rings (Calls channel, ringtone) with Answer/Decline. Decline → B sees "declined" (callAction endpoint). Answer → app opens and connects. Unanswered → "Missed call". Android 14+: check Settings → Notifications in the app shows the full-screen permission row if needed.
+   7. **Force-stop** A's app in Android settings: pushes stop until A opens the app (expected Android behaviour; documented).
+3. Private media: a chat photo shows; its URL is short-lived (`X-Goog-Signature` or `mediaProxy`).
+4. Account deletion with a throwaway test account (Settings → Delete account): signed out, account gone; `/legal/delete-account` loads publicly.
+5. A Google-only test account: "Forgot password" email sets a password, then email login works in the Android app (R39).
+6. Admin app: moderation evidence viewable, audit entries written, an admin notice reaches a test account.
+7. Logs: no `[notifications] … failed` errors; `scheduledRetentionCleanup` runs hourly.
 
 ## 5. Android
 

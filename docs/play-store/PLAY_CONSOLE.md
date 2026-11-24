@@ -54,7 +54,7 @@ Not collected: financial info, health, contacts, calendar, SMS/call logs, web br
 |---|---|
 | Privacy policy URL | `<SITE>/legal/privacy` |
 | Ads | No ads |
-| App access | **Restricted (login required).** Provide a reviewer account **[YOU — needs your approval to create on production]**: an email/password account with a completed profile and **verified campus** (so posting, chats and communities work), plus these instructions: "Log in with the email and password above. Home shows the campus feed; Messages has a test conversation; Radar asks for location permission only when opened." |
+| App access | **Restricted (login required).** Email + password only (Google sign-in is hidden inside the Android app). Provide a reviewer account **[YOU — needs your approval to create on production]**: an email/password account with a completed profile and **verified campus** (so posting, chats and communities work), plus these instructions: "Log in with the email and password above. Home shows the campus feed; Messages has a test conversation; Radar asks for location permission only when opened." |
 | Content rating (IARC) | Category: **Social / Communication**. Violence, fear, sexuality, gambling, drugs, language in developer content: **No**. Users can interact/exchange content: **Yes**. Shares users' location with other users: **Yes** (approximate distance in Radar, opt-in). Digital purchases: **No**. Unrestricted web browsing: **No**. Expected result: Teen / PEGI 12–16 / 12+ (social app with user content). |
 | Target audience | **[YOU]** Recommended: **18 and over** only (college students). Choosing under-18 groups brings Families-policy obligations. |
 | News app | No |

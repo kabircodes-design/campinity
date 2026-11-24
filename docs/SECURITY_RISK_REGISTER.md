@@ -1,6 +1,6 @@
 # Campinity security risk register
 
-**As of:** 2026-11-22, branch `release/approved-ui` (local, **not pushed, not deployed**).
+**As of:** 2026-11-24, branch `release/approved-ui` (local, **not pushed, not deployed**).
 
 **Status meanings:**
 - **Fixed (local):** fixed in the release branch and tested on the emulators. Production still carries the risk until the approved deployment (`RELEASE_CHECKLIST.md`).
@@ -44,3 +44,13 @@
 | R32 | Android platform limits for calls: no push after **force-stop**; full-screen alert needs user permission on Android 14+; heavy battery savers can delay pushes | Medium (functionality) | Documented; heads-up fallback; settings link via the JS bridge | Explain in onboarding/FAQ | — |
 | R33 | Web push not implemented (browser users only get in-app notifications) | Low | Documented | Future: service worker + VAPID key | Decision |
 | R34 | Old in-app notifications written by clients before the release (could contain forged text) | Low | Rendered with locally computed links; owners can delete them | Optional cleanup with the retention job | Decision |
+| R35 | **No Storage upload limits**: any signed-in user could upload multi-GB files (cost) or HTML/SVG/JS served from our bucket (phishing) — pre-existing on `main` | **High** | Fixed (local): size caps on every path matching the app's limits; web-active types refused; community images owner/admin-only; 6 Storage tests | Deploy storage rules (needs the R6 service-agent role) | Deploy approval |
+| R36 | **Other apps could auto-answer Campinity calls** (exported launcher activity + "answer" intent) → hot microphone | **High** (new code, never shipped) | Fixed (local): per-ring one-time secret on the Answer button; forged intents only open the app. Verified on the A15 | Ships with the Android build | — |
+| R37 | Answering quickly (or from the notification) failed: offer not yet written, and the answered call was marked "busy" | High (functionality) | Fixed (local), verified desktop↔A15: ring 0.7–1.4 s, connected both sides | Ships with web + Android | — |
+| R38 | Android auto-backup copied app data (incl. the WebView sign-in session) to Google Drive / new devices | Medium | Fixed (local): `allowBackup=false` + data-extraction rules | Android build | — |
+| R39 | **Google sign-in broken inside the Android app** (Google blocks OAuth in WebViews) | Medium (functionality, review risk) | Mitigated (local): hidden in the app with "Forgot password" guidance; web unchanged. **Needs prod check** that password reset adds a password to a Google-only account | Native Google sign-in later (plugin + SHA fingerprints in Firebase) | Owner (SHA registration) |
+| R40 | Admin device enrollment can get stuck if the reply is lost after the server enrolled the key ("already enrolled" on every retry) | Low (rare, admin-only) | Open — **not changed: admin auth architecture** | Proposed: treat re-enrolling the same key for the same account as success (after proving key possession). Workaround: clear the admin app's data, enroll with a new code, revoke the orphan in Devices | **Approval** (admin auth change) |
+| R41 | Account deletion trusted a stale "completed" job record while the sign-in account still existed | Low (needs a reused uid) | Fixed (local) + test | Deploy function | Deploy approval |
+| R42 | The `admin.firestore.*` namespace is undefined in the Functions **emulator**, hiding admin functions from local testing | Low (test coverage) | Fixed (local): modular imports; admin review all green | — | — |
+| R43 | Public legal pages: the privacy page was an inaccurate summary; no public account-deletion page (Play requirement) | High (Play / compliance) | Fixed (local): `/legal/privacy` (full policy) and `/legal/delete-account` | Set `VITE_SUPPORT_EMAIL`; deploy web; legal review of open decisions | Owner |
+| R44 | No release signing key | Blocker (Play) | Open: signing config ready; key must be created by the owner | `docs/play-store/PLAY_CONSOLE.md` §6 | Owner |
