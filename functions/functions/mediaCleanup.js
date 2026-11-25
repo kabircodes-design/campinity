@@ -116,9 +116,12 @@ function makeMediaCleanup({ db, bucket, log = () => {} }) {
 
   async function onProductDeleted({ productId, data }) {
     const owner = data && data.sellerId
-    if (!owner || typeof data.imageUrl !== 'string') return { deleted: [], skipped: [] }
-    return cleanup([{ url: data.imageUrl, path: pathFromUrl(data.imageUrl) }], `products/${owner}/`, (c) => [
-      othersWith(db.collection('products').where('imageUrl', '==', c.url), `products/${productId}`)
+    // Every photo of the listing (cover + Marketplace gallery), de-duplicated.
+    const urls = [...new Set([data && data.imageUrl, ...((data && Array.isArray(data.images)) ? data.images : [])].filter((u) => typeof u === 'string' && u))]
+    if (!owner || !urls.length) return { deleted: [], skipped: [] }
+    return cleanup(urls.map((url) => ({ url, path: pathFromUrl(url) })), `products/${owner}/`, (c) => [
+      othersWith(db.collection('products').where('imageUrl', '==', c.url), `products/${productId}`),
+      othersWith(db.collection('products').where('images', 'array-contains', c.url), `products/${productId}`)
     ])
   }
 

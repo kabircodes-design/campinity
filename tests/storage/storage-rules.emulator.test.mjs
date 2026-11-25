@@ -195,3 +195,45 @@ describe('upload limits: size caps and no web-active file types', () => {
     await denied(deleteObject(ref(as('cy'), 'communities/c1/cover-1.jpg')))
   })
 })
+
+describe('Marketplace: listing photos, brand logos, private brand evidence', () => {
+  beforeAll(async () => {
+    await adb.doc('users/mp-stu').set({ verifiedCampus: true })
+    await adb.doc('users/mp-unv').set({ verifiedCampus: false })
+    await adb.doc('users/mp-brand').set({ verifiedCampus: false })
+    await adb.doc('brands/mp-brand').set({ ownerUid: 'mp-brand', name: 'Chai Co', verified: true, status: 'active' })
+    await adb.doc('users/mp-gone').set({ verifiedCampus: false })
+    await adb.doc('brands/mp-gone').set({ ownerUid: 'mp-gone', name: 'Old Co', verified: true, status: 'suspended' })
+    await put('brandEvidence/mp-brand/gst.pdf')
+  })
+  const up = (uid, p, contentType = 'image/jpeg', bytes = BYTES) => uploadBytes(ref(as(uid), p), bytes, { contentType })
+
+  test('verified students and approved brands upload listing photos into their own folder', async () => {
+    await allowed(up('mp-stu', 'products/mp-stu/1.jpg'))
+    await allowed(up('mp-brand', 'products/mp-brand/1.webp', 'image/webp'))
+    await denied(up('mp-unv', 'products/mp-unv/1.jpg'))
+    await denied(up('mp-gone', 'products/mp-gone/1.jpg')) // suspended brand, not a verified student
+    await denied(up('mp-stu', 'products/mp-brand/x.jpg')) // someone else's folder
+  })
+  test('listing photos must be real images, at most 8 MB', async () => {
+    await denied(up('mp-stu', 'products/mp-stu/doc.pdf', 'application/pdf'))
+    await denied(up('mp-stu', 'products/mp-stu/a.zip', 'application/zip'))
+    await denied(up('mp-stu', 'products/mp-stu/v.mp4', 'video/mp4'))
+    await denied(up('mp-stu', 'products/mp-stu/s.svg', 'image/svg+xml'))
+    await denied(up('mp-stu', 'products/mp-stu/big.jpg', 'image/jpeg', new Uint8Array(8 * 1024 * 1024 + 10)))
+  })
+  test('brand logos: owner only, images only', async () => {
+    await allowed(up('mp-brand', 'brandLogos/mp-brand/logo.png', 'image/png'))
+    await denied(up('mp-stu', 'brandLogos/mp-brand/logo.png', 'image/png'))
+    await denied(up('mp-brand', 'brandLogos/mp-brand/logo.html', 'text/html'))
+  })
+  test('brand evidence is private to the applicant (Admins use a Cloud Function)', async () => {
+    await allowed(up('mp-brand', 'brandEvidence/mp-brand/udyam.pdf', 'application/pdf'))
+    await allowed(read('mp-brand', 'brandEvidence/mp-brand/gst.pdf'))
+    await denied(read('mp-stu', 'brandEvidence/mp-brand/gst.pdf'))
+    await denied(read(null, 'brandEvidence/mp-brand/gst.pdf'))
+    await denied(up('mp-stu', 'brandEvidence/mp-brand/fake.pdf', 'application/pdf'))
+    await denied(up('mp-brand', 'brandEvidence/mp-brand/run.exe', 'application/x-msdownload'))
+    await expect(listAll(ref(as('mp-stu'), 'brandEvidence/mp-brand'))).rejects.toMatchObject({ code: 'storage/unauthorized' })
+  })
+})

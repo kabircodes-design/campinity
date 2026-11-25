@@ -1678,12 +1678,149 @@ exports.adminModerateProduct = onAdminCall({ region: 'us-central1' }, async (req
       targetUid: (owner.exists && owner.data().sellerId) || null,
       reason: result.caseId ? `evidence:${result.caseId}` : undefined
     })
+    // Marketplace: tell the seller their listing was removed (not on restore).
+    if (action === 'hide' && owner.exists && owner.data().sellerId) {
+      await notificationEngine().notify({ recipientUid: owner.data().sellerId, type: 'listing_removed', data: { productId, productName: String(owner.data().name || '').slice(0, 80), title: 'removed by Campinity moderators' }, display: { name: 'Campinity Marketplace' }, idempotencyKey: `listing_removed:${productId}:admin:${Date.now()}` }).catch((err) => console.warn('[adminModerateProduct] seller notification failed', { productId, message: err?.message }))
+    }
     return { ok: true }
   } catch (err) {
     if (err instanceof HttpsError) throw err
     console.error('[adminModerateProduct] unexpected error', { productId, message: err?.message })
     throw new HttpsError('internal', 'Could not update this listing. Please try again.')
   }
+})
+
+/**
+ * =====================================================================
+ * CAMPUS MARKETPLACE — brand verification, seller status and listing
+ * screening (functions/functions/marketplace/). Admin callables use the
+ * existing device-bound Admin session (requireValidAdminSession) and the
+ * existing audit log (logAdminAction); nothing about Admin authorization
+ * changes. No payments of any kind.
+ * =====================================================================
+ */
+let _marketplace = null
+function marketplace() {
+  if (!_marketplace) {
+    const { makeMarketplace } = require('./marketplace/marketplace.js')
+    _marketplace = makeMarketplace({
+      db: db(),
+      FieldValue,
+      bucket: bucket(),
+      engine: notificationEngine(),
+      hideProduct: (productId, opts) => contentModeration().hideProduct(productId, opts),
+      log: (msg, extra) => console.warn(`[marketplace] ${msg}`, extra || {})
+    })
+  }
+  return _marketplace
+}
+function marketplaceFail(name, err) {
+  if (err instanceof HttpsError) throw err
+  if (err && err.marketplaceCode) throw new HttpsError(err.marketplaceCode, err.message)
+  console.error(`[${name}] unexpected error`, { message: err?.message })
+  throw new HttpsError('internal', 'Something went wrong. Please try again.')
+}
+
+exports.adminListBrandApplications = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, status, pageSize } = request.data || {}
+  await requireValidAdminSession(sessionToken, request)
+  try {
+    return { applications: await marketplace().listBrandApplications({ status: typeof status === 'string' ? status : 'submitted', limit: pageSize }) }
+  } catch (err) {
+    marketplaceFail('adminListBrandApplications', err)
+  }
+})
+
+exports.adminGetBrandApplication = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, uid } = request.data || {}
+  await requireValidAdminSession(sessionToken, request)
+  if (!uid || typeof uid !== 'string') throw new HttpsError('invalid-argument', 'Missing application.')
+  try {
+    return await marketplace().getBrandApplication(uid)
+  } catch (err) {
+    marketplaceFail('adminGetBrandApplication', err)
+  }
+})
+
+exports.adminGetBrandEvidence = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, uid, index } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  if (!uid || typeof uid !== 'string' || !Number.isInteger(index)) throw new HttpsError('invalid-argument', 'Missing document.')
+  try {
+    const docFile = await marketplace().getBrandEvidence(uid, index)
+    // Private business documents: every view is on the record.
+    await logAdminAction({ adminUid: session.createdByUid, action: 'brand_evidence_viewed', targetType: 'brandApplication', targetId: uid, targetUid: uid, reason: `document:${index}` })
+    return docFile
+  } catch (err) {
+    marketplaceFail('adminGetBrandEvidence', err)
+  }
+})
+
+exports.adminReviewBrandApplication = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, uid, decision, reason } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  if (!uid || typeof uid !== 'string') throw new HttpsError('invalid-argument', 'Missing application.')
+  try {
+    const result = await marketplace().reviewBrandApplication({ uid, decision, reason, adminUid: session.createdByUid })
+    await logAdminAction({ adminUid: session.createdByUid, action: `brand_application_${result.status}`, targetType: 'brandApplication', targetId: uid, targetUid: uid, reason: typeof reason === 'string' ? reason.trim().slice(0, 200) : undefined })
+    return result
+  } catch (err) {
+    marketplaceFail('adminReviewBrandApplication', err)
+  }
+})
+
+exports.adminSetBrandStatus = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, uid, status, reason } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  if (!uid || typeof uid !== 'string') throw new HttpsError('invalid-argument', 'Missing brand.')
+  try {
+    const result = await marketplace().setBrandStatus({ uid, status, reason, adminUid: session.createdByUid })
+    await logAdminAction({ adminUid: session.createdByUid, action: status === 'active' ? 'brand_restored' : 'brand_suspended', targetType: 'brand', targetId: uid, targetUid: uid, reason: typeof reason === 'string' ? reason.trim().slice(0, 200) : undefined })
+    return result
+  } catch (err) {
+    marketplaceFail('adminSetBrandStatus', err)
+  }
+})
+
+exports.adminSetSellerStatus = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, uid, status, reason } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  if (!uid || typeof uid !== 'string') throw new HttpsError('invalid-argument', 'Missing seller.')
+  try {
+    const result = await marketplace().setSellerStatus({ uid, status, reason, adminUid: session.createdByUid })
+    await logAdminAction({ adminUid: session.createdByUid, action: status === 'active' ? 'seller_restored' : 'seller_suspended', targetType: 'seller', targetId: uid, targetUid: uid, reason: typeof reason === 'string' ? reason.trim().slice(0, 200) : undefined })
+    return result
+  } catch (err) {
+    marketplaceFail('adminSetSellerStatus', err)
+  }
+})
+
+exports.adminListMarketplaceSellers = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, kind, status, pageSize } = request.data || {}
+  await requireValidAdminSession(sessionToken, request)
+  try {
+    return { sellers: await marketplace().listSellers({ kind: kind === 'students' ? 'students' : 'brands', status, limit: pageSize }) }
+  } catch (err) {
+    marketplaceFail('adminListMarketplaceSellers', err)
+  }
+})
+
+// Prohibited-items screening + server-computed fields on every listing write.
+exports.onMarketplaceListingWritten = onDocumentWritten({ document: 'products/{productId}', region: 'us-central1', retry: true }, async (event) => {
+  const snap = (x) => (x && x.exists ? x.data() : null)
+  return marketplace().onListingWritten({ before: snap(event.data && event.data.before), after: snap(event.data && event.data.after), params: event.params })
+})
+
+// products.saveCount from users' private saves (savedItems/{uid}/items/product_{id}).
+exports.onMarketplaceSaveWritten = onDocumentWritten({ document: 'savedItems/{uid}/items/{itemId}', region: 'us-central1', retry: true }, async (event) => {
+  const snap = (x) => (x && x.exists ? x.data() : null)
+  return marketplace().onSavedItemWritten({ before: snap(event.data && event.data.before), after: snap(event.data && event.data.after), params: event.params })
+})
+
+// "Brand application received" for the applicant.
+exports.notifyOnBrandApplication = onDocumentWritten({ document: 'brandApplications/{uid}', region: 'us-central1', retry: true }, async (event) => {
+  const snap = (x) => (x && x.exists ? x.data() : null)
+  return marketplace().onBrandApplicationWritten({ before: snap(event.data && event.data.before), after: snap(event.data && event.data.after), params: event.params })
 })
 
 /**
@@ -2447,7 +2584,7 @@ let _notificationTriggers = null
 function notificationTriggers() {
   if (!_notificationTriggers) {
     const { makeNotificationTriggers } = require('./notifications/triggers.js')
-    _notificationTriggers = makeNotificationTriggers({ db: db(), engine: notificationEngine(), log: (msg, extra) => console.warn(`[notifications] ${msg}`, extra || {}) })
+    _notificationTriggers = makeNotificationTriggers({ db: db(), engine: notificationEngine(), log: (msg, extra) => console.warn(`[notifications] ${msg}`, extra || {}), onEnquiry: (args) => marketplace().recordEnquiry(args) })
   }
   return _notificationTriggers
 }

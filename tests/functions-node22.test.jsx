@@ -61,6 +61,12 @@ const NOTIFICATIONS = [
   // Story interactions pass: quick emoji reactions on stories. Not deployed.
   'notifyOnStoryReaction'
 ]
+// Campus Marketplace: brand verification, seller status, listing screening (not deployed).
+const MARKETPLACE = [
+  'adminListBrandApplications', 'adminGetBrandApplication', 'adminGetBrandEvidence', 'adminReviewBrandApplication',
+  'adminSetBrandStatus', 'adminSetSellerStatus', 'adminListMarketplaceSellers',
+  'onMarketplaceListingWritten', 'onMarketplaceSaveWritten', 'notifyOnBrandApplication'
+]
 const DEVICE_AUTH = ['adminLoginFinish', 'adminGetCapabilities', 'adminEnrollDeviceStart', 'adminEnrollDeviceFinish', 'adminListDevices', 'adminRevokeDevice', 'adminCreateEnrollmentCode']
 
 describe(`crypto output is identical to Node 20 (running on ${process.version})`, () => {
@@ -98,8 +104,8 @@ describe('Functions codebase loads and is unchanged in shape', () => {
   const mod = require(`${FUNCTIONS_DIR}/index.js`)
   const names = Object.keys(mod).sort()
 
-  test('exports exactly the 36 still-committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion, 1 retention, 5 privacy-trigger, 3 private-media, 4 evidence and 19 notification ones', () => {
-    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION, ...PRIVACY_TRIGGERS, ...PRIVATE_MEDIA, ...EVIDENCE, ...NOTIFICATIONS].sort())
+  test('exports exactly the 36 still-committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion, 1 retention, 5 privacy-trigger, 3 private-media, 4 evidence, 19 notification and 10 Marketplace ones', () => {
+    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION, ...PRIVACY_TRIGGERS, ...PRIVATE_MEDIA, ...EVIDENCE, ...NOTIFICATIONS, ...MARKETPLACE].sort())
   })
   test('every export is a 2nd-gen function in us-central1', () => {
     for (const name of names) {
@@ -109,11 +115,11 @@ describe('Functions codebase loads and is unchanged in shape', () => {
       expect(ep.region, name).toEqual(['us-central1'])
     }
   })
-  test('trigger mix: 60 callable + 2 HTTPS + 25 event triggers (24 Firestore, 1 Storage) + 1 scheduled', () => {
+  test('trigger mix: 67 callable + 2 HTTPS + 28 event triggers (27 Firestore, 1 Storage) + 1 scheduled', () => {
     const callable = names.filter((n) => mod[n].__endpoint.callableTrigger).length
     const events = names.filter((n) => mod[n].__endpoint.eventTrigger).length
     const scheduled = names.filter((n) => mod[n].__endpoint.scheduleTrigger).length
     const https = names.filter((n) => mod[n].__endpoint.httpsTrigger).length
-    expect({ callable, https, events, scheduled }).toEqual({ callable: 60, https: 2, events: 25, scheduled: 1 })
+    expect({ callable, https, events, scheduled }).toEqual({ callable: 67, https: 2, events: 28, scheduled: 1 })
   })
 })

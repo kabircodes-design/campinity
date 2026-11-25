@@ -74,10 +74,13 @@ function makeContentModeration({ db, bucket, evidence, now = () => Date.now() })
     }
     const p = snap.data()
     const photo = pathOf(p.imageUrl)
-    const { caseId, media } = await evidence.capture({ targetType: 'product', targetId: productId, ownerUid: p.sellerId || null, reportId, adminUid, textSnapshot: [p.name, p.description].filter(Boolean).join('\n'), snapshot: { price: p.price ?? null, category: p.category || null }, files: photo ? [photo] : [] })
+    // Every photo of the listing (Marketplace listings can have several).
+    const photos = [...new Set([p.imageUrl, ...(Array.isArray(p.images) ? p.images : [])].map(pathOf).filter(Boolean))]
+    const { caseId, media } = await evidence.capture({ targetType: 'product', targetId: productId, ownerUid: p.sellerId || null, reportId, adminUid, textSnapshot: [p.name, p.description].filter(Boolean).join('\n'), snapshot: { price: p.price ?? null, category: p.category || null, sellerType: p.sellerType || null }, files: photos })
     const evidenceImagePath = (media.find((m) => m.original === photo) || {}).path || null
+    const evidenceImages = photos.map((original) => ({ original, path: (media.find((m) => m.original === original) || {}).path || null }))
     const batch = db.batch()
-    batch.set(db.collection('hiddenProducts').doc(productId), { ...p, hidden: true, hiddenAtMs: now(), hiddenByAdminUid: adminUid, evidenceCaseId: caseId, evidenceImagePath, originalImagePath: photo })
+    batch.set(db.collection('hiddenProducts').doc(productId), { ...p, hidden: true, hiddenAtMs: now(), hiddenByAdminUid: adminUid, evidenceCaseId: caseId, evidenceImagePath, originalImagePath: photo, evidenceImages })
     batch.delete(ref) // the delete trigger removes the original photo
     await batch.commit()
     return { caseId }
@@ -87,12 +90,21 @@ function makeContentModeration({ db, bucket, evidence, now = () => Date.now() })
     const hiddenRef = db.collection('hiddenProducts').doc(productId)
     const snap = await hiddenRef.get()
     if (!snap.exists) return null
-    const { hidden, hiddenAtMs, hiddenByAdminUid, evidenceCaseId, evidenceImagePath, originalImagePath, ...listing } = snap.data()
+    const { hidden, hiddenAtMs, hiddenByAdminUid, evidenceCaseId, evidenceImagePath, originalImagePath, evidenceImages, ...listing } = snap.data()
     let imageUrl = listing.imageUrl || ''
-    if (evidenceImagePath && listing.sellerId) {
+    const restored = {} // original Storage path -> restored download URL
+    if (Array.isArray(evidenceImages) && evidenceImages.length && listing.sellerId) {
+      for (const e of evidenceImages) {
+        if (!e || !e.path) continue
+        const name = String(e.original || 'photo.jpg').split('/').pop()
+        restored[e.original] = await evidence.restoreFile(e.path, `products/${listing.sellerId}/${now()}-restored-${name}`)
+      }
+      if (restored[originalImagePath]) imageUrl = restored[originalImagePath]
+    } else if (evidenceImagePath && listing.sellerId) {
       const name = String(originalImagePath || 'photo.jpg').split('/').pop()
       imageUrl = await evidence.restoreFile(evidenceImagePath, `products/${listing.sellerId}/${now()}-restored-${name}`)
     }
+    if (Array.isArray(listing.images)) listing.images = listing.images.map((u) => restored[pathOf(u)] || u)
     const batch = db.batch()
     batch.set(db.collection('products').doc(productId), { ...listing, imageUrl, restoredByAdminUid: adminUid })
     batch.delete(hiddenRef)

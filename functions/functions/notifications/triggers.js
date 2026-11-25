@@ -34,7 +34,7 @@ function messagePreview(msg) {
   }
 }
 
-function makeNotificationTriggers({ db, engine, log = () => {} }) {
+function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null }) {
   const get = async (path) => {
     const snap = await db.doc(path).get()
     return snap.exists ? snap.data() : null
@@ -142,6 +142,17 @@ function makeNotificationTriggers({ db, engine, log = () => {} }) {
         preview = msg.text ? `Replied to your story: ${clip(msg.text, 100)}` : 'Replied to your story'
       }
     }
+    // A buyer asking about a Marketplace listing: only if the listing really
+    // is the recipient's (context is client-written).
+    let enquiryProduct = null
+    const enqCtx = msg.context && typeof msg.context === 'object' && msg.context.kind === 'marketplaceEnquiry' && typeof msg.context.productId === 'string' ? msg.context : null
+    if (enqCtx && !isGroup && recipients.length === 1) {
+      const product = await get(`products/${enqCtx.productId}`)
+      if (product && product.sellerId === recipients[0]) {
+        enquiryProduct = { id: enqCtx.productId, name: clip(product.name || '', 80) }
+        if (msg.text) preview = `About “${clip(product.name || 'your listing', 40)}”: ${clip(msg.text, 90)}`
+      }
+    }
     const tasks = []
     // The message push (WhatsApp-style). A pending request already
     // produced a "message request" notification, so no second push.
@@ -158,16 +169,16 @@ function makeNotificationTriggers({ db, engine, log = () => {} }) {
         if (item && item.createdBy === to && !item.removed) {
           tasks.push(engine.notify({ recipientUid: to, type: 'lostFoundClaim', actorUid: msg.senderId, data: { itemId: ctx.itemId, itemTitle: clip(item.title || '', 80), chatId } }))
         }
-      } else if (ctx && ctx.kind === 'marketplaceEnquiry' && typeof ctx.productId === 'string') {
-        const product = await get(`products/${ctx.productId}`)
-        if (product && product.sellerId === to) {
-          tasks.push(engine.notify({ recipientUid: to, type: 'marketplace_enquiry', actorUid: msg.senderId, data: { productId: ctx.productId, productName: clip(product.name || '', 80), chatId } }))
-        }
+      } else if (enquiryProduct) {
+        tasks.push(engine.notify({ recipientUid: to, type: 'marketplace_enquiry', actorUid: msg.senderId, data: { productId: enquiryProduct.id, productName: enquiryProduct.name, chatId } }))
+        // Seller's enquiry activity (marketplaceEnquiries + enquiryCount).
+        if (onEnquiry) tasks.push(Promise.resolve(onEnquiry({ productId: enquiryProduct.id, sellerId: to, buyerUid: msg.senderId, chatId, productName: enquiryProduct.name })).catch((err) => log('enquiry record failed', { productId: enquiryProduct.id, message: err && err.message })))
       }
       if (storyReplyTo) {
         // A reply to their story, not a share: its own feed entry (the message push already alerted them).
         tasks.push(engine.notify({ recipientUid: to, type: 'story_reply', actorUid: msg.senderId, data: { storyId: storyReplyTo, chatId }, preview: clip(msg.text || '', 100), idempotencyKey: `story_reply:${chatId}:${messageId}` }))
-      } else if (msg.sharedPayload && msg.sharedPayload.referenceId && msg.sharedPayload.referenceType) {
+      } else if (!enquiryProduct && msg.sharedPayload && msg.sharedPayload.referenceId && msg.sharedPayload.referenceType) {
+        // (A listing card on an enquiry is not a separate "share": the enquiry notification covers it.)
         tasks.push(engine.notify({ recipientUid: to, type: 'share', actorUid: msg.senderId, data: { entityType: String(msg.sharedPayload.referenceType), entityId: String(msg.sharedPayload.referenceId), chatId }, idempotencyKey: `share:${chatId}:${messageId}` }))
       }
     }

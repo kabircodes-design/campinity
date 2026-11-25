@@ -65,6 +65,8 @@ const STORAGE_PREFIXES = (uid) => [
   `postDocuments/${uid}/`,
   `campusDocuments/${uid}/`,
   `products/${uid}/`,
+  `brandLogos/${uid}/`,
+  `brandEvidence/${uid}/`,
   `lostFound/${uid}/`,
   `stories/${uid}/`
 ]
@@ -225,6 +227,13 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
 
     ['listings', async (uid, out) => {
       out.listings += await deleteAll(col('products').where('sellerId', '==', uid))
+      // Marketplace: seller profile, brand application + brand store, and the
+      // enquiry/view records about their listings and the ones they made.
+      for (const ref of [col('sellerProfiles').doc(uid), col('brandApplications').doc(uid), col('brands').doc(uid)]) await ref.delete()
+      await deleteAll(col('marketplaceEnquiries').where('sellerId', '==', uid))
+      await deleteAll(col('marketplaceEnquiries').where('buyerUid', '==', uid))
+      await deleteAll(col('productViews').where('sellerId', '==', uid))
+      await deleteAll(col('productViews').where('viewerUid', '==', uid))
       out.listings += await deleteAll(col('lostFound').where('createdBy', '==', uid))
       await db.recursiveDelete(col('savedItems').doc(uid))
       await db.recursiveDelete(col('savedCollections').doc(uid))

@@ -154,11 +154,43 @@ service firebase.storage {
       allow delete: if isOwner(uid);
     }
 
-    // products/{uid}/{file} — marketplaceService.js. Verification-gated,
-    // mirrors products/{productId}'s create rule.
+    // Real photos only (no PDFs, archives or anything a browser could run).
+    function isPhoto() {
+      return request.resource.contentType.lower().matches('image/(jpeg|jpg|png|webp|heic|heif|gif)');
+    }
+
+    // products/{uid}/{file} — Marketplace listing photos (marketplaceService.js).
+    // Students need a verified campus; approved brands (brands/{uid}, created
+    // only by the server) may upload too. Photos only, max 8 MB.
+    function canUploadListingPhoto(uid) {
+      return isOwner(uid) && (
+        isVerified() ||
+        (firestore.exists(/databases/(default)/documents/brands/$(uid)) &&
+          firestore.get(/databases/(default)/documents/brands/$(uid)).data.status == 'active')
+      );
+    }
     match /products/{uid}/{fileName} {
       allow read: if isSignedIn();
-      allow create, update: if isOwner(uid) && isVerified() && fileOk(15);
+      allow create, update: if canUploadListingPhoto(uid) && fileOk(8) && isPhoto();
+      allow delete: if isOwner(uid);
+    }
+
+    // brandLogos/{uid}/{file} — a brand's logo (public to signed-in users,
+    // like listing photos). Photos only, max 5 MB, owner only.
+    match /brandLogos/{uid}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isOwner(uid) && fileOk(5) && isPhoto();
+      allow delete: if isOwner(uid);
+    }
+
+    // brandEvidence/{uid}/{file} — business verification evidence. PRIVATE:
+    // only the applicant reads their own files; Admins review through
+    // adminGetBrandApplication (short-lived signed URLs, Admin SDK). Photos
+    // or PDF, max 10 MB.
+    match /brandEvidence/{uid}/{fileName} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && fileOk(10) &&
+        (isPhoto() || request.resource.contentType.lower() == 'application/pdf');
       allow delete: if isOwner(uid);
     }
 

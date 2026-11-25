@@ -1166,13 +1166,229 @@ service cloud.firestore {
     // chats/communities/follows found and fixed earlier — which is why
     // Marketplace never actually loaded any data despite real products
     // existing in the database.
+    // =================================================================
+    // CAMPUS MARKETPLACE (marketplace pass). Two seller types share one
+    // products collection:
+    //   - student: needs a verified campus (isVerified) and an active
+    //     sellerProfiles/{uid} (seller terms accepted);
+    //   - brand:   needs brands/{uid} — created ONLY by the server when an
+    //     Admin approves a brand application (never by a client).
+    // Seller type, brand, seller name and campus are checked against those
+    // documents, never trusted from the client. Counters (enquiryCount,
+    // saveCount) are server-only. Admin removal moves a listing to the
+    // server-only hiddenProducts collection (contentModeration.js).
+    // Categories must match functions/functions/marketplace/policy.js.
+    // =================================================================
+    function mpCategory(c) {
+      return c in ['books', 'electronics', 'cycles', 'fashion', 'hostel', 'sports', 'handmade', 'art', 'food', 'other'];
+    }
+    function sellerProfileDoc(uid) {
+      return get(/databases/$(database)/documents/sellerProfiles/$(uid)).data;
+    }
+    function studentSellerActive(uid) {
+      return exists(/databases/$(database)/documents/sellerProfiles/$(uid)) && sellerProfileDoc(uid).status == 'active';
+    }
+    function brandDoc(uid) {
+      return get(/databases/$(database)/documents/brands/$(uid)).data;
+    }
+    function brandActive(uid) {
+      return exists(/databases/$(database)/documents/brands/$(uid)) && brandDoc(uid).status == 'active' && brandDoc(uid).verified == true;
+    }
+    // Listing photos: download URLs of the seller's OWN uploads under products/{uid}/.
+    function mpImageOk(url, uid) {
+      return url is string && url.size() <= 2000 && url.matches('https?://[^ ]+/o/products%2F' + uid + '%2F[^/?#]+[?].*');
+    }
+    function mpImagesOk(d, uid) {
+      let imgs = d.images;
+      return imgs is list && imgs.size() >= 1 && imgs.size() <= 6 &&
+        (imgs.size() < 1 || mpImageOk(imgs[0], uid)) &&
+        (imgs.size() < 2 || mpImageOk(imgs[1], uid)) &&
+        (imgs.size() < 3 || mpImageOk(imgs[2], uid)) &&
+        (imgs.size() < 4 || mpImageOk(imgs[3], uid)) &&
+        (imgs.size() < 5 || mpImageOk(imgs[4], uid)) &&
+        (imgs.size() < 6 || mpImageOk(imgs[5], uid)) &&
+        d.imageUrl == imgs[0];
+    }
+    function mpListingValid(d, uid) {
+      return d.name is string && d.name.size() >= 3 && d.name.size() <= 100 &&
+        d.description is string && d.description.size() <= 2000 &&
+        mpCategory(d.category) &&
+        d.price is int && d.price >= 0 && d.price <= 1000000 &&
+        (d.get('compareAtPrice', null) == null || (d.compareAtPrice is int && d.compareAtPrice > d.price && d.compareAtPrice <= 1000000)) &&
+        d.negotiable is bool &&
+        d.condition in ['new', 'like_new', 'good', 'used'] &&
+        d.quantity is int && d.quantity >= 1 && d.quantity <= 999 &&
+        d.status in ['active', 'paused', 'sold', 'archived'] &&
+        d.fulfilment is map && d.fulfilment.keys().hasOnly(['pickup', 'delivery', 'note']) &&
+        d.fulfilment.pickup is bool && d.fulfilment.delivery is bool &&
+        d.fulfilment.get('note', '') is string && d.fulfilment.get('note', '').size() <= 200 &&
+        d.get('locationLabel', '') is string && d.get('locationLabel', '').size() <= 80 &&
+        (!('searchTokens' in d) || (d.searchTokens is list && d.searchTokens.size() <= 60)) &&
+        mpImagesOk(d, uid) &&
+        (d.sellerType != 'brand' || d.condition == 'new');
+    }
+    // Who the listing says it's from must match the seller's real record.
+    function mpIdentityOk(d, uid) {
+      return (
+        d.sellerType == 'student' && !('brandId' in d) &&
+        studentSellerActive(uid) && d.sellerName == sellerProfileDoc(uid).displayName &&
+        d.get('collegeId', null) == get(/databases/$(database)/documents/users/$(uid)).data.get('collegeId', null)
+      ) || (
+        d.sellerType == 'brand' && d.get('brandId', '') == uid &&
+        brandActive(uid) && d.sellerName == brandDoc(uid).name
+      );
+    }
+    function mpSellerEligible(d) {
+      return d.sellerType == 'brand' || isVerified();
+    }
+
     match /products/{productId} {
-      allow read: if isSignedIn();
-      // Verification-gated: matches FEATURES.CREATE_MARKETPLACE_LISTING's
-      // UI gate in CreateProductPage.jsx.
-      allow create: if isSignedIn() && request.resource.data.sellerId == request.auth.uid && isVerified() && notSuspended();
-      allow update: if isSignedIn() && resource.data.sellerId == request.auth.uid && notSuspended();
+      // Archived listings are private to their seller.
+      allow read: if isSignedIn() && (
+        resource.data.get('status', 'active') != 'archived' || resource.data.sellerId == request.auth.uid
+      );
+      allow create: if isSignedIn() && notSuspended() &&
+        request.resource.data.sellerId == request.auth.uid &&
+        request.resource.data.keys().hasOnly(['sellerId', 'sellerType', 'brandId', 'sellerName', 'name', 'description', 'category', 'price', 'compareAtPrice', 'negotiable', 'condition', 'quantity', 'images', 'imageUrl', 'fulfilment', 'status', 'collegeId', 'collegeName', 'locationLabel', 'searchTokens', 'createdAt', 'updatedAt']) &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.status in ['active', 'paused'] &&
+        mpListingValid(request.resource.data, request.auth.uid) &&
+        mpSellerEligible(request.resource.data) &&
+        mpIdentityOk(request.resource.data, request.auth.uid);
+      allow update: if isSignedIn() && notSuspended() &&
+        resource.data.sellerId == request.auth.uid &&
+        request.resource.data.updatedAt == request.time &&
+        (
+          // Pause / mark sold / archive: always possible for the seller.
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            request.resource.data.status in ['paused', 'sold', 'archived']
+          ) ||
+          // A full edit (or re-activation): same checks as creating it.
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description', 'category', 'price', 'compareAtPrice', 'negotiable', 'condition', 'quantity', 'images', 'imageUrl', 'fulfilment', 'status', 'collegeId', 'collegeName', 'locationLabel', 'sellerName', 'searchTokens', 'updatedAt', 'sellerType']) &&
+            // sellerType may only be filled in on a first-version listing (as student).
+            (('sellerType' in resource.data) ? request.resource.data.sellerType == resource.data.sellerType : request.resource.data.sellerType == 'student') &&
+            mpListingValid(request.resource.data, request.auth.uid) &&
+            mpSellerEligible(request.resource.data) &&
+            mpIdentityOk(request.resource.data, request.auth.uid)
+          )
+        );
       allow delete: if isSignedIn() && resource.data.sellerId == request.auth.uid;
+    }
+
+    // sellerProfiles/{uid} — a student's selling identity: display name, short
+    // bio and their verified campus. Created by the student after accepting
+    // the seller terms; status ('active' / 'suspended') is server-only.
+    function sellerNameOk(n) {
+      return n is string && n.size() >= 2 && n.size() <= 60;
+    }
+    match /sellerProfiles/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(uid) && isVerified() && notSuspended() &&
+        request.resource.data.keys().hasOnly(['uid', 'displayName', 'bio', 'collegeId', 'collegeName', 'termsVersion', 'termsAcceptedAt', 'status', 'createdAt', 'updatedAt']) &&
+        request.resource.data.uid == uid && request.resource.data.status == 'active' &&
+        sellerNameOk(request.resource.data.displayName) &&
+        request.resource.data.bio is string && request.resource.data.bio.size() <= 300 &&
+        request.resource.data.get('collegeId', null) == get(/databases/$(database)/documents/users/$(uid)).data.get('collegeId', null) &&
+        request.resource.data.get('collegeName', '') is string && request.resource.data.get('collegeName', '').size() <= 120 &&
+        request.resource.data.termsVersion == 'v1' &&
+        request.resource.data.termsAcceptedAt == request.time &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(uid) && notSuspended() &&
+        onlyChanged(['displayName', 'bio', 'collegeId', 'collegeName', 'updatedAt']) &&
+        sellerNameOk(request.resource.data.displayName) &&
+        request.resource.data.bio is string && request.resource.data.bio.size() <= 300 &&
+        request.resource.data.get('collegeId', null) == get(/databases/$(database)/documents/users/$(uid)).data.get('collegeId', null) &&
+        request.resource.data.get('collegeName', '') is string && request.resource.data.get('collegeName', '').size() <= 120 &&
+        request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // brandApplications/{uid} — private to the applicant (Admins review via
+    // Cloud Functions). Clients may only keep it as 'draft' or 'submitted';
+    // under_review / approved / rejected / suspended, the rejection reason
+    // and reviewer fields are server-only. Locked once under review.
+    // Evidence files live in private Storage (brandEvidence/{uid}/…).
+    function brandAppValid(d, uid) {
+      let p = d.evidencePaths;
+      return d.ownerUid == uid &&
+        d.brandName is string && d.brandName.size() >= 2 && d.brandName.size() <= 60 &&
+        mpCategory(d.category) &&
+        d.description is string && d.description.size() >= 20 && d.description.size() <= 1000 &&
+        d.contactEmail is string && d.contactEmail.size() <= 120 && d.contactEmail.matches('[^@ ]+@[^@ ]+[.][^@ ]+') &&
+        d.website is string && d.website.size() <= 200 && (d.website == '' || d.website.matches('https?://[^ ]+')) &&
+        d.location is string && d.location.size() >= 2 && d.location.size() <= 80 &&
+        p is list && p.size() <= 5 &&
+        (p.size() < 1 || p[0].matches('brandEvidence/' + uid + '/[^/]+')) &&
+        (p.size() < 2 || p[1].matches('brandEvidence/' + uid + '/[^/]+')) &&
+        (p.size() < 3 || p[2].matches('brandEvidence/' + uid + '/[^/]+')) &&
+        (p.size() < 4 || p[3].matches('brandEvidence/' + uid + '/[^/]+')) &&
+        (p.size() < 5 || p[4].matches('brandEvidence/' + uid + '/[^/]+')) &&
+        d.logoUrl is string && (d.logoUrl == '' || d.logoUrl.matches('https?://[^ ]+/o/brandLogos%2F' + uid + '%2F[^/?#]+[?].*'));
+    }
+    function brandAppSubmissionOk(d) {
+      return d.status != 'submitted' || d.evidencePaths.size() >= 1;
+    }
+    match /brandApplications/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && notSuspended() &&
+        request.resource.data.keys().hasOnly(['ownerUid', 'brandName', 'category', 'description', 'contactEmail', 'website', 'location', 'evidencePaths', 'logoUrl', 'status', 'createdAt', 'updatedAt', 'submittedAt']) &&
+        request.resource.data.status in ['draft', 'submitted'] &&
+        brandAppValid(request.resource.data, uid) && brandAppSubmissionOk(request.resource.data) &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        (request.resource.data.status != 'submitted' || request.resource.data.submittedAt == request.time);
+      allow update: if isOwner(uid) && notSuspended() &&
+        resource.data.status in ['draft', 'submitted', 'rejected'] &&
+        request.resource.data.status in ['draft', 'submitted'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['brandName', 'category', 'description', 'contactEmail', 'website', 'location', 'evidencePaths', 'logoUrl', 'status', 'updatedAt', 'submittedAt']) &&
+        brandAppValid(request.resource.data, uid) && brandAppSubmissionOk(request.resource.data) &&
+        request.resource.data.updatedAt == request.time &&
+        // (Re)submitting stamps submittedAt now; staying submitted keeps it.
+        (
+          request.resource.data.status != 'submitted' ||
+          (resource.data.status == 'submitted' ? request.resource.data.get('submittedAt', null) == resource.data.get('submittedAt', null) : request.resource.data.submittedAt == request.time)
+        );
+      allow delete: if isOwner(uid) && resource.data.status in ['draft', 'rejected'];
+    }
+
+    // brands/{uid} — a verified brand's public storefront. Created ONLY by
+    // adminReviewBrandApplication (Admin SDK); name, verified, status and
+    // owner are server-only. The owner edits presentation fields only.
+    match /brands/{uid} {
+      allow read: if isSignedIn();
+      allow create, delete: if false;
+      allow update: if isOwner(uid) && notSuspended() &&
+        resource.data.status == 'active' &&
+        onlyChanged(['description', 'tagline', 'logoUrl', 'website', 'updatedAt']) &&
+        request.resource.data.description is string && request.resource.data.description.size() <= 1000 &&
+        request.resource.data.get('tagline', '') is string && request.resource.data.get('tagline', '').size() <= 80 &&
+        request.resource.data.website is string && request.resource.data.website.size() <= 200 &&
+        (request.resource.data.website == '' || request.resource.data.website.matches('https?://[^ ]+')) &&
+        request.resource.data.logoUrl is string &&
+        (request.resource.data.logoUrl == '' || request.resource.data.logoUrl.matches('https?://[^ ]+/o/brandLogos%2F' + uid + '%2F[^/?#]+[?].*')) &&
+        request.resource.data.updatedAt == request.time;
+    }
+
+    // marketplaceEnquiries/{productId}_{buyerUid} — recorded by the server
+    // when a buyer's verified enquiry message is sent; seller + buyer read.
+    match /marketplaceEnquiries/{enquiryId} {
+      allow read: if isSignedIn() && (resource.data.sellerId == request.auth.uid || resource.data.buyerUid == request.auth.uid);
+      allow write: if false;
+    }
+
+    // productViews/{productId}_{viewerUid} — one per viewer (listing
+    // analytics). Viewer + seller read; sellerId checked against the listing.
+    match /productViews/{viewId} {
+      allow read: if isSignedIn() && (resource.data.viewerUid == request.auth.uid || resource.data.sellerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        viewId == request.resource.data.productId + '_' + request.auth.uid &&
+        request.resource.data.keys().hasOnly(['productId', 'viewerUid', 'sellerId', 'viewedAt']) &&
+        request.resource.data.viewerUid == request.auth.uid &&
+        request.resource.data.viewedAt == request.time &&
+        request.resource.data.sellerId == get(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.sellerId &&
+        request.resource.data.sellerId != request.auth.uid;
+      allow update, delete: if false;
     }
 
     // savedItems/{uid}/items/{itemId} and savedCollections/{uid}/collections/{id}

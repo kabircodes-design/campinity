@@ -58,6 +58,12 @@ const TYPES = {
   // A private reply to your story (a 1:1 message). Feed entry only: the
   // message push already announced it as "Replied to your story: …".
   story_reply: { category: 'messages', channel: 'messages' },
+  // Campus Marketplace (server-originated: actor = Campinity Marketplace).
+  listing_removed: { category: 'marketplace', channel: 'social', system: true, push: (n) => ({ title: 'Listing removed', body: `“${clip(n.productName || 'Your listing', 50)}” was removed: ${clip(n.title || 'it breaks the Marketplace rules', 70)}` }) },
+  brand_application_submitted: { category: 'marketplace', channel: 'social', system: true, push: (n) => ({ title: 'Brand application received', body: `We’ll review ${clip(n.title || 'your brand', 40)} and let you know.` }) },
+  brand_application_approved: { category: 'marketplace', channel: 'social', system: true, push: (n) => ({ title: 'Your brand is verified', body: `${clip(n.title || 'Your brand', 40)} is now a verified brand on Campinity Marketplace.` }) },
+  brand_application_rejected: { category: 'marketplace', channel: 'social', system: true, push: () => ({ title: 'Brand application', body: 'Your application needs changes — open Campinity for details.' }) },
+  marketplace_seller_status: { category: 'marketplace', channel: 'social', system: true, push: (n) => ({ title: 'Campinity Marketplace', body: clip(n.title || 'Your selling access changed', 90) }) },
   lostFoundClaim: { category: 'lostFound', channel: 'social', dedupe: (d, actorUid) => `claim:${d.itemId}:${actorUid}`, push: (n) => ({ title: 'Lost & Found', body: `${name(n)} responded to “${clip(n.itemTitle || 'your listing', 60)}”` }) },
   // Calls: the ring itself is a data-only, high-priority push (see engine).
   call: { category: 'calls', channel: 'calls', feed: false },
@@ -117,6 +123,13 @@ function routeFor(n) {
     case 'follow':
     case 'follow_back':
       return n.actorUsername ? `/student/${n.actorUsername}` : '/notifications'
+    case 'listing_removed':
+    case 'brand_application_approved':
+    case 'marketplace_seller_status':
+      return '/marketplace/selling'
+    case 'brand_application_submitted':
+    case 'brand_application_rejected':
+      return '/marketplace/brand/apply'
     case 'lostFoundClaim':
       return n.itemId ? `/lost-found?item=${n.itemId}` : '/lost-found'
     case 'story_like':
