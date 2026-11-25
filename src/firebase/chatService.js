@@ -429,7 +429,7 @@ export async function sendMessage(chatId, senderId, text, options = {}) {
     // raw payload data — "Shared a post" reads correctly in the inbox
     // instead of an empty string or a JSON blob.
     const lastMessagePreview =
-      type === 'text'
+      type === 'text' || (type === 'shared_product' && text?.trim())
         ? text.trim().slice(0, 120)
         : type === 'call'
           ? formatCallPreview(callType, callOutcome, callDurationSec)

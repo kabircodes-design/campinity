@@ -106,6 +106,9 @@ export function useMessages(chatId, otherUid) {
       mimeType,
       durationSec,
       replyTo,
+      // Shared cards (e.g. a Marketplace listing on an enquiry) show while sending too.
+      sharedPayload: options.sharedPayload || null,
+      context: options.context || null,
       reactions: {},
       read: false,
       edited: false,
@@ -145,7 +148,9 @@ export function useMessages(chatId, otherUid) {
       fileSize: entry.fileSize,
       mimeType: entry.mimeType,
       durationSec: entry.durationSec,
-      replyTo: entry.replyTo
+      replyTo: entry.replyTo,
+      ...(entry.sharedPayload ? { sharedPayload: entry.sharedPayload } : {}),
+      ...(entry.context ? { context: entry.context } : {})
     })
     setSending(false)
   }

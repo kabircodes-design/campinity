@@ -4,7 +4,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { prefetchRoute } from '../routePrefetch.js'
 import { auth } from '../firebase/firebase.js'
 import { subscribeToUnreadChatsCount } from '../firebase/chatService.js'
-import { CREATE_POST_PATH, MAIN_TABS, getMainTabIndex } from '../navigation/mainTabs.js'
+import { CREATE_POST_PATH, MAIN_TABS, getActiveTabIndex } from '../navigation/mainTabs.js'
 import { useCreateButtonVisibility } from '../navigation/useCreateButtonVisibility.js'
 
 /**
@@ -42,7 +42,7 @@ export default function BottomNav() {
     return () => unsubscribe()
   }, [])
 
-  const activeIndex = getMainTabIndex(location.pathname)
+  const activeIndex = getActiveTabIndex(location.pathname)
   const unreadLabel = unreadChats > 9 ? '9+' : String(unreadChats)
 
   return (

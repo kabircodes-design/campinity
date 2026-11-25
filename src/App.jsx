@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import LandingPage from './pages/LandingPage.jsx'
 import ProtectedRoute, { AppNavigationLoader, PublicRoute, RootRoute } from './auth/components/ProtectedRoute.jsx'
 import AppShell from './components/AppShell.jsx'
@@ -16,9 +16,16 @@ const CampusVerificationPage = lazy(() => import('./auth/pages/CampusVerificatio
 const CreateProfilePage = lazy(() => import('./auth/pages/CreateProfilePage.jsx'))
 const HomePage = lazy(() => import('./pages/HomePage.jsx'))
 const AdminPage = lazy(() => import('./pages/AdminPage.jsx'))
-const MarketplacePage = lazy(() => import('./marketplace/MarketplacePage.jsx'))
-const CreateProductPage = lazy(() => import('./marketplace/CreateProductPage.jsx'))
+// Campus Marketplace (src/marketplace/): student sellers + verified brands,
+// contact through existing 1:1 messaging, no payments.
+const MarketplaceHome = lazy(() => import('./marketplace/MarketplaceHome.jsx'))
+const SavedListingsPage = lazy(() => import('./marketplace/SavedListingsPage.jsx'))
+const MySellingPage = lazy(() => import('./marketplace/MySellingPage.jsx'))
+const SellerOnboardingPage = lazy(() => import('./marketplace/SellerOnboardingPage.jsx'))
+const ListingEditorPage = lazy(() => import('./marketplace/ListingEditorPage.jsx'))
 const ProductDetailPage = lazy(() => import('./marketplace/ProductDetailPage.jsx'))
+const BrandApplyPage = lazy(() => import('./marketplace/BrandApplyPage.jsx'))
+const BrandStorefrontPage = lazy(() => import('./marketplace/BrandStorefrontPage.jsx'))
 const AdsDiscoveryPage = lazy(() => import('./ads/AdsDiscoveryPage.jsx'))
 const AdsDashboardPage = lazy(() => import('./ads/AdsDashboardPage.jsx'))
 const CreateCampaignPage = lazy(() => import('./ads/CreateCampaignPage.jsx'))
@@ -227,7 +234,12 @@ export default function App() {
           <Route path="/following/:username?" element={<FollowingPage />} />
           <Route path="/messages/requests" element={<RequestsPage />} />
           <Route path="/profile/edit" element={<EditProfilePage />} />
-          <Route path="/marketplace" element={<MarketplacePage />} />
+          <Route path="/marketplace" element={<MarketplaceHome section="discover" />} />
+          <Route path="/marketplace/students" element={<MarketplaceHome section="students" />} />
+          <Route path="/marketplace/brands" element={<MarketplaceHome section="brands" />} />
+          <Route path="/marketplace/deals" element={<MarketplaceHome section="deals" />} />
+          <Route path="/marketplace/saved" element={<SavedListingsPage />} />
+          <Route path="/marketplace/selling" element={<MySellingPage />} />
           <Route path="/lost-found" element={<LostFoundPage />} />
           <Route path="/messages" element={<MessagesPage />} />
           <Route path="/search" element={<SearchPage />} />
@@ -381,11 +393,53 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+        {/* First Marketplace version's create link: now the seller flow. */}
+        <Route path="/marketplace/create" element={<Navigate to="/marketplace/sell" replace />} />
         <Route
-          path="/marketplace/create"
+          path="/marketplace/sell"
           element={
             <ProtectedRoute stage="home">
-              <CreateProductPage />
+              <Navigate to="/marketplace/sell/new" replace />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/marketplace/sell/start"
+          element={
+            <ProtectedRoute stage="home">
+              <SellerOnboardingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/marketplace/sell/new"
+          element={
+            <ProtectedRoute stage="home">
+              <ListingEditorPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/marketplace/sell/:productId"
+          element={
+            <ProtectedRoute stage="home">
+              <ListingEditorPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/marketplace/brand/apply"
+          element={
+            <ProtectedRoute stage="home">
+              <BrandApplyPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/marketplace/brand/:brandId"
+          element={
+            <ProtectedRoute stage="home">
+              <BrandStorefrontPage />
             </ProtectedRoute>
           }
         />

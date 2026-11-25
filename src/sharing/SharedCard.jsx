@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Heart, ImageOff, Play } from 'lucide-react'
+import { Heart, ImageOff, Play, ShoppingBag, BadgeCheck } from 'lucide-react'
 import { getPostById } from '../firebase/postService.js'
 import { getStoryById } from '../firebase/storyService.js'
+import { getProductById, formatINR } from '../firebase/marketplaceService.js'
 import { getCanonicalUrl } from './shareTypes.js'
 import { PrivateMedia } from '../media/privateMedia.jsx'
 
@@ -102,6 +103,39 @@ const SHARE_REGISTRY = {
     ),
     unavailableMessage: 'This story is no longer available.'
   },
+  // A Marketplace enquiry's listing card. Always the live listing (price
+  // and availability may have changed since the message was sent).
+  shared_product: {
+    fetch: (referenceId) => getProductById(referenceId),
+    // `mine`: inside the sender's own (blue) bubble the card is translucent,
+    // so its text switches to white to stay readable.
+    render: (product, preview, navigate, { mine } = {}) => {
+      const unavailable = product.status && product.status !== 'active'
+      const strong = mine ? 'text-white' : 'text-gray-900'
+      const soft = mine ? 'text-white/80' : 'text-gray-500'
+      return (
+        <button
+          type="button"
+          onClick={() => navigate(getCanonicalUrl('product', product.id))}
+          className={`w-full text-left flex items-center gap-3 rounded-xl border p-2 transition-all duration-200 ${mine ? 'border-white/25' : 'border-gray-100 bg-white hover:border-gray-200'}`}
+          data-testid="shared-product-card"
+        >
+          <span className="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0 flex items-center justify-center">
+            {product.imageUrl ? <img src={product.imageUrl} alt="" className="w-full h-full object-cover" /> : <ShoppingBag className="w-5 h-5 text-gray-300" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={`block text-xs font-semibold truncate ${strong}`}>{product.name}</span>
+            <span className={`block text-[13px] font-bold ${strong}`}>{formatINR(product.price)}</span>
+            <span className={`flex items-center gap-1 text-[11px] truncate ${soft}`}>
+              {product.sellerType === 'brand' && <BadgeCheck className={`w-3 h-3 flex-shrink-0 ${mine ? 'text-white' : 'text-blue-600'}`} aria-label="Verified brand" />}
+              {unavailable ? (product.status === 'sold' ? 'Sold' : 'Not available right now') : 'View listing'}
+            </span>
+          </span>
+        </button>
+      )
+    },
+    unavailableMessage: 'This listing is no longer available.'
+  },
   shared_event: { fetch: null, render: null, placeholderLabel: 'Shared event' },
   shared_community: { fetch: null, render: null, placeholderLabel: 'Shared community' },
   shared_club: { fetch: null, render: null, placeholderLabel: 'Shared club' },
@@ -163,5 +197,5 @@ export default function SharedCard({ message, currentUid }) {
     return <UnavailableCard message={entry.unavailableMessage || 'This content is unavailable.'} />
   }
 
-  return entry.render(data, preview, navigate)
+  return entry.render(data, preview, navigate, { mine: Boolean(currentUid && message.senderId === currentUid) })
 }

@@ -22,6 +22,18 @@ export function getMainTabIndex(pathname) {
   return MAIN_TABS.findIndex((tab) => tab.to === pathname)
 }
 
+/**
+ * Which bottom-nav tab to highlight: the tab whose route this is, or the
+ * Marketplace tab on its own sections (Students, Brand stores, Deals, Saved,
+ * My selling). Swipe navigation keeps using getMainTabIndex (exact routes).
+ */
+export function getActiveTabIndex(pathname) {
+  const exact = getMainTabIndex(pathname)
+  if (exact !== -1) return exact
+  if (/^\/marketplace\/(students|brands|deals|saved|selling)$/.test(pathname)) return MAIN_TABS.findIndex((tab) => tab.id === 'marketplace')
+  return -1
+}
+
 /** The neighbouring tab's path (direction: 1 = next, -1 = previous), or null at either end / off-tab. */
 export function getAdjacentTabPath(pathname, direction) {
   const index = getMainTabIndex(pathname)

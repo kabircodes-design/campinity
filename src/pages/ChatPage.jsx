@@ -194,10 +194,20 @@ export default function ChatPage() {
   }, [chatId]) // eslint-disable-line react-hooks/exhaustive-deps
   const sendWithEnquiry = (text, options = {}) => {
     if (!enquiry?.productId) return sendMessage(text, options)
-    const tagged = { ...options, context: { kind: 'marketplaceEnquiry', productId: enquiry.productId } }
+    const isText = !options.type || options.type === 'text'
+    const tagged = {
+      ...options,
+      context: { kind: 'marketplaceEnquiry', productId: enquiry.productId },
+      // The listing travels with the first message as a card (photo, title,
+      // price) so the seller sees exactly which item it's about.
+      ...(isText
+        ? { type: 'shared_product', sharedPayload: { referenceId: enquiry.productId, referenceType: 'product', preview: { title: String(enquiry.productName || 'Listing').slice(0, 100), image: enquiry.imageUrl || null } } }
+        : {})
+    }
     setEnquiry(null)
     return sendMessage(text, tagged)
   }
+  const ENQUIRY_QUICK_REPLIES = ['Is this still available?', 'What’s your best price?', 'Where can we meet?']
   const [highlightedMessageId, setHighlightedMessageId] = useState(null)
   const highlightTimeoutRef = useRef(null)
 
@@ -918,11 +928,18 @@ export default function ChatPage() {
                 ) : (
                   <>
                   {enquiry?.productId && (
-                    <div className="flex items-center gap-2 px-4 pt-2 text-[12.5px] text-gray-600" data-testid="enquiry-chip">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-blue-700">
-                        <span className="truncate">Asking about {enquiry.productName || 'this listing'}</span>
-                      </span>
-                      <button type="button" aria-label="Don't link this listing" onClick={() => setEnquiry(null)} className="text-gray-400 hover:text-gray-600 px-1">×</button>
+                    <div className="px-4 pt-2 text-[12.5px] text-gray-600" data-testid="enquiry-chip">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-blue-700">
+                          <span className="truncate">Asking about {enquiry.productName || 'this listing'}</span>
+                        </span>
+                        <button type="button" aria-label="Don't link this listing" onClick={() => setEnquiry(null)} className="text-gray-400 hover:text-gray-600 px-1">×</button>
+                      </div>
+                      <div className="mt-2 flex gap-1.5 overflow-x-auto scroll-hidden" role="group" aria-label="Quick questions">
+                        {ENQUIRY_QUICK_REPLIES.map((q) => (
+                          <button key={q} type="button" disabled={sending} onClick={() => sendWithEnquiry(q)} className="whitespace-nowrap rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[12.5px] font-medium text-gray-700 hover:border-blue-300 disabled:opacity-50">{q}</button>
+                        ))}
+                      </div>
                     </div>
                   )}
                   <MessageInput

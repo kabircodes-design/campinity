@@ -15,6 +15,7 @@ export const SHARE_TYPES = {
   SHARED_COMMUNITY: 'shared_community',
   SHARED_CLUB: 'shared_club',
   SHARED_RADAR_PROFILE: 'shared_radar_profile',
+  SHARED_PRODUCT: 'shared_product',
   FORWARDED_MESSAGE: 'forwarded_message'
 }
 
@@ -31,6 +32,7 @@ export const SHARE_TYPE_LABELS = {
   shared_community: 'Shared a community',
   shared_club: 'Shared a club',
   shared_radar_profile: 'Shared a suggested connection',
+  shared_product: 'Asked about a listing',
   forwarded_message: 'Forwarded a message'
 }
 
@@ -45,7 +47,8 @@ const CANONICAL_PATTERNS = {
   community: (id) => `/community/${id}`,
   club: (id) => `/community/${id}`, // clubs are a community `type` in this project's schema, not a separate collection — same route
   event: (id) => `/event/${id}`,
-  story: (id) => `/story/${id}`
+  story: (id) => `/story/${id}`,
+  product: (id) => `/marketplace/${id}`
 }
 
 export function getCanonicalUrl(referenceType, id) {

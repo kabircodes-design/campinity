@@ -30,6 +30,11 @@ export const NOTIFICATION_ICONS = {
   message_request: 'Mail',
   message_request_accepted: 'MessageCircle',
   marketplace_enquiry: 'ShoppingBag',
+  listing_removed: 'FileWarning',
+  brand_application_submitted: 'ShoppingBag',
+  brand_application_approved: 'BadgeCheck',
+  brand_application_rejected: 'FileWarning',
+  marketplace_seller_status: 'ShieldCheck',
   community_join_approved: 'Users',
   community_role_changed: 'ShieldCheck',
   story_like: 'Heart',
@@ -56,6 +61,7 @@ const TYPE_CATEGORY = {
   call: 'calls', group_call: 'calls', call_missed: 'calls', group_call_missed: 'calls',
   community_join_approved: 'communities', community_role_changed: 'communities', announcement: 'communities', invite: 'communities',
   marketplace_enquiry: 'marketplace',
+  listing_removed: 'marketplace', brand_application_submitted: 'marketplace', brand_application_approved: 'marketplace', brand_application_rejected: 'marketplace', marketplace_seller_status: 'marketplace',
   lostFoundClaim: 'lostFound',
   verification_approved: 'campus', verification_rejected: 'campus', campus_announcement: 'campus',
   badge: 'achievements', level_up: 'achievements', streak: 'achievements', achievement_verified: 'achievements', achievement_rejected: 'achievements'
@@ -131,6 +137,16 @@ export function getNotificationText(notification) {
       return { lead: name, action: 'accepted your message request', preview: null }
     case 'marketplace_enquiry':
       return { lead: name, action: notification.productName ? `asked about “${clip(notification.productName, 60)}”` : 'asked about your listing', preview: null }
+    case 'listing_removed':
+      return { lead: 'Listing removed', action: notification.productName ? `“${clip(notification.productName, 60)}” was taken down` : 'One of your listings was taken down', preview: notification.title ? `Reason: ${notification.title}` : null }
+    case 'brand_application_submitted':
+      return { lead: 'Brand application received', action: `We’ll review ${notification.title ? clip(notification.title, 40) : 'your brand'} and let you know.`, preview: null }
+    case 'brand_application_approved':
+      return { lead: '✅ Brand verified', action: `${notification.title ? clip(notification.title, 40) : 'Your brand'} is now a verified brand store.`, preview: null }
+    case 'brand_application_rejected':
+      return { lead: 'Brand application', action: 'needs changes', preview: notification.rejectionReason || null }
+    case 'marketplace_seller_status':
+      return { lead: 'Campinity Marketplace', action: notification.title || 'Your selling access changed', preview: notification.message || null }
     case 'lostFoundClaim':
       return { lead: name, action: notification.itemTitle ? `responded to “${clip(notification.itemTitle, 60)}”` : 'thinks they found your lost item', preview: null }
     case 'community_join_approved':
@@ -182,6 +198,13 @@ export function getNotificationRoute(notification) {
     case 'verification_approved':
     case 'verification_rejected':
       return '/settings/account'
+    case 'listing_removed':
+    case 'brand_application_approved':
+    case 'marketplace_seller_status':
+      return '/marketplace/selling'
+    case 'brand_application_submitted':
+    case 'brand_application_rejected':
+      return '/marketplace/brand/apply'
     case 'campus_announcement': {
       const id = n.notificationId || n.id
       return id ? `/notifications/${id}` : '/notifications'
