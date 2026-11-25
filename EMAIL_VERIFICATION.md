@@ -8,6 +8,8 @@
   - If the continue URL is ever rejected (not an authorized domain), the email is sent without it rather than failing.
 - **The link:** opens Firebase's hosted action page (`https://campinity-app.firebaseapp.com/__/auth/action?...`). That page marks the account verified and shows **Continue**, which returns to `/verify-email?verified=1`.
 - **The app:** reloads the user (`user.reload()`) and grants access **only** if Firebase reports `emailVerified === true`. Nothing in the app marks an account verified.
+- **Waiting tab:** `/verify-email` continues by itself once the link is opened. Another tab of the same browser signals it at once, and otherwise it re-checks on a bounded schedule (6 s for 2 min, then 20 s up to 10 min, visible tab only) and on focus. "I've verified my email" stays as the manual fallback.
+- **Branding the emails:** the verification email body can't be edited in Firebase. For the Console settings that *can* change (sender name, subject, a branded password-reset body, and the optional in-app action handler `/auth/action`), see `docs/FIREBASE_EMAIL_SETUP.md`.
 - **Recovery for existing unverified accounts:** log in, which routes to `/verify-email`, then tap **Send verification email**.
 - **Cooldown:** 60 s in the app. Firebase's own limit (`auth/too-many-requests`) also applies and is shown clearly.
 - **Signup:**

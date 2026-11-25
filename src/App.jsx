@@ -10,6 +10,7 @@ import { useAndroidBackButton } from './navigation/useAndroidBackButton.js'
 const LoginPage = lazy(() => import('./auth/pages/LoginPage.jsx'))
 const SignupPage = lazy(() => import('./auth/pages/SignupPage.jsx'))
 const ForgotPasswordPage = lazy(() => import('./auth/pages/ForgotPasswordPage.jsx'))
+const AuthActionPage = lazy(() => import('./auth/pages/AuthActionPage.jsx'))
 const VerifyEmailPage = lazy(() => import('./auth/pages/VerifyEmailPage.jsx'))
 const CampusVerificationPage = lazy(() => import('./auth/pages/CampusVerificationPage.jsx'))
 const CreateProfilePage = lazy(() => import('./auth/pages/CreateProfilePage.jsx'))
@@ -134,6 +135,10 @@ export default function App() {
           }
         />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        {/* Links in Firebase's emails, once the Console's action URL points here
+            (see AuthActionPage.jsx and docs/FIREBASE_EMAIL_SETUP.md). Public:
+            each action is completed and checked by Firebase itself. */}
+        <Route path="/auth/action" element={<AuthActionPage />} />
 
         <Route
           path="/verify-email"

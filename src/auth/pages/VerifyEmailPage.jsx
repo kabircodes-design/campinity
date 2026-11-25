@@ -15,6 +15,7 @@ import {
   verifyEmailVerificationToken
 } from '../../firebase/emailVerificationService.js'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
+import { announceEmailVerified, onEmailVerifiedElsewhere } from '../verificationSignal.js'
 
 /**
  * /verify-email
@@ -25,6 +26,12 @@ import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMes
  *
  * Access is granted ONLY by Firebase Auth's own emailVerified flag, re-read
  * with reload(); this page never marks an account verified itself.
+ *
+ * The tab left on "Verify your email" continues by itself once the link is
+ * opened anywhere: it re-checks when it regains focus, straight away when
+ * another tab of this browser finishes verifying (verificationSignal.js),
+ * and on a bounded schedule for other devices (POLL_SCHEDULE — then stops;
+ * "I've verified my email" stays as the manual fallback).
  */
 
 const isNetworkError = (err) =>
@@ -80,6 +87,12 @@ function ResultScreen({ status, onRetry }) {
     await routeAfterVerified(navigate)
     setContinuing(false)
   }
+  // A finished verification lets a tab still waiting on "Verify your email"
+  // (same browser) re-check immediately. It's only a hint to re-check.
+  const finished = status === 'success' || status === 'verified-signed-out'
+  useEffect(() => {
+    if (finished) announceEmailVerified()
+  }, [finished])
 
   return (
     <AuthLayout themeSource="app" eyebrow="Email verification" title={s.title} subtitle={s.subtitle}>
@@ -90,9 +103,12 @@ function ResultScreen({ status, onRetry }) {
         {status !== 'verifying' && (
           <div className="mt-7 w-full space-y-3">
             {status === 'success' && (
-              <Button loading={continuing} onClick={goOn}>
-                {signedIn ? 'Continue to Campinity' : 'Log in to continue'}
-              </Button>
+              <>
+                <Button loading={continuing} onClick={goOn}>
+                  {signedIn ? 'Continue to Campinity' : 'Log in to continue'}
+                </Button>
+                <p className="text-[13px] au-faint">If Campinity is still open in another tab, it continues there automatically — you can close this one.</p>
+              </>
             )}
             {status === 'verified-signed-out' && <Button onClick={() => navigate('/login', { state: { emailJustVerified: true } })}>Log in</Button>}
             {status === 'already-used' && <Button onClick={() => navigate('/login')}>Go to log in</Button>}
@@ -186,6 +202,13 @@ function CustomTokenView({ token }) {
 }
 
 // ------------------------------------------------------------ inbox screen
+// Re-check schedule while waiting (only while the tab is visible): every 6 s
+// for 2 minutes, then every 20 s up to 10 minutes, then stop. At most ~44
+// lightweight reload() calls per visit.
+const POLL_SCHEDULE = [
+  { untilMs: 2 * 60 * 1000, everyMs: 6000 },
+  { untilMs: 10 * 60 * 1000, everyMs: 20000 }
+]
 const COOLDOWN_KEY = (uid) => `campinity:verifyResendAt:${uid}`
 const readCooldownEnd = (uid) => {
   try {
@@ -227,6 +250,8 @@ function WaitingView() {
   const [sending, setSending] = useState(false)
   const [checking, setChecking] = useState(false)
   const [now, setNow] = useState(Date.now())
+  const [autoVerified, setAutoVerified] = useState(false)
+  const [pollingDone, setPollingDone] = useState(false)
   const [cooldownEnd, setCooldownEnd] = useState(() => {
     const stored = uid ? readCooldownEnd(uid) : 0
     const fromSignup = arrivedState === true ? Date.now() + (location.state?.resendAvailableInSeconds || RESEND_COOLDOWN_SECONDS) * 1000 : 0
@@ -254,6 +279,7 @@ function WaitingView() {
       try {
         if (await reloadAndCheck()) {
           navigatingRef.current = true
+          setAutoVerified(true)
           await routeAfterVerified(navigate)
         } else if (!silent) {
           setNotice({ tone: 'warn', text: 'Not verified yet. Open the link in the email we sent, then come back here.' })
@@ -274,6 +300,33 @@ function WaitingView() {
   useEffect(() => {
     checkVerified({ silent: true })
   }, [checkVerified])
+  // Another tab of this browser just finished verifying: re-check now.
+  useEffect(() => onEmailVerifiedElsewhere(() => checkVerified({ silent: true })), [checkVerified])
+  // Verified on another device, or the link opened in a tab that can't
+  // signal (Firebase's own page): a bounded re-check schedule, only while
+  // this tab is visible, then it stops (the manual button stays).
+  useEffect(() => {
+    if (!uid) return undefined
+    const started = Date.now()
+    let timer = 0
+    let stopped = false
+    const next = () => {
+      const step = POLL_SCHEDULE.find((s) => Date.now() - started < s.untilMs)
+      if (!step) {
+        setPollingDone(true)
+        return
+      }
+      timer = window.setTimeout(async () => {
+        if (document.visibilityState === 'visible') await checkVerified({ silent: true })
+        if (!stopped) next()
+      }, step.everyMs)
+    }
+    next()
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [uid, checkVerified])
   useEffect(() => {
     const onFocus = () => document.visibilityState === 'visible' && checkVerified({ silent: true })
     window.addEventListener('focus', onFocus)
@@ -357,14 +410,21 @@ function WaitingView() {
           <p className="mt-1 text-[15.5px] font-semibold au-strong break-all">{email || 'your email address'}</p>
         </div>
 
-        {notice && (
-          <p role={notice.tone === 'error' ? 'alert' : 'status'} className={`au-note au-note--${notice.tone} mt-4 w-full`}>
-            {notice.text}
+        {autoVerified ? (
+          <p role="status" className="au-note au-note--success mt-4 w-full">
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+            Email verified — taking you to Campinity…
           </p>
+        ) : (
+          notice && (
+            <p role={notice.tone === 'error' ? 'alert' : 'status'} className={`au-note au-note--${notice.tone} mt-4 w-full`}>
+              {notice.text}
+            </p>
+          )
         )}
 
         <div className="mt-6 w-full space-y-3">
-          <Button onClick={() => checkVerified()} loading={checking} disabled={sending}>
+          <Button onClick={() => checkVerified()} loading={checking || autoVerified} disabled={sending}>
             I've verified my email
           </Button>
           <Button variant="secondary" onClick={handleSend} loading={sending} disabled={checking || secondsLeft > 0}>
@@ -375,7 +435,7 @@ function WaitingView() {
         <ul className="au-list mt-6 w-full">
           <li>Can't find it? Check your spam, junk or promotions folder.</li>
           {EMAIL_VERIFICATION_PROVIDER === 'firebase' && <li>It comes from noreply@campinity-app.firebaseapp.com.</li>}
-          <li>The link works on any device — then come back here.</li>
+          <li>{pollingDone ? 'Verified already? Tap “I’ve verified my email”.' : 'The link works on any device — this page continues by itself once you’ve verified.'}</li>
         </ul>
       </div>
     </AuthLayout>
