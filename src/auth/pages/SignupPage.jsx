@@ -8,7 +8,7 @@ import PasswordInput from '../components/PasswordInput.jsx'
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter.jsx'
 import Divider from '../components/Divider.jsx'
 import GoogleGlyph from '../components/GoogleGlyph.jsx'
-import Icon from '../../components/Icon.jsx'
+import { CheckCircle2, TriangleAlert } from 'lucide-react'
 import SignupCelebration from '../../components/SignupCelebration.jsx'
 import { useAuthForm } from '../hooks/useAuthForm.js'
 import { validateSignupForm } from '../validation/authValidation.js'
@@ -127,20 +127,15 @@ export default function SignupPage() {
       <AuthLayout
         eyebrow="Join your campus"
         title="Create your account"
-        subtitle="Verified students only. Takes less than a minute."
-        maxWidthClass="max-w-[400px] xl:max-w-[460px]"
-        brandHeading={
-          <>
-            Where your campus
-            <br />
-            comes together.
-          </>
-        }
+        subtitle="For verified college students. It takes less than a minute."
+        documentTitle="Create your account"
+        maxWidthClass="max-w-[440px]"
         brandBody="Join verified students already sharing, connecting and building community on campus."
+        showLegal={false}
         footer={
           <>
             Already have an account?{' '}
-            <Link to="/login" className="font-semibold text-accent hover:text-accent-deep transition-colors duration-200">
+            <Link to="/login" className="au-link">
               Log in
             </Link>
           </>
@@ -153,94 +148,102 @@ export default function SignupPage() {
             </Button>
 
             {googleError && (
-              <p role="alert" className="mt-3 rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
+              <p role="alert" className="au-note au-note--error mt-3">
                 {googleError}
               </p>
             )}
 
-            <Divider />
+            <Divider label="or with email" />
           </>
         )}
 
-        <form onSubmit={onSubmit} noValidate className="space-y-3.5">
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-            <Input
-              ref={nameRef}
-              id="signup-name"
-              label="Full name"
-              type="text"
-              autoComplete="name"
-              placeholder="Aarav Sharma"
-              value={values.fullName}
-              onChange={handleChange('fullName')}
-              onBlur={handleBlur('fullName')}
-              error={fieldError('fullName')}
-              disabled={isSubmitting}
-              required
-            />
+        <form onSubmit={onSubmit} noValidate className="space-y-4">
+          <Input
+            ref={nameRef}
+            id="signup-name"
+            label="Full name"
+            type="text"
+            autoComplete="name"
+            autoCapitalize="words"
+            enterKeyHint="next"
+            placeholder="Aarav Sharma"
+            value={values.fullName}
+            onChange={handleChange('fullName')}
+            onBlur={handleBlur('fullName')}
+            error={fieldError('fullName')}
+            disabled={isSubmitting}
+            required
+          />
 
-            <Input
-              id="signup-email"
-              label="Email"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              placeholder="you@campus.edu"
-              value={values.email}
-              onChange={handleChange('email')}
-              onBlur={handleBlur('email')}
-              error={fieldError('email')}
-              disabled={isSubmitting}
-              required
-            />
-          </div>
+          <Input
+            id="signup-email"
+            label="Email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="next"
+            placeholder="you@campus.edu"
+            value={values.email}
+            onChange={handleChange('email')}
+            onBlur={handleBlur('email')}
+            error={fieldError('email')}
+            disabled={isSubmitting}
+            required
+          />
 
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-start">
-            <div>
-              <PasswordInput
-                id="signup-password"
-                label="Password"
-                autoComplete="new-password"
-                placeholder="Create a password"
-                value={values.password}
-                onChange={handleChange('password')}
-                onBlur={handleBlur('password')}
-                error={fieldError('password')}
-                disabled={isSubmitting}
-                required
-              />
-              <PasswordStrengthMeter password={values.password} />
-            </div>
-
+          <div>
             <PasswordInput
-              id="signup-confirm-password"
-              label="Confirm password"
+              id="signup-password"
+              label="Password"
               autoComplete="new-password"
-              placeholder="Re-enter your password"
-              value={values.confirmPassword}
-              onChange={handleChange('confirmPassword')}
-              onBlur={handleBlur('confirmPassword')}
-              error={fieldError('confirmPassword')}
+              enterKeyHint="next"
+              placeholder="Create a password"
+              value={values.password}
+              onChange={handleChange('password')}
+              onBlur={handleBlur('password')}
+              error={fieldError('password')}
               disabled={isSubmitting}
               required
             />
+            <PasswordStrengthMeter password={values.password} />
           </div>
+
+          <PasswordInput
+            id="signup-confirm-password"
+            label="Confirm password"
+            autoComplete="new-password"
+            enterKeyHint="done"
+            placeholder="Re-enter your password"
+            value={values.confirmPassword}
+            onChange={handleChange('confirmPassword')}
+            onBlur={handleBlur('confirmPassword')}
+            error={fieldError('confirmPassword')}
+            disabled={isSubmitting}
+            required
+          />
 
           {submitError && (
-            <p role="alert" className="rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
-              {submitError}
+            <p role="alert" className="au-note au-note--error">
+              <TriangleAlert className="w-4 h-4" aria-hidden="true" />
+              <span>{submitError}</span>
             </p>
           )}
 
           {submitSuccess && (
-            <p
-              role="status"
-              className="flex items-center gap-2 rounded-xl2 bg-accent-tint dark:bg-blue-500/15 text-accent text-[13px] font-medium px-4 py-3"
-            >
-              <Icon name="check" className="w-4 h-4" strokeWidth={2.2} />
+            <p role="status" className="au-note au-note--success">
+              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               Account created — check your inbox to verify your email.
             </p>
           )}
+
+          <p className="au-legal !mt-5 !text-left">
+            By creating an account you agree to Campinity’s{' '}
+            <Link to="/legal/terms" className="au-link au-link--quiet">Terms</Link>,{' '}
+            <Link to="/legal/privacy" className="au-link au-link--quiet">Privacy Policy</Link> and{' '}
+            <Link to="/legal/guidelines" className="au-link au-link--quiet">Community guidelines</Link>.
+          </p>
 
           <Button type="submit" loading={isSubmitting} disabled={!isValid}>
             {isSubmitting ? 'Creating account…' : 'Create account'}

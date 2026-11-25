@@ -7,7 +7,7 @@ import Input from '../components/Input.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
 import Divider from '../components/Divider.jsx'
 import GoogleGlyph from '../components/GoogleGlyph.jsx'
-import Icon from '../../components/Icon.jsx'
+import { CheckCircle2, Info, KeyRound } from 'lucide-react'
 import { useAuthForm } from '../hooks/useAuthForm.js'
 import { validateLoginForm } from '../validation/authValidation.js'
 import { sanitizeEmail, sanitizePassword } from '../utils/sanitize.js'
@@ -20,12 +20,15 @@ import { completeGoogleRedirect, googleSignInAvailable, routeAfterGoogleSignIn, 
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  // Arriving from an email-verification link opened without a session.
+  // Arriving from an email-verification link opened without a session, or
+  // back from Firebase's password-reset page ("Continue" -> /login?reset=1).
   const verifyNotice = location.state?.emailJustVerified
     ? 'Your email is verified. Log in to start using Campinity.'
     : location.state?.needsVerification
       ? 'Log in and we’ll help you get a fresh verification link.'
-      : ''
+      : new URLSearchParams(location.search).get('reset') === '1'
+        ? 'Password changed? Log in with your new password.'
+        : ''
   const emailRef = useRef(null)
   const [rememberMe, setRememberMe] = useState(true)
   const [googleLoading, setGoogleLoading] = useState(false)
@@ -102,20 +105,22 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
-      eyebrow="Welcome back"
+      eyebrow="Log in"
       title="Welcome back to Campinity"
       subtitle="Your campus, right where you left it."
+      documentTitle="Log in"
       footer={
         <>
-          Don't have an account?{' '}
-          <Link to="/signup" className="font-semibold text-accent hover:text-accent-deep transition-colors duration-200">
-            Create one
+          New to Campinity?{' '}
+          <Link to="/signup" className="au-link">
+            Create an account
           </Link>
         </>
       }
     >
       {verifyNotice && (
-        <p role="status" className="mb-4 rounded-xl2 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[13px] font-medium px-4 py-3">
+        <p role="status" className="au-note au-note--success mb-5">
+          <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
           {verifyNotice}
         </p>
       )}
@@ -126,20 +131,21 @@ export default function LoginPage() {
           </Button>
 
           {googleError && (
-            <p role="alert" className="mt-3 rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
+            <p role="alert" className="au-note au-note--error mt-3">
               {googleError}
             </p>
           )}
 
-          <Divider />
+          <Divider label="or with email" />
         </>
       ) : (
-        <p className="mb-4 rounded-xl2 bg-gray-50 dark:bg-white/5 text-gray-600 dark:text-gray-300 text-[12.5px] px-4 py-3">
-          Signed up with Google on the website? Tap “Forgot password” below to set a password for your account, then log in here.
+        <p className="au-note au-note--neutral mb-5">
+          <Info className="w-4 h-4" aria-hidden="true" />
+          <span>Signed up with Google on the website? Tap “Forgot password” below to set a password for your account, then log in here.</span>
         </p>
       )}
 
-      <form onSubmit={onSubmit} noValidate className="space-y-3.5">
+      <form onSubmit={onSubmit} noValidate className="space-y-4">
         <Input
           ref={emailRef}
           id="login-email"
@@ -147,6 +153,9 @@ export default function LoginPage() {
           type="email"
           inputMode="email"
           autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          enterKeyHint="next"
           placeholder="you@campus.edu"
           value={values.email}
           onChange={handleChange('email')}
@@ -160,7 +169,8 @@ export default function LoginPage() {
           id="login-password"
           label="Password"
           autoComplete="current-password"
-          placeholder="Enter your password"
+          enterKeyHint="go"
+          placeholder="Your password"
           value={values.password}
           onChange={handleChange('password')}
           onBlur={handleBlur('password')}
@@ -169,43 +179,37 @@ export default function LoginPage() {
           required
         />
 
-        <div className="flex items-center justify-between">
-          <label className="flex items-center gap-2 text-[13.5px] text-ink-soft cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-              className="w-4 h-4 rounded border-line text-accent accent-accent focus:ring-2 focus:ring-accent-tint"
-            />
+        <div className="flex items-center justify-between gap-3 pt-0.5">
+          {/* Firebase session persistence: on = stays signed in after the
+              browser closes (local), off = ends with the browser session. */}
+          <label className="au-check">
+            <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
             Remember me
           </label>
-          <Link
-            to="/forgot-password"
-            className="text-[13.5px] font-semibold text-accent hover:text-accent-deep transition-colors duration-200"
-          >
+          <Link to="/forgot-password" className="au-link text-[14px]">
             Forgot password?
           </Link>
         </div>
 
         {submitError && (
-          <p role="alert" className="rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
-            {submitError}
+          <p role="alert" className="au-note au-note--error">
+            <KeyRound className="w-4 h-4" aria-hidden="true" />
+            <span>{submitError}</span>
           </p>
         )}
 
         {submitSuccess && (
-          <p
-            role="status"
-            className="flex items-center gap-2 rounded-xl2 bg-accent-tint dark:bg-blue-500/15 text-accent text-[13px] font-medium px-4 py-3"
-          >
-            <Icon name="check" className="w-4 h-4" strokeWidth={2.2} />
+          <p role="status" className="au-note au-note--info">
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
             Logged in — redirecting…
           </p>
         )}
 
-        <Button type="submit" loading={isSubmitting} disabled={!isValid}>
-          {isSubmitting ? 'Logging in…' : 'Log in'}
-        </Button>
+        <div className="pt-1">
+          <Button type="submit" loading={isSubmitting} disabled={!isValid}>
+            {isSubmitting ? 'Logging in…' : 'Log in'}
+          </Button>
+        </div>
       </form>
     </AuthLayout>
   )

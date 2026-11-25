@@ -1,45 +1,34 @@
-import { motion } from 'framer-motion'
-import Icon from '../../components/Icon.jsx'
+import { Check } from 'lucide-react'
 import { usePasswordStrength } from '../hooks/usePasswordStrength.js'
 
-const barColors = ['bg-red-400', 'bg-red-400', 'bg-amber-400', 'bg-amber-400', 'bg-emerald-500']
-
+/**
+ * Live guidance for a new password: a five-step meter plus each rule the
+ * password must meet (the same rules sign-up validates — authValidation.js).
+ */
 export default function PasswordStrengthMeter({ password }) {
-  const { checks, score, percent, label } = usePasswordStrength(password)
+  const { checks, score, label } = usePasswordStrength(password)
 
   if (!password) return null
 
   return (
-    <div className="mt-3" aria-live="polite">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex-1 h-1.5 rounded-full bg-lineSoft dark:bg-white/10 overflow-hidden mr-3">
-          <motion.div
-            className={`h-full rounded-full ${barColors[Math.max(score - 1, 0)]}`}
-            initial={false}
-            animate={{ width: `${percent}%` }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            style={{ willChange: 'width' }}
-          />
-        </div>
-        <span className="font-mono text-2xs text-ink-faint dark:text-gray-500 whitespace-nowrap">{label}</span>
+    <div className="au-meter">
+      <div className="au-meter__head">
+        <span>Password strength</span>
+        <span className="au-meter__label" aria-live="polite">{label}</span>
       </div>
-
-      <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+      <div className="au-meter__bars" aria-hidden="true">
+        {checks.map((check, i) => (
+          <span key={check.id} className={`au-meter__bar ${i < score ? `au-meter__bar--${score}` : ''}`} />
+        ))}
+      </div>
+      <ul className="au-rules" aria-label="Requirements for a new password">
         {checks.map((check) => (
-          <li
-            key={check.id}
-            className={`flex items-center gap-1.5 text-[12px] transition-colors duration-200 ${
-              check.passed ? 'text-ink dark:text-gray-50' : 'text-ink-faint dark:text-gray-500'
-            }`}
-          >
-            <span
-              className={`flex-shrink-0 w-3.5 h-3.5 rounded-full flex items-center justify-center transition-colors duration-200 ${
-                check.passed ? 'bg-emerald-500 text-white' : 'bg-lineSoft dark:bg-white/10 text-transparent'
-              }`}
-            >
-              <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.4} />
+          <li key={check.id} className={`au-rule ${check.passed ? 'au-rule--ok' : ''}`}>
+            <span className="au-rule__mark" aria-hidden="true">
+              <Check className="w-2.5 h-2.5" strokeWidth={3} />
             </span>
             {check.label}
+            <span className="sr-only">{check.passed ? ' (met)' : ' (not met yet)'}</span>
           </li>
         ))}
       </ul>

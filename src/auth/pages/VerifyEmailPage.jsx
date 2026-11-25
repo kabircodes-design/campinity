@@ -55,17 +55,17 @@ async function reloadAndCheck() {
 
 // ------------------------------------------------------------ result screens
 const RESULT_STATES = {
-  verifying: { icon: Loader2, tone: 'text-accent animate-spin', bg: 'bg-accent-tint dark:bg-blue-500/15', title: 'Verifying your email…', subtitle: 'This only takes a moment.' },
-  success: { icon: CheckCircle2, tone: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-500/15', title: 'Email verified', subtitle: "You're all set. Welcome to Campinity." },
-  'verified-signed-out': { icon: CheckCircle2, tone: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-500/15', title: 'Verification complete', subtitle: 'If you confirmed your email on the previous page, log in to start using Campinity.' },
-  'not-yet': { icon: Inbox, tone: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-500/15', title: 'Not verified yet', subtitle: "We couldn't confirm the verification yet. Open the link in the latest email, then try again." },
-  expired: { icon: Clock3, tone: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-500/15', title: 'This link has expired', subtitle: 'Request a fresh verification email — it only takes a second.' },
-  superseded: { icon: Inbox, tone: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-500/15', title: 'A newer email was sent', subtitle: 'This link was replaced by a more recent one. Open the latest verification email in your inbox.' },
-  'already-used': { icon: ShieldAlert, tone: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-500/15', title: 'Link already used', subtitle: 'This link has already been used. If your email is verified, just log in to continue.' },
-  invalid: { icon: XCircle, tone: 'text-red-500', bg: 'bg-red-50 dark:bg-red-500/15', title: "This link isn't valid", subtitle: 'It may be incomplete, already used, or from an older email. Request a new verification email.' },
-  legacy: { icon: Inbox, tone: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-500/15', title: 'This link is from an older email', subtitle: 'Verification emails now come from Firebase. Request a new one and use the link in that email.' },
-  offline: { icon: WifiOff, tone: 'text-gray-500', bg: 'bg-gray-100 dark:bg-white/10', title: "You're offline", subtitle: 'Check your internet connection, then try again.' },
-  'server-error': { icon: TriangleAlert, tone: 'text-red-500', bg: 'bg-red-50 dark:bg-red-500/15', title: "We couldn't verify right now", subtitle: 'Something went wrong. Please try again in a moment.' }
+  verifying: { icon: Loader2, badge: 'accent', spin: true, title: 'Verifying your email…', subtitle: 'This only takes a moment.' },
+  success: { icon: CheckCircle2, badge: 'success', title: 'Email verified', subtitle: "You're all set. Welcome to Campinity." },
+  'verified-signed-out': { icon: CheckCircle2, badge: 'success', title: 'Verification complete', subtitle: 'If you confirmed your email on the previous page, log in to start using Campinity.' },
+  'not-yet': { icon: Inbox, badge: 'warn', title: 'Not verified yet', subtitle: "We couldn't confirm the verification yet. Open the link in the latest email, then try again." },
+  expired: { icon: Clock3, badge: 'warn', title: 'This link has expired', subtitle: 'Request a fresh verification email — it only takes a second.' },
+  superseded: { icon: Inbox, badge: 'warn', title: 'A newer email was sent', subtitle: 'This link was replaced by a more recent one. Open the latest verification email in your inbox.' },
+  'already-used': { icon: ShieldAlert, badge: 'warn', title: 'Link already used', subtitle: 'This link has already been used. If your email is verified, just log in to continue.' },
+  invalid: { icon: XCircle, badge: 'danger', title: "This link isn't valid", subtitle: 'It may be incomplete, already used, or from an older email. Request a new verification email.' },
+  legacy: { icon: Inbox, badge: 'warn', title: 'This link is from an older email', subtitle: 'Verification emails now come from Firebase. Request a new one and use the link in that email.' },
+  offline: { icon: WifiOff, badge: 'neutral', title: "You're offline", subtitle: 'Check your internet connection, then try again.' },
+  'server-error': { icon: TriangleAlert, badge: 'danger', title: "We couldn't verify right now", subtitle: 'Something went wrong. Please try again in a moment.' }
 }
 
 function ResultScreen({ status, onRetry }) {
@@ -82,11 +82,11 @@ function ResultScreen({ status, onRetry }) {
   }
 
   return (
-    <AuthLayout eyebrow="Email verification" title={s.title} subtitle={s.subtitle}>
+    <AuthLayout themeSource="app" eyebrow="Email verification" title={s.title} subtitle={s.subtitle}>
       <div className="flex flex-col items-center text-center" aria-live="polite">
-        <div className={`w-16 h-16 rounded-2xl ${s.bg} flex items-center justify-center`}>
-          <Icon className={`w-8 h-8 ${s.tone}`} strokeWidth={1.6} />
-        </div>
+        <span className={`au-badge au-badge--${s.badge}`}>
+          <Icon className={`w-7 h-7 ${s.spin ? 'animate-spin motion-reduce:animate-none' : ''}`} strokeWidth={1.7} aria-hidden="true" />
+        </span>
         {status !== 'verifying' && (
           <div className="mt-7 w-full space-y-3">
             {status === 'success' && (
@@ -99,7 +99,7 @@ function ResultScreen({ status, onRetry }) {
             {['expired', 'invalid', 'superseded', 'legacy', 'not-yet'].includes(status) && (
               <>
                 <Button onClick={requestNewLink}>{signedIn ? (status === 'not-yet' ? 'Back to verification' : 'Send a new link') : 'Log in to get a new link'}</Button>
-                {!signedIn && <p className="text-[12.5px] text-gray-500 dark:text-gray-400">For your security, new links are sent only after you log in.</p>}
+                {!signedIn && <p className="text-[13px] au-faint">For your security, new links are sent only after you log in.</p>}
               </>
             )}
             {(status === 'offline' || status === 'server-error') && onRetry && (
@@ -325,45 +325,40 @@ function WaitingView() {
     navigate('/signup', { replace: true })
   }
 
-  const noticeClass = {
-    info: 'bg-accent-tint dark:bg-blue-500/15 text-accent',
-    success: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-    warn: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300',
-    error: 'bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400'
-  }
   const sendLabel = sentThisVisit || arrivedState === false ? 'Resend email' : 'Send verification email'
 
   return (
     <AuthLayout
+      themeSource="app"
       eyebrow="One last step"
       title="Verify your email"
       subtitle="Open the link we email you to activate your Campinity account."
       footer={
         <>
           Wrong address?{' '}
-          <button type="button" onClick={switchEmail} className="font-semibold text-accent hover:text-accent-deep transition-colors duration-200">
+          <button type="button" onClick={switchEmail} className="au-link">
             Use a different email
           </button>
         </>
       }
     >
       <div className="flex flex-col items-center text-center">
-        <div className="w-16 h-16 rounded-2xl bg-accent-tint dark:bg-blue-500/15 flex items-center justify-center">
-          <MailCheck className="w-8 h-8 text-accent" strokeWidth={1.6} />
-        </div>
+        <span className="au-badge au-badge--accent">
+          <MailCheck className="w-7 h-7" strokeWidth={1.7} aria-hidden="true" />
+        </span>
 
-        <div className="mt-5 w-full rounded-2xl border border-gray-100 dark:border-white/10 bg-white dark:bg-white/5 px-4 py-3 text-left">
+        <div className="au-inset mt-6 w-full">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[12px] font-medium text-gray-500 dark:text-gray-400">Verifying</span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 dark:bg-amber-500/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-amber-700 dark:text-amber-300">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" /> Pending
+            <span className="text-[12.5px] font-medium au-faint">Verifying</span>
+            <span className="au-pill">
+              <span className="au-pill__dot" aria-hidden="true" /> Pending
             </span>
           </div>
-          <p className="mt-1 text-[15px] font-semibold text-gray-900 dark:text-gray-50 break-all">{email || 'your email address'}</p>
+          <p className="mt-1 text-[15.5px] font-semibold au-strong break-all">{email || 'your email address'}</p>
         </div>
 
         {notice && (
-          <p role={notice.tone === 'error' ? 'alert' : 'status'} className={`mt-4 w-full rounded-xl2 text-[13px] font-medium px-4 py-3 text-left ${noticeClass[notice.tone]}`}>
+          <p role={notice.tone === 'error' ? 'alert' : 'status'} className={`au-note au-note--${notice.tone} mt-4 w-full`}>
             {notice.text}
           </p>
         )}
@@ -377,10 +372,10 @@ function WaitingView() {
           </Button>
         </div>
 
-        <ul className="mt-6 w-full space-y-1.5 text-left text-[12.5px] text-gray-500 dark:text-gray-400">
-          <li>• Can't find it? Check your spam, junk or promotions folder.</li>
-          {EMAIL_VERIFICATION_PROVIDER === 'firebase' && <li>• It comes from noreply@campinity-app.firebaseapp.com.</li>}
-          <li>• The link works on any device — then come back here.</li>
+        <ul className="au-list mt-6 w-full">
+          <li>Can't find it? Check your spam, junk or promotions folder.</li>
+          {EMAIL_VERIFICATION_PROVIDER === 'firebase' && <li>It comes from noreply@campinity-app.firebaseapp.com.</li>}
+          <li>The link works on any device — then come back here.</li>
         </ul>
       </div>
     </AuthLayout>

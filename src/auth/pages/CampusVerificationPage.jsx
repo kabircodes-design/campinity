@@ -40,6 +40,7 @@ export default function CampusVerificationPage() {
 
   return (
     <AuthLayout
+      themeSource="app"
       eyebrow="Campus verified"
       title="Verify you're a real student"
       subtitle="Choose one verification method."

@@ -1,139 +1,190 @@
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
+import { Capacitor } from '@capacitor/core'
+import { BadgeCheck, MessagesSquare, Users } from 'lucide-react'
 import Logo from '../../components/Logo.jsx'
-import Icon from '../../components/Icon.jsx'
+import { useTheme } from '../../theme/useTheme.js'
+import { SiteThemeProvider, ThemeToggle, useSiteTheme } from '../../marketing/siteTheme.jsx'
+import '../auth.css'
+
+// The website's 3D campus constellation, drawn only on wide screens where
+// the brand panel is visible (its own small chunk).
+const CampusConstellation = lazy(() => import('../../marketing/CampusConstellation.jsx'))
 
 const ease = [0.16, 1, 0.3, 1]
+const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.08, delayChildren: 0.04 } } }
+const item = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease } } }
 
-const stagger = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.09, delayChildren: 0.04 } }
-}
-
-const item = {
-  hidden: { opacity: 0, y: 12 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.45, ease } }
-}
-
-const floaters = [
-  { icon: 'users', top: '18%', left: '72%', delay: 0 },
-  { icon: 'calendar', top: '68%', left: '80%', delay: 0.6 },
-  { icon: 'masks', top: '78%', left: '18%', delay: 1.2 }
+const POINTS = [
+  { icon: BadgeCheck, text: 'Verified students from your campus' },
+  { icon: MessagesSquare, text: 'Chats, calls, stories and posts' },
+  { icon: Users, text: 'Communities, Marketplace and Lost & Found' }
 ]
 
+function isNativeApp() {
+  try {
+    return Capacitor.isNativePlatform()
+  } catch {
+    return false
+  }
+}
+
+function useMediaQuery(query) {
+  const get = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(query).matches
+  const [matches, setMatches] = useState(get)
+  useEffect(() => {
+    if (!window.matchMedia) return undefined
+    const media = window.matchMedia(query)
+    const onChange = () => setMatches(media.matches)
+    media.addEventListener?.('change', onChange)
+    return () => media.removeEventListener?.('change', onChange)
+  }, [query])
+  return matches
+}
+
+function BrandPanel({ theme, lead }) {
+  const wide = useMediaQuery('(min-width: 1024px)')
+  return (
+    <aside className="au-panel" aria-label="About Campinity">
+      <div className="au-panel__grid" aria-hidden="true" />
+      {wide && (
+        <Suspense fallback={null}>
+          <CampusConstellation className="au-panel__canvas" theme={theme} />
+        </Suspense>
+      )}
+      <p className="au-panel__title">
+        <span className="block au-sheen">Find Your Campus.</span>
+        <span className="block au-accent-text">Find Your People.</span>
+      </p>
+      <p className="au-panel__lead">{lead}</p>
+      <ul className="au-points">
+        {POINTS.map(({ icon: Icon, text }) => (
+          <li key={text} className="au-point">
+            <span className="au-point__icon" aria-hidden="true"><Icon className="w-4 h-4" /></span>
+            {text}
+          </li>
+        ))}
+      </ul>
+    </aside>
+  )
+}
+
+function Shell({ source, eyebrow, title, subtitle, children, footer, maxWidthClass, brandBody, showLegal, documentTitle }) {
+  const site = useSiteTheme()
+  const { resolvedIsDark } = useTheme()
+  const theme = source === 'site' ? site.theme : resolvedIsDark ? 'dark' : 'light'
+
+  // Website-themed pages give the page itself the website background
+  // (see the <style> in index.html), only while they're on screen.
+  useLayoutEffect(() => {
+    if (source !== 'site') return undefined
+    const root = document.documentElement
+    root.setAttribute('data-site-page', '')
+    return () => root.removeAttribute('data-site-page')
+  }, [source])
+
+  const pageTitle = documentTitle || (typeof title === 'string' ? title : '')
+  useEffect(() => {
+    if (!pageTitle) return undefined
+    const previous = document.title
+    document.title = `${pageTitle} — Campinity`
+    return () => {
+      document.title = previous
+    }
+  }, [pageTitle])
+
+  return (
+    <div className="au" data-au-theme={theme}>
+      <div className="au-shell">
+        <div className="au-main">
+          <header className="au-header">
+            <Link to="/" className="au-brand" aria-label="Campinity home">
+              <Logo className="w-8 h-8" withWordmark forceDark={theme === 'dark'} forceLight={theme === 'light'} />
+            </Link>
+            {source === 'site' && <ThemeToggle />}
+          </header>
+
+          <main className="au-body">
+            <motion.div variants={stagger} initial="hidden" animate="show" className={`au-column ${maxWidthClass}`}>
+              {(eyebrow || title) && (
+                <motion.div variants={item}>
+                  {eyebrow && <p className="au-eyebrow">{eyebrow}</p>}
+                  <h1 className="au-title">{title}</h1>
+                  {subtitle && <p className="au-subtitle">{subtitle}</p>}
+                </motion.div>
+              )}
+
+              <motion.div variants={item} className="au-card">
+                {children}
+              </motion.div>
+
+              {footer && (
+                <motion.div variants={item} className="au-footer">
+                  {footer}
+                </motion.div>
+              )}
+
+              {showLegal && (
+                <motion.p variants={item} className="au-legal">
+                  By continuing you agree to Campinity’s{' '}
+                  <Link to="/legal/terms" className="au-link au-link--quiet">Terms</Link> and{' '}
+                  <Link to="/legal/privacy" className="au-link au-link--quiet">Privacy Policy</Link>.
+                </motion.p>
+              )}
+            </motion.div>
+          </main>
+        </div>
+
+        <BrandPanel theme={theme} lead={brandBody} />
+      </div>
+    </div>
+  )
+}
+
 /**
- * Shared shell for every auth-flow page (Login, Signup, Create Profile).
- * Owns the full viewport (h-dvh + overflow-hidden — never the browser's
- * own scrollbar) and the desktop split-screen brand panel, so each page
- * only supplies its own copy/fields and automatically gets the same
- * cohesive frame. If a page's content genuinely can't fit a short
- * viewport, the <main> column (not the page) is the single contained
- * scroll region — there is never more than one scrolling element at once.
+ * Shared frame for every sign-in, sign-up and onboarding screen, in the
+ * same visual language as the public website.
+ *
+ * Theme (`themeSource`):
+ *  - 'site' (default; Login, Sign up, Forgot password): on the web these
+ *    are the website's front door, so they share the website's light/dark
+ *    choice and show its switch. That switch only ever writes the
+ *    website's own setting (campinity:siteTheme) — never the app's.
+ *  - 'app' (verify email, campus verification, create profile — the
+ *    signed-in steps): follow the app's own appearance setting.
+ *  - In the Android app every screen follows the app's setting (no switch).
+ *
+ * The page scrolls naturally (no inner scroll box), so the on-screen
+ * keyboard can always bring the focused field into view on phones.
  */
 export default function AuthLayout({
+  themeSource = 'site',
   eyebrow,
   title,
   subtitle,
   children,
   footer,
-  maxWidthClass = 'max-w-[400px]',
-  brandHeading = (
-    <>
-      Your campus.
-      <br />
-      One place.
-    </>
-  ),
-  brandBody = 'Everything happening around your campus — feeds, notes, communities and people, all in one login.'
+  maxWidthClass = 'max-w-[420px]',
+  brandBody = 'The social space for verified college students — your campus, its people and everything happening around you, in one place.',
+  showLegal = true,
+  documentTitle
 }) {
-  return (
-    <div className="h-dvh min-h-dvh w-full overflow-hidden bg-bg dark:bg-[#09090f] flex flex-col lg:flex-row relative">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-28 left-1/2 -translate-x-1/2 lg:left-[26%] w-[420px] h-[420px] sm:w-[560px] sm:h-[560px] rounded-full bg-accent-tint dark:bg-blue-500/10 blur-3xl opacity-70" />
-        <div className="hidden lg:block absolute -bottom-40 right-[-120px] w-[440px] h-[440px] rounded-full bg-accent-glow/10 blur-3xl opacity-40" />
-      </div>
-
-      <div className="hidden lg:flex lg:w-[44%] xl:w-[42%] flex-col justify-center px-14 xl:px-20 relative overflow-hidden bg-gradient-to-br from-indigo-600 via-blue-600 to-indigo-700 text-white flex-shrink-0">
-        <div className="absolute -top-24 -right-16 w-72 h-72 rounded-full bg-white/5" aria-hidden="true" />
-        <div className="absolute -bottom-28 -left-14 w-80 h-80 rounded-full bg-white/5" aria-hidden="true" />
-
-        {floaters.map((f) => (
-          <div
-            key={f.icon}
-            className="hidden xl:flex absolute w-11 h-11 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-sm animate-floatSlow"
-            style={{ top: f.top, left: f.left, animationDelay: `${f.delay}s` }}
-            aria-hidden="true"
-          >
-            <Icon name={f.icon} className="w-5 h-5 text-white/70" strokeWidth={1.5} />
-          </div>
-        ))}
-
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease }}
-          className="relative"
-        >
-          <Link to="/" className="inline-flex items-center" aria-label="Back to Campinity home">
-            <Logo className="w-8 h-8" withWordmark forceDark />
-          </Link>
-          <p className="mt-8 text-[2.15rem] xl:text-4xl font-display font-bold leading-tight">{brandHeading}</p>
-          <p className="mt-4 text-indigo-100/90 text-[15px] leading-relaxed max-w-sm">{brandBody}</p>
-        </motion.div>
-      </div>
-
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col">
-        <header className="lg:hidden relative container-px pt-5 flex-shrink-0">
-          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
-            <Link to="/" className="inline-flex items-center" aria-label="Back to Campinity home">
-              <Logo className="w-7 h-7" withWordmark />
-            </Link>
-          </motion.div>
-        </header>
-
-        <main className="relative flex-1 min-h-0 flex items-center justify-center container-px py-4 sm:py-8 overflow-y-auto">
-          <motion.div variants={stagger} initial="hidden" animate="show" className={`w-full ${maxWidthClass}`}>
-            {(eyebrow || title) && (
-              <motion.div variants={item}>
-                {eyebrow && <p className="eyebrow mb-2.5 text-center">{eyebrow}</p>}
-                <h1 className="text-center font-display font-bold text-balance text-[1.6rem] leading-[1.15] sm:text-[1.75rem]">
-                  {title}
-                </h1>
-                {subtitle && (
-                  <p className="mt-2 text-center text-[13.5px] sm:text-[14.5px] text-ink-soft dark:text-gray-400 leading-relaxed text-balance">
-                    {subtitle}
-                  </p>
-                )}
-              </motion.div>
-            )}
-
-            <motion.div
-              variants={item}
-              className="mt-6 sm:mt-7 rounded-xl3 border border-line dark:border-white/10 bg-surface dark:bg-[#11131a] shadow-card dark:shadow-none p-5 sm:p-7"
-            >
-              {children}
-            </motion.div>
-
-            {footer && (
-              <motion.div variants={item} className="mt-5 text-center text-[13.5px] text-ink-soft dark:text-gray-400">
-                {footer}
-              </motion.div>
-            )}
-
-            <motion.p variants={item} className="hidden xs:block mt-4 text-center text-2xs text-ink-faint dark:text-gray-500">
-              By continuing you agree to Campinity's{' '}
-              <Link to="/legal/terms" className="text-ink-soft hover:text-accent dark:text-gray-400 dark:hover:text-blue-400 transition-colors duration-200">
-                Terms
-              </Link>{' '}
-              and{' '}
-              <Link to="/legal/privacy" className="text-ink-soft hover:text-accent dark:text-gray-400 dark:hover:text-blue-400 transition-colors duration-200">
-                Privacy Policy
-              </Link>
-              .
-            </motion.p>
-          </motion.div>
-        </main>
-      </div>
-    </div>
+  const source = themeSource === 'site' && !isNativeApp() ? 'site' : 'app'
+  const shell = (
+    <Shell
+      source={source}
+      eyebrow={eyebrow}
+      title={title}
+      subtitle={subtitle}
+      footer={footer}
+      maxWidthClass={maxWidthClass}
+      brandBody={brandBody}
+      showLegal={showLegal}
+      documentTitle={documentTitle}
+    >
+      {children}
+    </Shell>
   )
+  return source === 'site' ? <SiteThemeProvider>{shell}</SiteThemeProvider> : shell
 }

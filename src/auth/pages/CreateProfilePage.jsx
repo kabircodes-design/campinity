@@ -220,6 +220,7 @@ export default function CreateProfilePage() {
 
   return (
     <AuthLayout
+      themeSource="app"
       eyebrow="Make your campus profile"
       title="Let's build your profile"
       subtitle="Tell your campus a little about you."
