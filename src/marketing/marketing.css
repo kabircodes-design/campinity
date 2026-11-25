@@ -1,8 +1,13 @@
 /* Campinity public website. Everything is scoped under .mk so none of it
-   can leak into the web app. Dark, cinematic, restrained: one accent
-   family (Campinity blue -> campus cyan), depth from light and shadow. */
+   can leak into the web app. One accent family (Campinity blue -> campus
+   cyan), depth from light and shadow.
+
+   Two themes, chosen by `data-site-theme` on <html> (src/marketing/
+   siteTheme.jsx). Dark is the default token set below; light is its own
+   palette further down — not an inversion. */
 
 .mk {
+  /* Surfaces and text */
   --mk-bg: #05070d;
   --mk-bg-2: #0a0e18;
   --mk-panel: rgba(255, 255, 255, 0.035);
@@ -12,10 +17,88 @@
   --mk-text: #f5f7fb;
   --mk-text-2: #a9b3c7;
   --mk-text-3: #6b7489;
+  --mk-strong: #ffffff;
+  --mk-faint: #64748b;
   --mk-blue: #3b82f6;
   --mk-blue-deep: #2563eb;
   --mk-cyan: #22d3ee;
+  --mk-accent: #22d3ee;
+  --mk-link: #7dd3fc;
+  --mk-link-hover: #bae6fd;
+  --mk-verified: #7dd3fc;
+  --mk-selection-bg: rgba(59, 130, 246, 0.35);
+  --mk-selection-fg: #fff;
   --mk-radius: 28px;
+
+  /* Type */
+  --mk-sheen: linear-gradient(180deg, #ffffff 30%, #9fb4d6 100%);
+  --mk-accent-grad: linear-gradient(100deg, #7cb7ff 0%, #5fe3f5 100%);
+
+  /* Buttons */
+  --mk-primary-bg: #fff;
+  --mk-primary-bg-hover: #fff;
+  --mk-primary-fg: #05070d;
+  --mk-primary-shadow: 0 10px 40px -12px rgba(59, 130, 246, 0.55);
+  --mk-primary-shadow-hover: 0 16px 50px -12px rgba(59, 130, 246, 0.7);
+  --mk-ghost-bg: rgba(255, 255, 255, 0.04);
+  --mk-ghost-bg-hover: rgba(255, 255, 255, 0.08);
+  --mk-ghost-line-hover: rgba(255, 255, 255, 0.24);
+  --mk-ghost-shadow: none;
+
+  /* Navigation */
+  --mk-nav-bg: rgba(5, 7, 13, 0.72);
+  --mk-skip-bg: #fff;
+  --mk-skip-fg: #05070d;
+
+  /* Hero */
+  --mk-hero-bg:
+    radial-gradient(60% 55% at 72% 38%, rgba(37, 99, 235, 0.22) 0%, rgba(37, 99, 235, 0) 70%),
+    radial-gradient(40% 40% at 10% 0%, rgba(34, 211, 238, 0.08) 0%, rgba(34, 211, 238, 0) 70%),
+    linear-gradient(180deg, #05070d 0%, #070b16 60%, #05070d 100%);
+  --mk-grid-line: rgba(255, 255, 255, 0.035);
+  --mk-grid-opacity: 0.35;
+  --mk-chip-bg: rgba(13, 18, 32, 0.72);
+  --mk-chip-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.8);
+  --mk-chip-green-bg: rgba(16, 185, 129, 0.15);
+  --mk-chip-green-fg: #6ee7b7;
+  --mk-chip-rose-bg: rgba(244, 63, 94, 0.15);
+  --mk-chip-rose-fg: #fda4af;
+
+  /* Phones */
+  --mk-phone-body: linear-gradient(145deg, #2a3142 0%, #10141f 38%, #0a0d16 62%, #222a3a 100%);
+  --mk-phone-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 50px 100px -30px rgba(0, 0, 0, 0.85),
+    0 30px 60px -30px rgba(37, 99, 235, 0.35);
+  --mk-phone-floor: rgba(0, 0, 0, 0.55);
+  --mk-stage-glow: rgba(37, 99, 235, 0.22);
+
+  /* Cards */
+  --mk-tile-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
+  --mk-tile-shadow: none;
+  --mk-tile-shadow-hover: none;
+  --mk-icon-bg: rgba(255, 255, 255, 0.06);
+  --mk-icon-line: rgba(255, 255, 255, 0.08);
+  --mk-icon-fg: #bfdbfe;
+
+  /* Get the app */
+  --mk-app-bg:
+    radial-gradient(60% 80% at 85% 20%, rgba(37, 99, 235, 0.28), rgba(37, 99, 235, 0) 70%),
+    radial-gradient(50% 60% at 0% 100%, rgba(34, 211, 238, 0.12), rgba(34, 211, 238, 0) 70%),
+    #080c17;
+  --mk-app-shadow: none;
+  --mk-badge-bg: #000;
+  --mk-badge-fg: #fff;
+  --mk-badge-line: rgba(255, 255, 255, 0.22);
+  --mk-badge-line-hover: rgba(255, 255, 255, 0.45);
+  --mk-badge-small: #cbd5e1;
+  --mk-soon-bg: rgba(255, 255, 255, 0.04);
+  --mk-soon-fg: #fff;
+  --mk-soon-small: #cbd5e1;
+  --mk-soon-line: rgba(255, 255, 255, 0.22);
+
+  color-scheme: dark;
   background: var(--mk-bg);
   color: var(--mk-text);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -24,10 +107,104 @@
   min-height: 100vh;
 }
 
-.mk ::selection { background: rgba(59, 130, 246, 0.35); color: #fff; }
+/* ---- Light theme: soft off-white, ink type, blue/cyan accents ---------- */
+:root[data-site-theme='light'] .mk {
+  --mk-bg: #f7f8fb;
+  --mk-bg-2: #eef2f8;
+  --mk-panel: rgba(255, 255, 255, 0.7);
+  --mk-panel-strong: #ffffff;
+  --mk-line: rgba(15, 23, 42, 0.08);
+  --mk-line-strong: rgba(15, 23, 42, 0.13);
+  --mk-text: #0b1220;
+  --mk-text-2: #475569;
+  --mk-text-3: #64748b;
+  --mk-strong: #0b1220;
+  --mk-faint: #64748b;
+  --mk-accent: #0e7490;
+  --mk-link: #1d4ed8;
+  --mk-link-hover: #1e3a8a;
+  --mk-verified: #2563eb;
+  --mk-selection-bg: rgba(37, 99, 235, 0.18);
+  --mk-selection-fg: #0b1220;
 
-.mk-container { width: 100%; max-width: 1240px; margin: 0 auto; padding: 0 20px; }
-@media (min-width: 768px) { .mk-container { padding: 0 32px; } }
+  --mk-sheen: linear-gradient(180deg, #0b1220 35%, #3b4a66 100%);
+  --mk-accent-grad: linear-gradient(100deg, #1d4ed8 0%, #0891b2 100%);
+
+  --mk-primary-bg: #0b1220;
+  --mk-primary-bg-hover: #16213a;
+  --mk-primary-fg: #ffffff;
+  --mk-primary-shadow: 0 10px 30px -14px rgba(15, 23, 42, 0.55), 0 8px 24px -14px rgba(37, 99, 235, 0.45);
+  --mk-primary-shadow-hover: 0 18px 40px -16px rgba(15, 23, 42, 0.55), 0 12px 32px -14px rgba(37, 99, 235, 0.55);
+  --mk-ghost-bg: #ffffff;
+  --mk-ghost-bg-hover: #f1f5fb;
+  --mk-ghost-line-hover: rgba(15, 23, 42, 0.22);
+  --mk-ghost-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+
+  --mk-nav-bg: rgba(247, 248, 251, 0.8);
+  --mk-skip-bg: #0b1220;
+  --mk-skip-fg: #ffffff;
+
+  --mk-hero-bg:
+    radial-gradient(60% 55% at 72% 38%, rgba(59, 130, 246, 0.16) 0%, rgba(59, 130, 246, 0) 70%),
+    radial-gradient(40% 40% at 10% 0%, rgba(34, 211, 238, 0.14) 0%, rgba(34, 211, 238, 0) 70%),
+    linear-gradient(180deg, #f3f6fc 0%, #eef3fb 60%, #f7f8fb 100%);
+  --mk-grid-line: rgba(15, 23, 42, 0.05);
+  --mk-grid-opacity: 0.7;
+  --mk-chip-bg: rgba(255, 255, 255, 0.86);
+  --mk-chip-shadow: 0 18px 40px -18px rgba(15, 23, 42, 0.28), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --mk-chip-green-bg: rgba(16, 185, 129, 0.12);
+  --mk-chip-green-fg: #047857;
+  --mk-chip-rose-bg: rgba(244, 63, 94, 0.1);
+  --mk-chip-rose-fg: #be123c;
+
+  --mk-phone-body: linear-gradient(145deg, #3b4355 0%, #171c28 38%, #10141d 62%, #353d4e 100%);
+  --mk-phone-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 50px 90px -40px rgba(15, 23, 42, 0.45),
+    0 30px 60px -34px rgba(37, 99, 235, 0.35);
+  --mk-phone-floor: rgba(15, 23, 42, 0.26);
+  --mk-stage-glow: rgba(59, 130, 246, 0.16);
+
+  --mk-tile-bg: linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%);
+  --mk-tile-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 40px -28px rgba(15, 23, 42, 0.18);
+  --mk-tile-shadow-hover: 0 1px 2px rgba(15, 23, 42, 0.05), 0 28px 50px -28px rgba(15, 23, 42, 0.26);
+  --mk-icon-bg: #eef4ff;
+  --mk-icon-line: rgba(37, 99, 235, 0.14);
+  --mk-icon-fg: #2563eb;
+
+  --mk-app-bg:
+    radial-gradient(60% 80% at 85% 20%, rgba(59, 130, 246, 0.16), rgba(59, 130, 246, 0) 70%),
+    radial-gradient(50% 60% at 0% 100%, rgba(34, 211, 238, 0.14), rgba(34, 211, 238, 0) 70%),
+    linear-gradient(180deg, #ffffff 0%, #f3f6fb 100%);
+  --mk-app-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 40px 80px -50px rgba(15, 23, 42, 0.3);
+  --mk-badge-bg: #0b1220;
+  --mk-badge-fg: #ffffff;
+  --mk-badge-line: #0b1220;
+  --mk-badge-line-hover: #334155;
+  --mk-badge-small: #cbd5e1;
+  --mk-soon-bg: rgba(255, 255, 255, 0.75);
+  --mk-soon-fg: #0b1220;
+  --mk-soon-small: #64748b;
+  --mk-soon-line: rgba(15, 23, 42, 0.28);
+
+  color-scheme: light;
+}
+
+.mk ::selection { background: var(--mk-selection-bg); color: var(--mk-selection-fg); }
+
+/* The app's global base styles colour every h1–h4 (and near-white when the
+   app itself is in dark mode). On the website, headings follow the site
+   theme instead. */
+.mk h1, .mk h2, .mk h3, .mk h4 { color: var(--mk-text); }
+
+/* Show the right logo for the theme. */
+:root:not([data-site-theme='light']) .mk .mk-only-light,
+:root[data-site-theme='light'] .mk .mk-only-dark { display: none; }
+
+.mk-container { width: 100%; max-width: 1240px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
+@media (min-width: 768px) { .mk-container { padding-left: 32px; padding-right: 32px; } }
 @media (min-width: 1600px) { .mk-container { max-width: 1360px; } }
 
 .mk-display {
@@ -48,21 +225,28 @@
   font-size: 12px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--mk-cyan);
+  color: var(--mk-accent);
 }
+.mk-eyebrow--muted { color: var(--mk-faint); }
 .mk-lead { color: var(--mk-text-2); font-size: clamp(1.02rem, 1.4vw, 1.2rem); line-height: 1.6; }
 .mk-muted { color: var(--mk-text-2); }
-.mk-tone { color: #cfe3ff; }
+.mk-faint { color: var(--mk-faint); }
+.mk-strong { color: var(--mk-strong); }
+.mk-verified { color: var(--mk-verified); }
+.mk-dot { background: var(--mk-faint); }
+.mk-link { color: var(--mk-link); transition: color 150ms ease; }
+.mk-link:hover, .mk-link:focus-visible { color: var(--mk-link-hover); }
 
-/* Text with depth: white fading to cool grey, not a rainbow. */
-.mk-sheen {
-  background: linear-gradient(180deg, #ffffff 30%, #9fb4d6 100%);
+/* Text with depth: a soft vertical fade, not a rainbow. (.mk prefix: beats
+   the app's heading colour, which would otherwise show through.) */
+.mk .mk-sheen {
+  background: var(--mk-sheen);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
-.mk-accent-text {
-  background: linear-gradient(100deg, #7cb7ff 0%, #5fe3f5 100%);
+.mk .mk-accent-text {
+  background: var(--mk-accent-grad);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -76,35 +260,47 @@
   transition: transform 200ms ease, background-color 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
   white-space: nowrap;
 }
-.mk-btn:focus-visible { outline: 2px solid var(--mk-cyan); outline-offset: 3px; }
-.mk-btn--primary { background: #fff; color: #05070d; box-shadow: 0 10px 40px -12px rgba(59, 130, 246, 0.55); }
-.mk-btn--primary:hover { transform: translateY(-1px); box-shadow: 0 16px 50px -12px rgba(59, 130, 246, 0.7); }
-.mk-btn--ghost { background: rgba(255, 255, 255, 0.04); color: var(--mk-text); border: 1px solid var(--mk-line-strong); }
-.mk-btn--ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
+.mk-btn:focus-visible { outline: 2px solid var(--mk-accent); outline-offset: 3px; }
+.mk-btn--primary { background: var(--mk-primary-bg); color: var(--mk-primary-fg); box-shadow: var(--mk-primary-shadow); }
+.mk-btn--primary:hover { transform: translateY(-1px); background: var(--mk-primary-bg-hover); box-shadow: var(--mk-primary-shadow-hover); }
+.mk-btn--ghost { background: var(--mk-ghost-bg); color: var(--mk-text); border: 1px solid var(--mk-line-strong); box-shadow: var(--mk-ghost-shadow); }
+.mk-btn--ghost:hover { background: var(--mk-ghost-bg-hover); border-color: var(--mk-ghost-line-hover); }
 .mk-btn--sm { height: 40px; padding: 0 18px; font-size: 14px; }
 .mk-btn[aria-disabled='true'] { opacity: 0.55; cursor: default; transform: none; }
 
+/* Theme switch: a quiet round button; sun and moon trade places. */
+.mk-theme-toggle {
+  position: relative; display: inline-grid; place-items: center; flex-shrink: 0;
+  width: 40px; height: 40px; border-radius: 999px; overflow: hidden;
+  color: var(--mk-text); background: var(--mk-ghost-bg); border: 1px solid var(--mk-line-strong); box-shadow: var(--mk-ghost-shadow);
+  transition: background-color 200ms ease, border-color 200ms ease, transform 200ms ease;
+}
+.mk-theme-toggle:hover { background: var(--mk-ghost-bg-hover); border-color: var(--mk-ghost-line-hover); }
+.mk-theme-toggle:active { transform: scale(0.94); }
+.mk-theme-toggle:focus-visible { outline: 2px solid var(--mk-accent); outline-offset: 3px; }
+.mk-theme-toggle__icon {
+  grid-area: 1 / 1; width: 18px; height: 18px;
+  transition: transform 500ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 300ms ease;
+}
+.mk-theme-toggle__moon { opacity: 0; transform: rotate(-90deg) scale(0.4); }
+:root[data-site-theme='light'] .mk-theme-toggle__sun { opacity: 0; transform: rotate(90deg) scale(0.4); }
+:root[data-site-theme='light'] .mk-theme-toggle__moon { opacity: 1; transform: none; }
+
 /* Navigation */
 .mk-nav { position: fixed; inset: 0 0 auto 0; z-index: 50; transition: background-color 300ms ease, border-color 300ms ease, backdrop-filter 300ms ease; border-bottom: 1px solid transparent; }
-.mk-nav--scrolled { background: rgba(5, 7, 13, 0.72); backdrop-filter: saturate(160%) blur(18px); -webkit-backdrop-filter: saturate(160%) blur(18px); border-color: var(--mk-line); }
+.mk-nav--scrolled { background: var(--mk-nav-bg); backdrop-filter: saturate(160%) blur(18px); -webkit-backdrop-filter: saturate(160%) blur(18px); border-color: var(--mk-line); }
 .mk-nav__link { color: var(--mk-text-2); font-size: 14.5px; font-weight: 500; transition: color 150ms ease; }
-.mk-nav__link:hover, .mk-nav__link:focus-visible { color: #fff; }
-.mk-skip { position: absolute; left: 12px; top: -60px; z-index: 60; background: #fff; color: #05070d; padding: 10px 16px; border-radius: 10px; font-weight: 600; }
+.mk-nav__link:hover, .mk-nav__link:focus-visible { color: var(--mk-strong); }
+.mk-skip { position: absolute; left: 12px; top: -60px; z-index: 60; background: var(--mk-skip-bg); color: var(--mk-skip-fg); padding: 10px 16px; border-radius: 10px; font-weight: 600; }
 .mk-skip:focus { top: 12px; }
 
 /* Hero */
 .mk-hero { position: relative; padding: 128px 0 72px; isolation: isolate; }
 @media (min-width: 1024px) { .mk-hero { padding: 150px 0 110px; min-height: 100svh; display: flex; align-items: center; } }
-.mk-hero__bg {
-  position: absolute; inset: 0; z-index: -2; pointer-events: none;
-  background:
-    radial-gradient(60% 55% at 72% 38%, rgba(37, 99, 235, 0.22) 0%, rgba(37, 99, 235, 0) 70%),
-    radial-gradient(40% 40% at 10% 0%, rgba(34, 211, 238, 0.08) 0%, rgba(34, 211, 238, 0) 70%),
-    linear-gradient(180deg, #05070d 0%, #070b16 60%, #05070d 100%);
-}
+.mk-hero__bg { position: absolute; inset: 0; z-index: -2; pointer-events: none; background: var(--mk-hero-bg); }
 .mk-hero__grid {
-  position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.35;
-  background-image: linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: var(--mk-grid-opacity);
+  background-image: linear-gradient(var(--mk-grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--mk-grid-line) 1px, transparent 1px);
   background-size: 64px 64px;
   mask-image: radial-gradient(70% 60% at 60% 40%, #000 30%, transparent 75%);
   -webkit-mask-image: radial-gradient(70% 60% at 60% 40%, #000 30%, transparent 75%);
@@ -118,24 +314,22 @@
 .mk-chip {
   position: absolute; display: flex; align-items: center; gap: 10px;
   padding: 10px 14px; border-radius: 16px;
-  background: rgba(13, 18, 32, 0.72); border: 1px solid var(--mk-line-strong);
+  background: var(--mk-chip-bg); border: 1px solid var(--mk-line-strong);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.8);
+  box-shadow: var(--mk-chip-shadow);
   font-size: 13px; color: var(--mk-text); white-space: nowrap;
 }
 .mk-chip__icon { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; }
+.mk-chip__icon--green { background: var(--mk-chip-green-bg); color: var(--mk-chip-green-fg); }
+.mk-chip__icon--rose { background: var(--mk-chip-rose-bg); color: var(--mk-chip-rose-fg); }
 .mk-chip small { display: block; color: var(--mk-text-3); font-size: 11.5px; margin-top: 1px; }
 
 /* Phone */
 .mk-phone-stage { position: relative; perspective: 1600px; }
 .mk-phone {
   position: relative; border-radius: 13.5% / 6.3%; padding: 3.4%;
-  background: linear-gradient(145deg, #2a3142 0%, #10141f 38%, #0a0d16 62%, #222a3a 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 50px 100px -30px rgba(0, 0, 0, 0.85),
-    0 30px 60px -30px rgba(37, 99, 235, 0.35);
+  background: var(--mk-phone-body);
+  box-shadow: var(--mk-phone-shadow);
   transform: rotateY(var(--mk-ry, -14deg)) rotateX(var(--mk-rx, 6deg));
   transform-style: preserve-3d;
   transition: transform 600ms cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -148,7 +342,7 @@
   background: linear-gradient(115deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 22%, rgba(255, 255, 255, 0) 40%);
   mix-blend-mode: screen;
 }
-.mk-phone__shadow { position: absolute; left: 12%; right: 12%; bottom: -6%; height: 8%; border-radius: 50%; background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), transparent); filter: blur(10px); z-index: -1; }
+.mk-phone__shadow { position: absolute; left: 12%; right: 12%; bottom: -6%; height: 8%; border-radius: 50%; background: radial-gradient(closest-side, var(--mk-phone-floor), transparent); filter: blur(10px); z-index: -1; }
 
 /* Sections */
 .mk-section { position: relative; padding: 68px 0; }
@@ -157,7 +351,7 @@
 
 .mk-feature-list { display: grid; gap: 18px; margin-top: 34px; }
 .mk-feature { display: flex; gap: 14px; align-items: flex-start; }
-.mk-feature__icon { width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0; display: grid; place-items: center; background: var(--mk-panel-strong); border: 1px solid var(--mk-line); color: #bfdbfe; }
+.mk-feature__icon { width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0; display: grid; place-items: center; background: var(--mk-icon-bg); border: 1px solid var(--mk-icon-line); color: var(--mk-icon-fg); }
 .mk-feature h3 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--mk-text); }
 .mk-feature p { margin-top: 3px; font-size: 14.5px; line-height: 1.55; color: var(--mk-text-2); }
 
@@ -165,7 +359,7 @@
 .mk-stage { position: relative; display: grid; place-items: center; padding: 20px 0; }
 .mk-stage::before {
   content: ''; position: absolute; width: 78%; aspect-ratio: 1; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.22), rgba(37, 99, 235, 0));
+  background: radial-gradient(closest-side, var(--mk-stage-glow), transparent);
   z-index: -1;
 }
 .mk-orbit { position: absolute; width: 92%; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--mk-line); z-index: -1; transform: rotateX(72deg); }
@@ -173,11 +367,12 @@
 /* Bento tiles for campus life */
 .mk-tile {
   position: relative; overflow: hidden; border-radius: var(--mk-radius);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
+  background: var(--mk-tile-bg);
   border: 1px solid var(--mk-line);
-  padding: 28px; transition: border-color 250ms ease, transform 250ms ease;
+  box-shadow: var(--mk-tile-shadow);
+  padding: 28px; transition: border-color 250ms ease, transform 250ms ease, box-shadow 250ms ease;
 }
-.mk-tile:hover { border-color: var(--mk-line-strong); transform: translateY(-2px); }
+.mk-tile:hover { border-color: var(--mk-line-strong); transform: translateY(-2px); box-shadow: var(--mk-tile-shadow-hover); }
 .mk-tile h3 { color: var(--mk-text); font-family: 'Inter Tight', 'Inter', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .mk-tile p { margin-top: 8px; color: var(--mk-text-2); font-size: 15px; line-height: 1.55; }
 
@@ -191,21 +386,33 @@
 /* App download panel */
 .mk-app {
   position: relative; overflow: hidden; border-radius: 36px; border: 1px solid var(--mk-line-strong);
-  background:
-    radial-gradient(60% 80% at 85% 20%, rgba(37, 99, 235, 0.28), rgba(37, 99, 235, 0) 70%),
-    radial-gradient(50% 60% at 0% 100%, rgba(34, 211, 238, 0.12), rgba(34, 211, 238, 0) 70%),
-    #080c17;
+  background: var(--mk-app-bg);
+  box-shadow: var(--mk-app-shadow);
 }
-.mk-store-badge { display: inline-flex; align-items: center; gap: 12px; height: 60px; padding: 0 22px 0 18px; border-radius: 16px; background: #000; border: 1px solid rgba(255, 255, 255, 0.22); color: #fff; transition: border-color 200ms ease, transform 200ms ease; }
-.mk-store-badge:hover { border-color: rgba(255, 255, 255, 0.45); transform: translateY(-1px); }
-.mk-store-badge small { display: block; font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; color: #cbd5e1; line-height: 1; }
+.mk-store-badge { display: inline-flex; align-items: center; gap: 12px; height: 60px; padding: 0 22px 0 18px; border-radius: 16px; background: var(--mk-badge-bg); border: 1px solid var(--mk-badge-line); color: var(--mk-badge-fg); transition: border-color 200ms ease, transform 200ms ease; }
+.mk-store-badge:hover { border-color: var(--mk-badge-line-hover); transform: translateY(-1px); }
+.mk-store-badge small { display: block; font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mk-badge-small); line-height: 1; }
 .mk-store-badge strong { display: block; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.1; }
-.mk-store-badge--soon { background: rgba(255, 255, 255, 0.04); border-style: dashed; cursor: default; }
-.mk-store-badge--soon:hover { transform: none; border-color: rgba(255, 255, 255, 0.22); }
+.mk-store-badge--soon { background: var(--mk-soon-bg); color: var(--mk-soon-fg); border-color: var(--mk-soon-line); border-style: dashed; cursor: default; }
+.mk-store-badge--soon small { color: var(--mk-soon-small); }
+.mk-store-badge--soon:hover { transform: none; border-color: var(--mk-soon-line); }
 
 .mk-footer { border-top: 1px solid var(--mk-line); }
 .mk-footer a { color: var(--mk-text-2); transition: color 150ms ease; }
-.mk-footer a:hover, .mk-footer a:focus-visible { color: #fff; }
+.mk-footer a:hover, .mk-footer a:focus-visible { color: var(--mk-strong); }
+
+/* Theme change. With View Transitions the new theme is revealed in a
+   circle from the switch (siteTheme.jsx); this turns off the default
+   cross-fade so only that reveal plays. */
+html.mk-vt::view-transition-old(root),
+html.mk-vt::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+/* Browsers without View Transitions: a short colour cross-fade. */
+html.mk-theming .mk,
+html.mk-theming .mk *,
+html.mk-theming .mk *::before,
+html.mk-theming .mk *::after {
+  transition: background-color 400ms ease, color 400ms ease, border-color 400ms ease, box-shadow 400ms ease !important;
+}
 
 /* Reduced motion: no transforms in motion, no smooth scrolling. */
 @media (prefers-reduced-motion: reduce) {

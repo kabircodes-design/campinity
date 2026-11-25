@@ -4,6 +4,7 @@ import { BadgeCheck, Heart, MapPin, Smartphone } from 'lucide-react'
 import PhoneFrame from './PhoneFrame.jsx'
 import { ExploreButton } from './parts.jsx'
 import { SCREENS } from './config.js'
+import { useSiteTheme } from './siteTheme.jsx'
 
 // The animated canvas is its own small chunk: text and CTAs render first.
 const CampusConstellation = lazy(() => import('./CampusConstellation.jsx'))
@@ -16,6 +17,7 @@ const rise = (delay) => ({
 
 export default function Hero() {
   const reduce = useReducedMotion()
+  const { theme } = useSiteTheme()
   const m = (delay) => (reduce ? {} : rise(delay))
 
   return (
@@ -40,9 +42,9 @@ export default function Hero() {
             </a>
           </motion.div>
           <motion.ul {...m(0.38)} className="mt-9 flex flex-wrap gap-x-6 gap-y-2 text-[13.5px] mk-muted" aria-label="Highlights">
-            <li className="flex items-center gap-2"><BadgeCheck className="w-4 h-4 text-sky-300" aria-hidden="true" />Verified campus identity</li>
-            <li className="flex items-center gap-2"><span className="w-1 h-1 rounded-full bg-slate-500" aria-hidden="true" />No ads</li>
-            <li className="flex items-center gap-2"><span className="w-1 h-1 rounded-full bg-slate-500" aria-hidden="true" />Delete your account anytime</li>
+            <li className="flex items-center gap-2"><BadgeCheck className="w-4 h-4 mk-verified" aria-hidden="true" />Verified campus identity</li>
+            <li className="flex items-center gap-2"><span className="w-1 h-1 rounded-full mk-dot" aria-hidden="true" />No ads</li>
+            <li className="flex items-center gap-2"><span className="w-1 h-1 rounded-full mk-dot" aria-hidden="true" />Delete your account anytime</li>
           </motion.ul>
         </div>
 
@@ -53,10 +55,10 @@ export default function Hero() {
           transition={{ duration: 1.4, delay: 0.15, ease: [0.2, 0.7, 0.2, 1] }}
         >
           <Suspense fallback={null}>
-            <CampusConstellation className="mk-hero__canvas" />
+            <CampusConstellation className="mk-hero__canvas" theme={theme} />
           </Suspense>
           <div className="mk-hero__phone">
-            <PhoneFrame src={SCREENS.homeDark} alt="The Campinity home feed: stories from classmates and a post about a hackathon" rotateY={-11} rotateX={6} eager />
+            <PhoneFrame src={theme === 'light' ? SCREENS.home : SCREENS.homeDark} alt="The Campinity home feed: stories from classmates and a post about a hackathon" rotateY={-11} rotateX={6} eager />
           </div>
 
           {/* Real moments from the app (Radar's distance label, a grouped notification). */}
@@ -66,7 +68,7 @@ export default function Hero() {
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.9 }}
           >
-            <span className="mk-chip__icon bg-emerald-500/15 text-emerald-300"><MapPin className="w-4 h-4" aria-hidden="true" /></span>
+            <span className="mk-chip__icon mk-chip__icon--green"><MapPin className="w-4 h-4" aria-hidden="true" /></span>
             <span>Priya Nair · Within 50m<small>Radar · approximate distance only</small></span>
           </motion.div>
           <motion.div
@@ -75,7 +77,7 @@ export default function Hero() {
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 1.1 }}
           >
-            <span className="mk-chip__icon bg-rose-500/15 text-rose-300"><Heart className="w-4 h-4" aria-hidden="true" /></span>
+            <span className="mk-chip__icon mk-chip__icon--rose"><Heart className="w-4 h-4" aria-hidden="true" /></span>
             <span>Rohan and 2 others liked your post<small>Notifications · grouped</small></span>
           </motion.div>
         </motion.div>
