@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useLayoutEffect } from 'react'
 
 /**
  * The public website at "/" (web only — the Android app goes straight into
@@ -12,8 +12,18 @@ import { lazy, Suspense } from 'react'
 const MarketingSite = lazy(() => import('../marketing/MarketingSite.jsx'))
 
 export default function LandingPage() {
+  // `data-site-page` gives the page the website's background (see the
+  // <style> in index.html) only while the website is on screen.
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.setAttribute('data-site-page', '')
+    return () => root.removeAttribute('data-site-page')
+  }, [])
+
+  // Theme already resolved before first paint by index.html.
+  const light = document.documentElement.getAttribute('data-site-theme') === 'light'
   return (
-    <Suspense fallback={<div className="min-h-screen" style={{ background: '#05070d' }} aria-busy="true" />}>
+    <Suspense fallback={<div className="min-h-screen" style={{ background: light ? '#f7f8fb' : '#05070d' }} aria-busy="true" />}>
       <MarketingSite />
     </Suspense>
   )

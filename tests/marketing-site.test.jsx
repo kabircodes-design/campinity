@@ -1,9 +1,14 @@
 // Public website (src/marketing): the Google Play link guard, the
-// "Coming soon" vs store-badge states, and the hero CTA for signed-out vs
-// signed-in visitors. Firebase is not touched (AuthContext is mocked).
+// "Coming soon" vs store-badge states, the hero CTA for signed-out vs
+// signed-in visitors, and the website's own light/dark theme. Firebase is
+// not touched (AuthContext is mocked).
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+
+// The first render compiles the whole marketing site (cold), which can
+// take longer than Vitest's 5 s default on a busy machine.
+vi.setConfig({ testTimeout: 30000 })
 
 const SRC = vi.hoisted(() => process.env.SRC_DIR)
 const authState = vi.hoisted(() => ({ user: null }))
@@ -11,10 +16,22 @@ vi.mock(`${SRC}/context/AuthContext.jsx`, () => ({ useAuth: () => ({ user: authS
 
 afterEach(() => {
   cleanup()
+  window.localStorage.clear()
+  document.documentElement.removeAttribute('data-site-theme')
+  document.documentElement.classList.remove('dark')
+  window.matchMedia = realMatchMedia
   authState.user = null
   vi.unstubAllEnvs()
   vi.resetModules()
 })
+
+const realMatchMedia = window.matchMedia
+function systemPrefers(scheme) {
+  window.matchMedia = (query) => ({
+    matches: query.includes('prefers-color-scheme: dark') ? scheme === 'dark' : false,
+    media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}
+  })
+}
 
 async function renderSite() {
   const { default: MarketingSite } = await import(`${SRC}/marketing/MarketingSite.jsx`)
@@ -74,5 +91,54 @@ describe('Hero', () => {
     await renderSite()
     const open = screen.getAllByRole('link', { name: /open campinity/i })
     expect(open[0].getAttribute('href')).toBe('/home')
+  })
+})
+
+describe('Website theme', () => {
+  const heroScreen = () => screen.getByRole('img', { name: /home feed: stories from classmates/i }).getAttribute('src')
+  const toggle = () => screen.getByRole('button', { name: /switch to (light|dark) theme/i })
+
+  test('first visit follows the system preference (light)', async () => {
+    systemPrefers('light')
+    await renderSite()
+    expect(document.documentElement.getAttribute('data-site-theme')).toBe('light')
+    expect(heroScreen()).toBe('/marketing/screens/home.webp')
+    expect(toggle().getAttribute('aria-label')).toBe('Switch to dark theme')
+    expect(window.localStorage.getItem('campinity:siteTheme')).toBeNull()
+  })
+
+  test('first visit follows the system preference (dark)', async () => {
+    systemPrefers('dark')
+    await renderSite()
+    expect(document.documentElement.getAttribute('data-site-theme')).toBe('dark')
+    expect(heroScreen()).toBe('/marketing/screens/home-dark.webp')
+  })
+
+  test('the toggle switches theme, saves it, and leaves the app theme alone', async () => {
+    systemPrefers('light')
+    window.localStorage.setItem('campinity:appearanceMode', 'light')
+    await renderSite()
+    await act(async () => { fireEvent.click(toggle()) })
+    expect(document.documentElement.getAttribute('data-site-theme')).toBe('dark')
+    expect(window.localStorage.getItem('campinity:siteTheme')).toBe('dark')
+    expect(toggle().getAttribute('aria-label')).toBe('Switch to light theme')
+    expect(heroScreen()).toBe('/marketing/screens/home-dark.webp')
+    // The web app's own appearance setting is untouched.
+    expect(window.localStorage.getItem('campinity:appearanceMode')).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+  })
+
+  test('a saved choice wins over the system preference', async () => {
+    systemPrefers('dark')
+    window.localStorage.setItem('campinity:siteTheme', 'light')
+    await renderSite()
+    expect(document.documentElement.getAttribute('data-site-theme')).toBe('light')
+  })
+
+  test('an invalid saved value falls back to the system preference', async () => {
+    systemPrefers('dark')
+    window.localStorage.setItem('campinity:siteTheme', 'purple')
+    await renderSite()
+    expect(document.documentElement.getAttribute('data-site-theme')).toBe('dark')
   })
 })

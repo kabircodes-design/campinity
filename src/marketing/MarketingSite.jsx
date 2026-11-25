@@ -9,6 +9,7 @@ import Hero from './Hero.jsx'
 import PhoneFrame from './PhoneFrame.jsx'
 import { ExploreButton, FeatureSection, Parallax, Reveal } from './parts.jsx'
 import { APP_AVAILABLE, PLAY_STORE_URL, SCREENS, SOCIAL_LINKS, SUPPORT_EMAIL } from './config.js'
+import { SiteThemeProvider, ThemeToggle, useSiteTheme } from './siteTheme.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import './marketing.css'
 
@@ -40,8 +41,10 @@ function useSeo() {
 function Brand() {
   return (
     <Link to="/" className="flex flex-shrink-0 items-center gap-3" aria-label="Campinity home">
-      <img src="/logo-light.webp" alt="" width="32" height="34" className="w-8 h-auto" />
-      <img src="/wordmark-dark.webp" alt="Campinity" width="150" height="20" className="h-[17px] w-auto" />
+      <img src="/logo-light.webp" alt="" width="32" height="34" className="w-8 h-auto mk-only-dark" />
+      <img src="/wordmark-dark.webp" alt="Campinity" width="150" height="20" className="h-[17px] w-auto mk-only-dark" />
+      <img src="/logo-light.webp" alt="" width="32" height="34" className="w-8 h-auto mk-only-light" />
+      <img src="/wordmark-light.webp" alt="Campinity" width="150" height="20" className="h-[17px] w-auto mk-only-light" />
     </Link>
   )
 }
@@ -65,6 +68,7 @@ function Nav() {
           ))}
         </ul>
         <div className="flex flex-shrink-0 items-center gap-2">
+          <ThemeToggle />
           {!user && <Link to="/login" className="mk-nav__link px-3 py-2 hidden sm:inline lg:hidden xl:inline whitespace-nowrap">Log in</Link>}
           {/* Phones: one compact action (the hero carries "Explore").
               Visibility lives on wrappers: .mk-btn sets its own display. */}
@@ -133,15 +137,19 @@ function CampusLife() {
   )
 }
 
-const SHOWCASE = [
+const showcaseFor = (theme) => [
   { src: SCREENS.notifications, caption: 'Grouped notifications', alt: 'Notifications: grouped likes and new followers' },
   { src: SCREENS.radar, caption: 'Radar', alt: 'Radar: nearby students shown by approximate distance' },
-  { src: SCREENS.homeDark, caption: 'Your campus feed', alt: 'The home feed in dark mode' },
+  theme === 'light'
+    ? { src: SCREENS.home, caption: 'Your campus feed', alt: 'The home feed' }
+    : { src: SCREENS.homeDark, caption: 'Your campus feed', alt: 'The home feed in dark mode' },
   { src: SCREENS.story, caption: 'Stories', alt: 'A story from a classmate' },
   { src: SCREENS.profile, caption: 'Verified profiles', alt: 'A verified student profile' }
 ]
 
 function Showcase() {
+  const { theme } = useSiteTheme()
+  const SHOWCASE = showcaseFor(theme)
   const mid = (SHOWCASE.length - 1) / 2
   return (
     <section id="product" className="mk-section overflow-hidden" aria-labelledby="product-title">
@@ -189,7 +197,7 @@ function Privacy() {
               <span className="mk-feature__icon"><Icon className="w-[18px] h-[18px]" aria-hidden="true" /></span>
               <h3 className="mt-5 !text-[19px]">{title}</h3>
               <p>{body}</p>
-              {link && <Link to={link.to} className="mt-4 inline-block text-[14px] font-medium text-sky-300 hover:text-sky-200">{link.label} →</Link>}
+              {link && <Link to={link.to} className="mt-4 inline-block text-[14px] font-medium mk-link">{link.label} →</Link>}
             </Reveal>
           ))}
         </div>
@@ -199,6 +207,7 @@ function Privacy() {
 }
 
 function GetTheApp() {
+  const { theme } = useSiteTheme()
   return (
     <section id="get-the-app" className="mk-section" aria-labelledby="app-title">
       <div className="mk-container">
@@ -227,7 +236,12 @@ function GetTheApp() {
           </div>
           <div className="relative h-[420px] sm:h-[480px] lg:h-[560px] overflow-hidden lg:overflow-visible">
             <div className="absolute left-1/2 top-[6%] w-[52%] max-w-[260px] -translate-x-1/2 lg:top-[-8%]">
-              <PhoneFrame src={SCREENS.chatDark} alt="A Campinity chat in dark mode" rotateY={-18} rotateX={8} />
+              <PhoneFrame
+                src={theme === 'light' ? SCREENS.chat : SCREENS.chatDark}
+                alt={theme === 'light' ? 'A Campinity chat' : 'A Campinity chat in dark mode'}
+                rotateY={-18}
+                rotateX={8}
+              />
             </div>
           </div>
         </Reveal>
@@ -278,14 +292,14 @@ function Footer() {
           <Brand />
           <p className="mt-5 max-w-[280px] text-[14px] leading-relaxed mk-muted">Find your campus. Find your people. The social space for verified college students.</p>
           <ul className="mt-6 space-y-2 text-[13.5px]" aria-label="Contact">
-            <li className="mk-muted">Founder — <span className="text-white">Kabir Saiyed</span></li>
+            <li className="mk-muted">Founder — <span className="mk-strong">Kabir Saiyed</span></li>
             <li><a href="https://wa.me/917387097365" rel="noopener noreferrer" target="_blank">WhatsApp +91 7387097365</a></li>
             {SUPPORT_EMAIL && <li><a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></li>}
           </ul>
         </div>
         {cols.map((c) => (
           <nav key={c.title} aria-label={c.title}>
-            <p className="mk-eyebrow !text-slate-500">{c.title}</p>
+            <p className="mk-eyebrow mk-eyebrow--muted">{c.title}</p>
             <ul className="mt-5 space-y-3 text-[14px]">
               {c.links.map((l) => (
                 <li key={l.label}>{l.to ? <Link to={l.to}>{l.label}</Link> : <a href={l.href}>{l.label}</a>}</li>
@@ -295,7 +309,7 @@ function Footer() {
         ))}
       </div>
       <div className="mk-divider" />
-      <div className="mk-container flex flex-col gap-4 py-8 text-[13px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mk-container flex flex-col gap-4 py-8 text-[13px] mk-faint sm:flex-row sm:items-center sm:justify-between">
         <p>© {year} Campinity. All rights reserved.</p>
         <ul className="flex gap-5" aria-label="Social">
           {SOCIAL_LINKS.map((s) => (
@@ -310,6 +324,7 @@ function Footer() {
 export default function MarketingSite() {
   useSeo()
   return (
+    <SiteThemeProvider>
     <MotionConfig reducedMotion="user">
       <div className="mk">
         <a href="#mk-main" className="mk-skip">Skip to content</a>
@@ -381,5 +396,6 @@ export default function MarketingSite() {
         <Footer />
       </div>
     </MotionConfig>
+    </SiteThemeProvider>
   )
 }

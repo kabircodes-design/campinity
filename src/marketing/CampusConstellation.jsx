@@ -11,8 +11,36 @@ import { useEffect, useRef } from 'react'
  * - Pauses when scrolled out of view or the tab is hidden.
  * - Device-pixel ratio capped at 2; fewer points on small screens.
  * - Pointer movement tilts the sphere slightly (desktop only).
+ * - Two palettes: luminous on the dark theme, ink-blue on the light theme
+ *   (light-on-light glow would wash out). Switching themes recolours the
+ *   running animation in place.
  */
 const TAU = Math.PI * 2
+
+const PALETTES = {
+  dark: {
+    glow: ['rgba(37, 99, 235, 0.16)', 'rgba(14, 116, 144, 0.06)', 'rgba(5, 7, 13, 0)'],
+    ring: 'rgba(148, 163, 184, 0.10)',
+    point: (f) => `rgba(${Math.round(150 + f * 80)}, ${Math.round(190 + f * 50)}, 255, ${0.12 + f * 0.7})`,
+    arc: (f) => `rgba(56, 189, 248, ${0.05 + f * 0.28})`,
+    pulse: (f) => `rgba(165, 243, 252, ${0.25 + f * 0.75})`,
+    halo: (f) => `rgba(96, 165, 250, ${0.18 + f * 0.32})`,
+    haloEnd: 'rgba(96, 165, 250, 0)',
+    hub: (f) => `rgba(255, 255, 255, ${0.35 + f * 0.65})`,
+    hubCore: null
+  },
+  light: {
+    glow: ['rgba(59, 130, 246, 0.12)', 'rgba(34, 211, 238, 0.06)', 'rgba(247, 248, 251, 0)'],
+    ring: 'rgba(30, 41, 59, 0.10)',
+    point: (f) => `rgba(${Math.round(120 - f * 90)}, ${Math.round(140 - f * 60)}, ${Math.round(185 + f * 50)}, ${0.16 + f * 0.62})`,
+    arc: (f) => `rgba(8, 145, 178, ${0.08 + f * 0.36})`,
+    pulse: (f) => `rgba(37, 99, 235, ${0.35 + f * 0.65})`,
+    halo: (f) => `rgba(59, 130, 246, ${0.12 + f * 0.22})`,
+    haloEnd: 'rgba(59, 130, 246, 0)',
+    hub: (f) => `rgba(29, 78, 216, ${0.5 + f * 0.5})`,
+    hubCore: (f) => `rgba(255, 255, 255, ${0.6 + f * 0.4})`
+  }
+}
 
 function fibonacciSphere(n) {
   const pts = []
@@ -42,8 +70,17 @@ function slerp(a, b, t) {
   return [a[0] * k1 + b[0] * k2, a[1] * k1 + b[1] * k2, a[2] * k1 + b[2] * k2]
 }
 
-export default function CampusConstellation({ className = '' }) {
+export default function CampusConstellation({ className = '', theme = 'dark' }) {
   const canvasRef = useRef(null)
+  const paletteRef = useRef(PALETTES[theme] || PALETTES.dark)
+  const redrawRef = useRef(null)
+
+  // New theme: recolour. A running animation picks it up on its next frame;
+  // the still frame (reduced motion / paused) is redrawn now.
+  useEffect(() => {
+    paletteRef.current = PALETTES[theme] || PALETTES.dark
+    if (redrawRef.current) redrawRef.current()
+  }, [theme])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -98,13 +135,14 @@ export default function CampusConstellation({ className = '' }) {
 
     const draw = (time) => {
       ctx.clearRect(0, 0, width, height)
+      const pal = paletteRef.current
       const radius = Math.min(width, height) * 0.36
 
       // Soft atmosphere behind the sphere (one quiet glow, not neon).
       const glow = ctx.createRadialGradient(width / 2, height / 2, radius * 0.2, width / 2, height / 2, radius * 1.45)
-      glow.addColorStop(0, 'rgba(37, 99, 235, 0.16)')
-      glow.addColorStop(0.6, 'rgba(14, 116, 144, 0.06)')
-      glow.addColorStop(1, 'rgba(5, 7, 13, 0)')
+      glow.addColorStop(0, pal.glow[0])
+      glow.addColorStop(0.6, pal.glow[1])
+      glow.addColorStop(1, pal.glow[2])
       ctx.fillStyle = glow
       ctx.fillRect(0, 0, width, height)
 
@@ -119,7 +157,7 @@ export default function CampusConstellation({ className = '' }) {
           if (k === 0) ctx.moveTo(q.x, q.y)
           else ctx.lineTo(q.x, q.y)
         }
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)'
+        ctx.strokeStyle = pal.ring
         ctx.stroke()
       }
 
@@ -128,8 +166,7 @@ export default function CampusConstellation({ className = '' }) {
       projected.sort((m, n) => m.q.z - n.q.z)
       for (const { q, size } of projected) {
         const front = (q.z + 1) / 2 // 0 back .. 1 front
-        const alpha = 0.12 + front * 0.7
-        ctx.fillStyle = `rgba(${Math.round(150 + front * 80)}, ${Math.round(190 + front * 50)}, 255, ${alpha})`
+        ctx.fillStyle = pal.point(front)
         ctx.beginPath()
         ctx.arc(q.x, q.y, size * q.s * (small ? 1.1 : 1.25), 0, TAU)
         ctx.fill()
@@ -146,7 +183,7 @@ export default function CampusConstellation({ className = '' }) {
           const q = project([v[0] * lift, v[1] * lift, v[2] * lift], radius)
           if (prev) {
             const front = ((q.z + prev.z) / 2 + 1) / 2
-            ctx.strokeStyle = `rgba(56, 189, 248, ${0.05 + front * 0.28})`
+            ctx.strokeStyle = pal.arc(front)
             ctx.lineWidth = 1
             ctx.beginPath()
             ctx.moveTo(prev.x, prev.y)
@@ -160,7 +197,7 @@ export default function CampusConstellation({ className = '' }) {
         const lift = 1 + Math.sin(t * Math.PI) * 0.22
         const q = project([v[0] * lift, v[1] * lift, v[2] * lift], radius)
         const front = (q.z + 1) / 2
-        ctx.fillStyle = `rgba(165, 243, 252, ${0.25 + front * 0.75})`
+        ctx.fillStyle = pal.pulse(front)
         ctx.beginPath()
         ctx.arc(q.x, q.y, 1.8 * q.s, 0, TAU)
         ctx.fill()
@@ -172,16 +209,22 @@ export default function CampusConstellation({ className = '' }) {
         const front = (q.z + 1) / 2
         const r = (small ? 3 : 3.6) * q.s
         const halo = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, r * 5)
-        halo.addColorStop(0, `rgba(96, 165, 250, ${0.18 + front * 0.32})`)
-        halo.addColorStop(1, 'rgba(96, 165, 250, 0)')
+        halo.addColorStop(0, pal.halo(front))
+        halo.addColorStop(1, pal.haloEnd)
         ctx.fillStyle = halo
         ctx.beginPath()
         ctx.arc(q.x, q.y, r * 5, 0, TAU)
         ctx.fill()
-        ctx.fillStyle = `rgba(255, 255, 255, ${0.35 + front * 0.65})`
+        ctx.fillStyle = pal.hub(front)
         ctx.beginPath()
         ctx.arc(q.x, q.y, r, 0, TAU)
         ctx.fill()
+        if (pal.hubCore) {
+          ctx.fillStyle = pal.hubCore(front)
+          ctx.beginPath()
+          ctx.arc(q.x, q.y, r * 0.42, 0, TAU)
+          ctx.fill()
+        }
       }
     }
 
@@ -194,6 +237,7 @@ export default function CampusConstellation({ className = '' }) {
       rotY += dt * 0.07
       tiltX += (targetTilt - tiltX) * Math.min(1, dt * 3)
       yawOffset += (targetYawOffset - yawOffset) * Math.min(1, dt * 3)
+      lastTime = now
       draw(now)
       raf = requestAnimationFrame(loop)
     }
@@ -207,11 +251,13 @@ export default function CampusConstellation({ className = '' }) {
       raf = 0
     }
 
+    let lastTime = 0
+    redrawRef.current = () => { if (!raf) draw(lastTime) }
     draw(0)
     if (reduced) {
       const ro = new ResizeObserver(() => { resize(); draw(0) })
       ro.observe(canvas)
-      return () => ro.disconnect()
+      return () => { ro.disconnect(); redrawRef.current = null }
     }
 
     const io = new IntersectionObserver(([entry]) => {
@@ -235,6 +281,7 @@ export default function CampusConstellation({ className = '' }) {
     start()
 
     return () => {
+      redrawRef.current = null
       stop()
       io.disconnect()
       ro.disconnect()

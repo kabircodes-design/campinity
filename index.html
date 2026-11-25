@@ -3,7 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#FAFAFC" />
+    <meta name="theme-color" content="#FAFAFC" data-app-content="#FAFAFC" />
+
+    <!-- Public website theme (src/marketing/siteTheme.jsx), resolved before
+         first paint so there is no flash of the wrong theme. Separate from
+         the app's own appearance setting; the page colour below applies only
+         while the website is shown (data-site-page), never in the Android app. -->
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement
+          var theme = localStorage.getItem('campinity:siteTheme')
+          if (theme !== 'light' && theme !== 'dark') {
+            theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+          }
+          root.setAttribute('data-site-theme', theme)
+          var cap = window.Capacitor
+          var isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform()) || (location.hostname === 'localhost' && !location.port)
+          if (location.pathname === '/' && !isNative) {
+            root.setAttribute('data-site-page', '')
+            var meta = document.querySelector('meta[name="theme-color"]')
+            if (meta) meta.setAttribute('content', theme === 'light' ? '#f7f8fb' : '#05070d')
+          }
+        } catch (e) {}
+      })()
+    </script>
+    <style>
+      html[data-site-page] { color-scheme: dark; }
+      html[data-site-page] body { background: #05070d; }
+      html[data-site-page][data-site-theme='light'] { color-scheme: light; }
+      html[data-site-page][data-site-theme='light'] body { background: #f7f8fb; }
+    </style>
 
     <link rel="preconnect" href="https://fonts.googleapis.com" >
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin >
