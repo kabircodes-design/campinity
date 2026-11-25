@@ -1,0 +1,29 @@
+/* Shared by the public website (.mk) and the auth pages (.au): the theme
+   switch and the theme-change transition. Each surface supplies the
+   --tt-* colours from its own tokens. */
+
+.mk-theme-toggle {
+  position: relative; display: inline-grid; place-items: center; flex-shrink: 0;
+  width: 40px; height: 40px; border-radius: 999px; overflow: hidden;
+  color: var(--tt-fg); background: var(--tt-bg); border: 1px solid var(--tt-line); box-shadow: var(--tt-shadow, none);
+  transition: background-color 200ms ease, border-color 200ms ease, transform 200ms ease;
+}
+.mk-theme-toggle:hover { background: var(--tt-bg-hover); border-color: var(--tt-line-hover); }
+.mk-theme-toggle:active { transform: scale(0.94); }
+.mk-theme-toggle:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 3px; }
+.mk-theme-toggle__icon {
+  grid-area: 1 / 1; width: 18px; height: 18px;
+  transition: transform 500ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 300ms ease;
+}
+.mk-theme-toggle__moon { opacity: 0; transform: rotate(-90deg) scale(0.4); }
+:root[data-site-theme='light'] .mk-theme-toggle__sun { opacity: 0; transform: rotate(90deg) scale(0.4); }
+:root[data-site-theme='light'] .mk-theme-toggle__moon { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mk-theme-toggle, .mk-theme-toggle__icon { transition: none; }
+}
+
+/* With View Transitions the new theme is revealed in a circle from the
+   switch (siteTheme.jsx); this turns off the default cross-fade so only
+   that reveal plays. */
+html.mk-vt::view-transition-old(root),
+html.mk-vt::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

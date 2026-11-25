@@ -98,6 +98,15 @@
   --mk-soon-small: #cbd5e1;
   --mk-soon-line: rgba(255, 255, 255, 0.22);
 
+  /* Theme switch (siteTheme.css) */
+  --tt-fg: var(--mk-text);
+  --tt-bg: var(--mk-ghost-bg);
+  --tt-bg-hover: var(--mk-ghost-bg-hover);
+  --tt-line: var(--mk-line-strong);
+  --tt-line-hover: var(--mk-ghost-line-hover);
+  --tt-shadow: var(--mk-ghost-shadow);
+  --tt-focus: var(--mk-accent);
+
   color-scheme: dark;
   background: var(--mk-bg);
   color: var(--mk-text);
@@ -268,23 +277,6 @@
 .mk-btn--sm { height: 40px; padding: 0 18px; font-size: 14px; }
 .mk-btn[aria-disabled='true'] { opacity: 0.55; cursor: default; transform: none; }
 
-/* Theme switch: a quiet round button; sun and moon trade places. */
-.mk-theme-toggle {
-  position: relative; display: inline-grid; place-items: center; flex-shrink: 0;
-  width: 40px; height: 40px; border-radius: 999px; overflow: hidden;
-  color: var(--mk-text); background: var(--mk-ghost-bg); border: 1px solid var(--mk-line-strong); box-shadow: var(--mk-ghost-shadow);
-  transition: background-color 200ms ease, border-color 200ms ease, transform 200ms ease;
-}
-.mk-theme-toggle:hover { background: var(--mk-ghost-bg-hover); border-color: var(--mk-ghost-line-hover); }
-.mk-theme-toggle:active { transform: scale(0.94); }
-.mk-theme-toggle:focus-visible { outline: 2px solid var(--mk-accent); outline-offset: 3px; }
-.mk-theme-toggle__icon {
-  grid-area: 1 / 1; width: 18px; height: 18px;
-  transition: transform 500ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 300ms ease;
-}
-.mk-theme-toggle__moon { opacity: 0; transform: rotate(-90deg) scale(0.4); }
-:root[data-site-theme='light'] .mk-theme-toggle__sun { opacity: 0; transform: rotate(90deg) scale(0.4); }
-:root[data-site-theme='light'] .mk-theme-toggle__moon { opacity: 1; transform: none; }
 
 /* Navigation */
 .mk-nav { position: fixed; inset: 0 0 auto 0; z-index: 50; transition: background-color 300ms ease, border-color 300ms ease, backdrop-filter 300ms ease; border-bottom: 1px solid transparent; }
@@ -401,12 +393,8 @@
 .mk-footer a { color: var(--mk-text-2); transition: color 150ms ease; }
 .mk-footer a:hover, .mk-footer a:focus-visible { color: var(--mk-strong); }
 
-/* Theme change. With View Transitions the new theme is revealed in a
-   circle from the switch (siteTheme.jsx); this turns off the default
-   cross-fade so only that reveal plays. */
-html.mk-vt::view-transition-old(root),
-html.mk-vt::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-/* Browsers without View Transitions: a short colour cross-fade. */
+/* Theme change without View Transitions: a short colour cross-fade
+   (the circular reveal lives in siteTheme.css). */
 html.mk-theming .mk,
 html.mk-theming .mk *,
 html.mk-theming .mk *::before,
