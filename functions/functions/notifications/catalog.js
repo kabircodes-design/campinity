@@ -37,6 +37,9 @@ const TYPES = {
   like: { category: 'likes', channel: 'social', group: (d) => `like:${d.postId}`, push: (n) => ({ title: 'New like', body: others(n, 'liked your post') }) },
   comment_like: { category: 'likes', channel: 'social', group: (d) => `comment_like:${d.commentId}`, push: (n) => ({ title: 'New like', body: others(n, 'liked your comment') }) },
   story_like: { category: 'likes', channel: 'social', group: (d) => `story_like:${d.storyId}`, push: (n) => ({ title: 'New like', body: others(n, 'liked your story') }) },
+  // Quick emoji reactions: one grouped entry per story; the same person
+  // changing their emoji doesn't notify again (engine: same actor = no change).
+  story_reaction: { category: 'likes', channel: 'social', group: (d) => `story_reaction:${d.storyId}`, push: (n) => ({ title: 'New reaction', body: n.actorCount > 1 ? others(n, 'reacted to your story') : (n.preview ? `${name(n)} reacted ${n.preview} to your story` : `${name(n)} reacted to your story`) }) },
   comment: { category: 'comments', channel: 'social', group: (d) => `comment:${d.postId}`, push: (n) => ({ title: name(n), body: n.actorCount > 1 ? others(n, 'commented on your post') : `commented: ${clip(n.preview)}` }) },
   reply: { category: 'comments', channel: 'social', dedupe: (d) => `reply:${d.commentId}`, push: (n) => ({ title: name(n), body: `replied: ${clip(n.preview)}` }) },
   story_comment: { category: 'comments', channel: 'social', dedupe: (d) => `story_comment:${d.commentId}`, push: (n) => ({ title: name(n), body: `replied to your story: ${clip(n.preview)}` }) },
@@ -52,6 +55,9 @@ const TYPES = {
   // Something shared with you in a 1:1 chat. The message push already
   // announces it, so the feed entry has no push of its own.
   share: { category: 'messages', channel: 'messages', dedupe: (d, actorUid) => `share:${d.entityType}:${d.entityId}:${actorUid}` },
+  // A private reply to your story (a 1:1 message). Feed entry only: the
+  // message push already announced it as "Replied to your story: …".
+  story_reply: { category: 'messages', channel: 'messages' },
   lostFoundClaim: { category: 'lostFound', channel: 'social', dedupe: (d, actorUid) => `claim:${d.itemId}:${actorUid}`, push: (n) => ({ title: 'Lost & Found', body: `${name(n)} responded to “${clip(n.itemTitle || 'your listing', 60)}”` }) },
   // Calls: the ring itself is a data-only, high-priority push (see engine).
   call: { category: 'calls', channel: 'calls', feed: false },
@@ -115,7 +121,10 @@ function routeFor(n) {
       return n.itemId ? `/lost-found?item=${n.itemId}` : '/lost-found'
     case 'story_like':
     case 'story_comment':
+    case 'story_reaction':
       return '/home'
+    case 'story_reply':
+      return n.chatId ? `/messages/${n.chatId}` : '/messages'
     case 'share':
       if (n.entityType === 'post' && n.entityId) return `/post/${n.entityId}`
       return n.chatId ? `/messages/${n.chatId}` : '/notifications'

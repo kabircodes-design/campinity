@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { AtSign, Award, BadgeCheck, CornerUpLeft, FileWarning, Flame, Heart, Mail, Megaphone, MessageCircle, PackageSearch, Phone, PhoneMissed, Pin, Share2, ShieldCheck, ShoppingBag, Star, Trash2, UserPlus, Users } from 'lucide-react'
+import { AtSign, Award, BadgeCheck, CornerUpLeft, FileWarning, Flame, Heart, Mail, Megaphone, MessageCircle, PackageSearch, Phone, PhoneMissed, Pin, Share2, ShieldCheck, ShoppingBag, Smile, Star, Trash2, UserPlus, Users } from 'lucide-react'
 import Avatar from './Avatar.jsx'
 import { getNotificationText, getNotificationRoute } from '../utils/notificationText.js'
 import { formatTimeAgo } from '../firebase/postService.js'
@@ -33,6 +33,8 @@ const ICON_STYLES = {
   community_join_approved: { Icon: Users, bg: 'bg-emerald-500', fill: false },
   community_role_changed: { Icon: ShieldCheck, bg: 'bg-blue-600', fill: false },
   story_like: { Icon: Heart, bg: 'bg-red-500', fill: true },
+  story_reaction: { Icon: Smile, bg: 'bg-amber-500', fill: false },
+  story_reply: { Icon: CornerUpLeft, bg: 'bg-blue-600', fill: false },
   story_comment: { Icon: MessageCircle, bg: 'bg-blue-600', fill: false },
   call: { Icon: Phone, bg: 'bg-emerald-500', fill: false },
   group_call: { Icon: Phone, bg: 'bg-emerald-500', fill: false }

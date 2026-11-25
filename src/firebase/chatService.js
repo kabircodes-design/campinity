@@ -347,8 +347,9 @@ export async function sendMessage(chatId, senderId, text, options = {}) {
     callOutcome = null,
     replyTo = null,
     // What this message is about, for the recipient's notification:
-    // { kind: 'lostFoundClaim', itemId } or { kind: 'marketplaceEnquiry',
-    // productId }. The server checks it against the real item/listing.
+    // { kind: 'lostFoundClaim', itemId }, { kind: 'marketplaceEnquiry',
+    // productId } or { kind: 'storyReply', storyId }. The server checks it
+    // against the real item/listing/story.
     context = null
   } = options
 
@@ -404,6 +405,8 @@ export async function sendMessage(chatId, senderId, text, options = {}) {
       messageDoc.context = { kind: 'lostFoundClaim', itemId: context.itemId }
     } else if (context && context.kind === 'marketplaceEnquiry' && typeof context.productId === 'string') {
       messageDoc.context = { kind: 'marketplaceEnquiry', productId: context.productId }
+    } else if (context && context.kind === 'storyReply' && typeof context.storyId === 'string') {
+      messageDoc.context = { kind: 'storyReply', storyId: context.storyId }
     }
     if (fileUrl) {
       messageDoc.fileUrl = fileUrl

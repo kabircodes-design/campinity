@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Eye, Heart, MessageCircle, Send, Share2, Trash2, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Eye, Heart, MessageCircle, Send, Share2, Smile, Trash2, X } from 'lucide-react'
 import { auth } from '../firebase/firebase.js'
 import { getAvatarColor, getInitials } from '../firebase/postService.js'
 import {
+  STORY_REACTIONS,
   addStoryComment,
+  clearStoryReaction,
   deleteStory,
   deleteStoryComment,
+  getMyStoryReaction,
+  getStoryActivity,
   getStoryLikeCount,
-  getStoryViewers,
   hasLikedStory,
   likeStory,
   recordStoryView,
+  setStoryReaction,
   subscribeToStoryComments,
   unlikeStory
 } from '../firebase/storyService.js'
@@ -60,7 +65,21 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
   const [paused, setPaused] = useState(false)
   const [mediaStatus, setMediaStatus] = useState('loading') // 'loading' | 'ready' | 'error'
   const [showViewers, setShowViewers] = useState(false)
-  const [viewers, setViewers] = useState([])
+  // Owner's activity sheet: who viewed, liked and reacted.
+  const [activity, setActivity] = useState({ status: 'idle', people: [], counts: { views: 0, likes: 0, reactions: 0 } })
+  const [myReaction, setMyReaction] = useState(null)
+  const [reactionBusy, setReactionBusy] = useState(false)
+  const [replyFocused, setReplyFocused] = useState(false)
+  const [toast, setToast] = useState(null) // { text, tone: 'ok' | 'error' }
+  const [burst, setBurst] = useState(null) // { id, emoji } — floating reaction animation
+  const [heartPulse, setHeartPulse] = useState(0)
+  const toastTimerRef = useRef(0)
+  const replyInputRef = useRef(null)
+  // Set once the viewer taps like/react on this story, so a slower initial
+  // fetch can't overwrite what they just did.
+  const likeTouchedRef = useRef(false)
+  const reactionTouchedRef = useRef(false)
+  const navigate = useNavigate()
   const [showComments, setShowComments] = useState(false)
   const [comments, setComments] = useState([])
   const [commentText, setCommentText] = useState('')
@@ -74,7 +93,7 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
   const [replySending, setReplySending] = useState(false)
   const verified = useMyVerification()
   const [gateOpen, setGateOpen] = useState(false)
-  const [replySent, setReplySent] = useState(false)
+  const [, setReplySent] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const startRef = useRef(null)
   const frameRef = useRef(null)
@@ -112,30 +131,58 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
     elapsedAtPauseRef.current = 0
     setReplyText('')
     setReplySent(false)
+    setMyReaction(null)
+    setBurst(null)
+    likeTouchedRef.current = false
+    reactionTouchedRef.current = false
   }, [current?.id])
 
-  // Likes — fetched once per story shown, not on every render/tick.
+  // Likes + my reaction — fetched once per story shown, not on every render/tick.
   useEffect(() => {
     if (!current || !currentUid) return
     let cancelled = false
     Promise.all([hasLikedStory(current.id, currentUid), getStoryLikeCount(current.id)]).then(([likedNow, count]) => {
-      if (cancelled) return
+      if (cancelled || likeTouchedRef.current) return
       setLiked(likedNow)
       setLikeCount(count)
     }).catch(() => {})
+    if (current.userId !== currentUid) {
+      getMyStoryReaction(current.id, currentUid).then((emoji) => !cancelled && !reactionTouchedRef.current && setMyReaction(emoji)).catch(() => {})
+    }
     return () => {
       cancelled = true
     }
   }, [current?.id, currentUid])
 
+  useEffect(() => () => window.clearTimeout(toastTimerRef.current), [])
+  // The floating reaction always clears, even if its animation is skipped.
+  useEffect(() => {
+    if (!burst) return undefined
+    const t = window.setTimeout(() => setBurst(null), 1500)
+    return () => window.clearTimeout(t)
+  }, [burst])
+  const showToast = (text, tone = 'ok') => {
+    window.clearTimeout(toastTimerRef.current)
+    setToast({ text, tone })
+    toastTimerRef.current = window.setTimeout(() => setToast(null), tone === 'error' ? 3200 : 1600)
+  }
+
   // Seen-tracking — recorded once per story actually displayed, not
   // per render. Own stories are never recorded as "viewed" (a story
   // owner isn't a viewer of their own story).
+  //
+  // onViewed is read through a ref, not listed as a dependency: the parent
+  // passes a new inline function on every render, and depending on it made
+  // this effect re-run on each render — re-recording the view (a Firestore
+  // write) and re-rendering the parent, in a loop ("Maximum update depth
+  // exceeded"), which also starved other requests while a story was open.
+  const onViewedRef = useRef(onViewed)
+  onViewedRef.current = onViewed
   useEffect(() => {
     if (!current || isOwn || !currentUid) return
     recordStoryView(current.id, currentUid, current.userId).catch(() => {})
-    onViewed?.(current.id)
-  }, [current?.id, isOwn, currentUid, onViewed])
+    onViewedRef.current?.(current.id)
+  }, [current?.id, isOwn, currentUid])
 
   // Progress timer — the actual fix: gated on mediaStatus === 'ready',
   // never starts while loading, stops entirely on error (an errored
@@ -211,16 +258,22 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
         ? groups[groupIndex + 1]?.stories?.[0]
         : null
 
-  const handleShowViewers = async () => {
+  // Owner only: views, likes and reactions on this story (private to them).
+  const loadActivity = async () => {
+    setActivity((a) => ({ ...a, status: 'loading' }))
+    try {
+      const result = await getStoryActivity(current.id, currentUid)
+      setActivity({ status: 'ready', ...result })
+    } catch {
+      setActivity((a) => ({ ...a, status: 'error' }))
+    }
+  }
+
+  const handleShowViewers = () => {
     setShowComments(false)
     setPaused(true)
     setShowViewers(true)
-    try {
-      const results = await getStoryViewers(current.id)
-      setViewers(results)
-    } catch {
-      setViewers([])
-    }
+    loadActivity()
   }
 
   const handleCloseViewers = () => {
@@ -308,8 +361,10 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
   const handleToggleLike = async () => {
     if (likeBusy || !current || !currentUid) return
     setLikeBusy(true)
+    likeTouchedRef.current = true
     const nextLiked = !liked
     setLiked(nextLiked)
+    if (nextLiked) setHeartPulse((n) => n + 1)
     setLikeCount((prev) => Math.max(0, prev + (nextLiked ? 1 : -1)))
     try {
       if (nextLiked) {
@@ -327,8 +382,33 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
     } catch {
       setLiked(!nextLiked)
       setLikeCount((prev) => Math.max(0, prev + (nextLiked ? -1 : 1)))
+      showToast('Couldn’t update your like. Try again.', 'error')
     } finally {
       setLikeBusy(false)
+    }
+  }
+
+  // Quick reactions: one per person per story. Tapping your current emoji
+  // removes it; another emoji replaces it. The owner's notification is
+  // created by the server, never here.
+  const handleReact = async (emoji) => {
+    if (reactionBusy || !current || !currentUid || isOwn) return
+    const previous = myReaction
+    const removing = previous === emoji
+    setReactionBusy(true)
+    reactionTouchedRef.current = true
+    setMyReaction(removing ? null : emoji)
+    if (!removing) setBurst({ id: Date.now(), emoji })
+    replyInputRef.current?.blur()
+    try {
+      if (removing) await clearStoryReaction(current.id, currentUid)
+      else await setStoryReaction({ storyId: current.id, uid: currentUid, storyOwnerUid: current.userId, emoji, hadReaction: !!previous })
+      showToast(removing ? 'Reaction removed' : `You reacted ${emoji}`)
+    } catch {
+      setMyReaction(previous)
+      showToast('Couldn’t send your reaction. Try again.', 'error')
+    } finally {
+      setReactionBusy(false)
     }
   }
 
@@ -354,16 +434,18 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
           referenceId: current.id,
           referenceType: 'story',
           preview: { title: `${group.label}'s story`, image: current.mediaType === 'image' ? current.storagePath || current.mediaUrl : null }
-        }
+        },
+        // Lets the owner's chat and notification say "Replied to your story"
+        // (the server checks the story really is theirs).
+        context: { kind: 'storyReply', storyId: current.id }
       })
       setReplyText('')
-      setReplySent(true)
-      window.setTimeout(() => setReplySent(false), 1600)
-    } catch {
-      // Reply failure stays local/silent-but-visible via the input
-      // simply keeping its text (nothing was cleared) — the user can
-      // just press send again, no separate error toast needed for a
-      // single inline text field.
+      replyInputRef.current?.blur()
+      showToast('Reply sent — it’s in your messages')
+    } catch (err) {
+      // The text stays in the input so it can be sent again; the reason is
+      // shown (e.g. a message request that hasn't been accepted yet, a block).
+      showToast(err?.code === 'permission-denied' ? 'You can’t message this person.' : err?.message || 'Couldn’t send your reply. Try again.', 'error')
     } finally {
       setReplySending(false)
     }
@@ -503,9 +585,9 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
               <button
                 type="button"
                 onClick={handleShowViewers}
-                className="flex items-center gap-1.5 rounded-full bg-black/40 text-white text-xs font-medium px-3.5 py-2"
+                className="flex items-center gap-1.5 rounded-full bg-black/40 backdrop-blur-sm text-white text-xs font-medium px-3.5 py-2"
               >
-                <Eye className="w-3.5 h-3.5" /> Seen
+                <Eye className="w-3.5 h-3.5" aria-hidden="true" /> Activity
               </button>
               <button
                 type="button"
@@ -523,18 +605,74 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
               keeps it clear of the home-indicator/notch area. */}
           {!isOwn && !showViewers && !showComments && (
             <div className="absolute inset-x-0 bottom-0 z-20 flex items-center gap-2 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
-              <div className="flex-1 flex items-center rounded-full bg-white/15 backdrop-blur-sm px-3.5 py-2.5">
-                <input
-                  type="text"
-                  value={replyText}
-                  onChange={(event) => setReplyText(event.target.value)}
-                  onFocus={() => setPaused(true)}
-                  onBlur={() => setPaused(false)}
-                  onKeyDown={(event) => event.key === 'Enter' && handleSendReply()}
-                  placeholder={`Reply to ${group.label.split(' ')[0]}...`}
-                  aria-label={`Reply to ${group.label}`}
-                  className="flex-1 bg-transparent text-sm text-white placeholder:text-white/60 outline-none"
-                />
+              {/* Focus anywhere in here (the reply field or the reaction
+                  strip) keeps the story paused and the strip open, so the
+                  strip also works from the keyboard. */}
+              <div
+                className="relative flex-1 min-w-0"
+                onFocus={() => {
+                  setReplyFocused(true)
+                  setPaused(true)
+                }}
+                onBlur={(event) => {
+                  if (event.currentTarget.contains(event.relatedTarget)) return
+                  setReplyFocused(false)
+                  setPaused(false)
+                }}
+              >
+                <AnimatePresence>
+                  {replyFocused && !replyText.trim() && (
+                    <motion.div
+                      role="group"
+                      aria-label="Quick reactions"
+                      initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                      transition={{ duration: 0.18 }}
+                      className="absolute bottom-full left-0 mb-3 flex items-center gap-0.5 rounded-full border border-white/10 bg-black/60 backdrop-blur-md px-1.5 py-1 shadow-[0_12px_30px_-10px_rgba(0,0,0,0.7)]"
+                    >
+                      {STORY_REACTIONS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          // Keep the reply field focused while tapping (mouse/touch).
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => handleReact(emoji)}
+                          disabled={reactionBusy}
+                          aria-label={myReaction === emoji ? `Remove your ${emoji} reaction` : `React with ${emoji}`}
+                          aria-pressed={myReaction === emoji}
+                          className={`w-11 h-11 rounded-full grid place-items-center text-[25px] leading-none transition-transform duration-150 hover:scale-110 active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/80 ${
+                            myReaction === emoji ? 'bg-white/20' : ''
+                          }`}
+                        >
+                          <span aria-hidden="true">{emoji}</span>
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                <div className="flex items-center rounded-full border border-white/15 bg-white/10 backdrop-blur-sm pl-4 pr-1.5 py-1.5 focus-within:border-white/35">
+                  <input
+                    ref={replyInputRef}
+                    type="text"
+                    value={replyText}
+                    onChange={(event) => setReplyText(event.target.value)}
+                    onKeyDown={(event) => event.key === 'Enter' && handleSendReply()}
+                    placeholder={`Reply to ${group.label.split(' ')[0]}...`}
+                    aria-label={`Reply to ${group.label}`}
+                    maxLength={1000}
+                    enterKeyHint="send"
+                    className="flex-1 min-w-0 bg-transparent text-[15px] text-white placeholder:text-white/60 outline-none py-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => replyInputRef.current?.focus()}
+                    aria-label={myReaction ? `Your reaction: ${myReaction}. Change reaction` : 'Show quick reactions'}
+                    className="w-8 h-8 flex-shrink-0 rounded-full grid place-items-center text-white/75 hover:text-white"
+                  >
+                    {myReaction ? <span className="text-[18px] leading-none" aria-hidden="true">{myReaction}</span> : <Smile className="w-[18px] h-[18px]" aria-hidden="true" />}
+                  </button>
+                </div>
               </div>
               {replyText.trim() && (
                 <button
@@ -553,9 +691,27 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
                 disabled={likeBusy}
                 aria-label={liked ? 'Unlike story' : 'Like story'}
                 aria-pressed={liked}
-                className="w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center text-white active:scale-90 transition-transform duration-150"
+                className="relative w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center text-white active:scale-90 transition-transform duration-150"
               >
-                <Heart className="w-5.5 h-5.5" fill={liked ? '#3b82f6' : 'none'} stroke={liked ? '#3b82f6' : 'currentColor'} />
+                <motion.span
+                  key={heartPulse}
+                  className="grid place-items-center"
+                  initial={heartPulse ? { scale: 0.6 } : false}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 13 }}
+                >
+                  <Heart className="w-[23px] h-[23px]" fill={liked ? '#ff3b5c' : 'none'} stroke={liked ? '#ff3b5c' : 'currentColor'} aria-hidden="true" />
+                </motion.span>
+                {liked && heartPulse > 0 && (
+                  <motion.span
+                    key={`ring-${heartPulse}`}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#ff3b5c]"
+                    initial={{ scale: 0.5, opacity: 0.9 }}
+                    animate={{ scale: 1.7, opacity: 0 }}
+                    transition={{ duration: 0.55, ease: 'easeOut' }}
+                  />
+                )}
               </button>
               <button
                 type="button"
@@ -579,41 +735,111 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
             </div>
           )}
 
-          {replySent && (
-            <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 rounded-full bg-black/70 text-white text-xs font-medium px-3.5 py-2">
-              Reply sent
+          {/* Floating emoji after a reaction (static under reduced motion). */}
+          <AnimatePresence>
+            {burst && (
+              <motion.div
+                key={burst.id}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-40 grid place-items-center"
+                initial={{ opacity: 0, scale: 0.4, y: 40 }}
+                animate={{ opacity: [0, 1, 1, 0], scale: [0.4, 1.25, 1, 1.05], y: [40, 0, -10, -70] }}
+                transition={{ duration: 1.1, times: [0, 0.25, 0.6, 1] }}
+                onAnimationComplete={() => setBurst(null)}
+              >
+                <span className="text-[88px] leading-none drop-shadow-[0_10px_30px_rgba(0,0,0,0.5)]">{burst.emoji}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {toast && (
+            <div
+              role={toast.tone === 'error' ? 'alert' : 'status'}
+              className={`absolute bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 max-w-[88%] text-center rounded-full backdrop-blur-md text-white text-xs font-medium px-4 py-2 ${
+                toast.tone === 'error' ? 'bg-red-600/85' : 'bg-black/70'
+              }`}
+            >
+              {toast.text}
             </div>
           )}
 
-          {likeCount > 0 && !isOwn && (
+          {likeCount > 0 && !isOwn && !replyFocused && (
             <p className="absolute bottom-[4.5rem] left-4 z-20 text-white/70 text-[11px]">
               {likeCount} {likeCount === 1 ? 'like' : 'likes'}
             </p>
           )}
 
           {showViewers && (
-            <div className="absolute inset-x-0 bottom-0 z-30 max-h-[60%] bg-black/90 rounded-t-2xl px-4 pt-4 pb-6 overflow-y-auto">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-white text-sm font-semibold">Viewers ({viewers.length})</span>
-                <button type="button" onClick={handleCloseViewers} aria-label="Close viewers" className="text-white/70 hover:text-white">
-                  <X className="w-4 h-4" />
+            <div
+              role="dialog"
+              aria-label="Story activity"
+              className="absolute inset-x-0 bottom-0 z-30 max-h-[68%] flex flex-col rounded-t-3xl border-t border-white/10 bg-[#0b0f19]/95 backdrop-blur-md px-4 pt-2.5 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+            >
+              <span className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
+              <div className="flex items-center justify-between">
+                <span className="text-white text-[15px] font-semibold">Story activity</span>
+                <button type="button" onClick={handleCloseViewers} aria-label="Close activity" className="w-8 h-8 grid place-items-center rounded-full text-white/70 hover:text-white hover:bg-white/10">
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
-              {viewers.length === 0 ? (
-                <p className="text-white/50 text-sm text-center py-4">No views yet.</p>
-              ) : (
-                <div className="space-y-3">
-                  {viewers.map((v) => (
-                    <div key={v.viewerUid} className="flex items-center gap-2.5">
-                      <Avatar initials={getInitials(v.displayName)} colorClass={getAvatarColor(v.viewerUid)} size="sm" src={v.avatar || undefined} />
-                      <div>
-                        <p className="text-white text-sm">{v.displayName}</p>
-                        {v.username && <p className="text-white/50 text-xs">@{v.username}</p>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+
+              <dl className="mt-3 grid grid-cols-3 gap-2">
+                {[
+                  { label: 'Views', value: activity.counts.views, icon: <Eye className="w-4 h-4" aria-hidden="true" /> },
+                  { label: 'Likes', value: activity.counts.likes, icon: <Heart className="w-4 h-4" fill="#ff3b5c" stroke="#ff3b5c" aria-hidden="true" /> },
+                  { label: 'Reactions', value: activity.counts.reactions, icon: <Smile className="w-4 h-4" aria-hidden="true" /> }
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
+                    <dt className="flex items-center gap-1.5 text-[11.5px] text-white/60">{stat.icon}{stat.label}</dt>
+                    <dd className="mt-0.5 text-white text-lg font-semibold tabular-nums">{activity.status === 'ready' ? stat.value : '–'}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div className="mt-4 flex-1 overflow-y-auto min-h-[96px]" aria-live="polite">
+                {activity.status === 'loading' || activity.status === 'idle' ? (
+                  <div className="flex justify-center py-6">
+                    <span className="w-6 h-6 border-2 border-white/20 border-t-white rounded-full animate-spin motion-reduce:animate-none" role="status" aria-label="Loading activity" />
+                  </div>
+                ) : activity.status === 'error' ? (
+                  <div className="text-center py-5">
+                    <p className="text-white/70 text-sm">Couldn’t load this story’s activity.</p>
+                    <button type="button" onClick={loadActivity} className="mt-3 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs font-semibold px-4 py-2">
+                      Try again
+                    </button>
+                  </div>
+                ) : activity.people.length === 0 ? (
+                  <p className="text-white/55 text-sm text-center py-6">No one has viewed this story yet. Views, likes and reactions show up here — only you can see them.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {activity.people.map((p) => (
+                      <li key={p.uid} className="flex items-center gap-2.5">
+                        <Avatar initials={getInitials(p.displayName)} colorClass={getAvatarColor(p.uid)} size="sm" src={p.avatar || undefined} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-white text-sm truncate">{p.displayName}</p>
+                          {p.username && <p className="text-white/50 text-xs truncate">@{p.username}</p>}
+                        </div>
+                        <span className="flex items-center gap-1.5 flex-shrink-0">
+                          {p.liked && <Heart className="w-4 h-4" fill="#ff3b5c" stroke="#ff3b5c" aria-label="Liked" />}
+                          {p.emoji && <span className="text-[19px] leading-none" role="img" aria-label={`Reacted ${p.emoji}`}>{p.emoji}</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  navigate('/messages')
+                }}
+                className="mt-3 flex items-center justify-center gap-2 rounded-full border border-white/10 py-2.5 text-white/75 hover:text-white hover:bg-white/5 text-[12.5px]"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                Replies to your story arrive privately in Messages
+              </button>
             </div>
           )}
 

@@ -2487,6 +2487,7 @@ exports.notifyOnChatWrite = onDocumentWritten({ ...NOTIFY_OPTS, document: 'chats
 exports.notifyOnMessage = onDocumentCreated({ ...NOTIFY_OPTS, document: 'chats/{chatId}/messages/{messageId}' }, notificationHandler('onMessageCreated', 'data'))
 exports.notifyOnStoryLike = onDocumentCreated({ ...NOTIFY_OPTS, document: 'storyLikes/{likeId}' }, notificationHandler('onStoryLikeCreated', 'data'))
 exports.notifyOnStoryComment = onDocumentCreated({ ...NOTIFY_OPTS, document: 'stories/{storyId}/comments/{commentId}' }, notificationHandler('onStoryCommentCreated', 'data'))
+exports.notifyOnStoryReaction = onDocumentWritten({ ...NOTIFY_OPTS, document: 'storyReactions/{reactionId}' }, notificationHandler('onStoryReactionWritten', 'change'))
 exports.notifyOnCallCreated = onDocumentCreated({ ...NOTIFY_OPTS, document: 'calls/{callId}' }, notificationHandler('onCallCreated', 'data'))
 exports.notifyOnCallUpdated = onDocumentUpdated({ ...NOTIFY_OPTS, document: 'calls/{callId}' }, notificationHandler('onCallUpdated', 'change'))
 exports.notifyOnGroupCallCreated = onDocumentCreated({ ...NOTIFY_OPTS, document: 'groupCalls/{callId}' }, notificationHandler('onGroupCallCreated', 'data'))

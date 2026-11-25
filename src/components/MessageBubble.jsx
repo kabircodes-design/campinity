@@ -512,6 +512,11 @@ export default function MessageBubble({
             </div>
           ) : (
             <div className={isMine ? '[&_button]:bg-white/10' : ''}>
+              {message.context?.kind === 'storyReply' && (
+                <p className={`mb-1.5 text-[11.5px] font-medium ${isMine ? 'text-white/75' : 'text-gray-500 dark:text-gray-400'}`}>
+                  {isMine ? 'You replied to their story' : 'Replied to your story'}
+                </p>
+              )}
               <SharedCard message={message} currentUid={currentUid} />
               {message.text && (
                 <p className="mt-1.5 text-[14px] leading-relaxed whitespace-pre-wrap break-words">{message.text}</p>

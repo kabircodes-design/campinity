@@ -213,11 +213,13 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
         for (const s of snap.docs) {
           await deleteAll(col('storyViews').where('storyId', '==', s.id))
           await deleteAll(col('storyLikes').where('storyId', '==', s.id))
+          await deleteAll(col('storyReactions').where('storyId', '==', s.id))
           await db.recursiveDelete(s.ref)
           out.stories++
         }
       }
       await deleteAll(col('storyLikes').where('uid', '==', uid))
+      await deleteAll(col('storyReactions').where('uid', '==', uid))
       await deleteAll(col('storyViews').where('viewerUid', '==', uid))
     }],
 

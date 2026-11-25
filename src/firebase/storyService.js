@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, Timestamp, where } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, where } from 'firebase/firestore'
 import { deleteObject, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, storage } from './firebase.js'
 import { getUserProfile, getCloseFriendsOfMe } from './profileService.js'
@@ -271,7 +271,15 @@ function storyLikeDoc(storyId, uid) {
 export async function likeStory(storyId, uid, storyOwnerUid) {
   if (!storyId || !uid) return
   // storyOwnerUid lets the owner (and only the owner) see who liked it.
-  await setDoc(storyLikeDoc(storyId, uid), { storyId, uid, ...(storyOwnerUid ? { storyOwnerUid } : {}), createdAt: serverTimestamp() })
+  try {
+    await setDoc(storyLikeDoc(storyId, uid), { storyId, uid, ...(storyOwnerUid ? { storyOwnerUid } : {}), createdAt: serverTimestamp() })
+  } catch (err) {
+    // A second write for a like that already exists is refused by the rules
+    // (one like per person). On a slow connection that can be our own retry
+    // or a double tap: if the like is there, it's done.
+    if (err?.code === 'permission-denied' && (await hasLikedStory(storyId, uid).catch(() => false))) return
+    throw err
+  }
 }
 
 export async function unlikeStory(storyId, uid) {
@@ -294,6 +302,103 @@ export async function getStoryLikeCount(storyId) {
   if (!storyId) return 0
   const snap = await getDoc(doc(db, COLLECTION, storyId))
   return snap.exists() ? Math.max(0, Number(snap.data().likesCount) || 0) : 0
+}
+
+/* ============================================================
+   QUICK REACTIONS — storyReactions/{storyId}_{uid}: one emoji per person
+   per story (the same deterministic-id pattern as likes, so a duplicate
+   can't exist; changing the emoji updates that one document). Private to
+   the person who reacted and the story's owner (firestore.rules), only the
+   five offered emoji, only on an active story you can see, never your own.
+   The owner's notification is created by the server (notifyOnStoryReaction).
+   ============================================================ */
+
+export const STORY_REACTIONS = ['❤️', '😂', '🔥', '😍', '👏']
+
+function storyReactionDoc(storyId, uid) {
+  return doc(db, 'storyReactions', `${storyId}_${uid}`)
+}
+
+/** The emoji I reacted with on this story, or null. */
+export async function getMyStoryReaction(storyId, uid) {
+  if (!storyId || !uid) return null
+  const snap = await getDoc(storyReactionDoc(storyId, uid))
+  return snap.exists() ? snap.data().emoji || null : null
+}
+
+/**
+ * React (or change my reaction). `hadReaction` says whether a reaction
+ * already exists, so the right write is used first; if that guess was
+ * stale, the other write is tried once.
+ */
+export async function setStoryReaction({ storyId, uid, storyOwnerUid, emoji, hadReaction = false }) {
+  if (!storyId || !uid || !storyOwnerUid) throw new Error('You need to be signed in.')
+  if (!STORY_REACTIONS.includes(emoji)) throw new Error('That reaction isn’t available.')
+  const ref = storyReactionDoc(storyId, uid)
+  const create = () => setDoc(ref, { storyId, uid, storyOwnerUid, emoji, createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+  const change = () => updateDoc(ref, { emoji, updatedAt: serverTimestamp() })
+  try {
+    await (hadReaction ? change() : create())
+  } catch (err) {
+    if (err?.code !== 'permission-denied' && err?.code !== 'not-found') throw err
+    await (hadReaction ? create() : change())
+  }
+}
+
+export async function clearStoryReaction(storyId, uid) {
+  if (!storyId || !uid) return
+  await deleteDoc(storyReactionDoc(storyId, uid))
+}
+
+/**
+ * Everything the OWNER may see about one of their stories: who viewed it,
+ * who liked it and who reacted (with which emoji), merged per person.
+ * Each query is filtered on storyOwnerUid == me, which is what lets the
+ * rules prove only the owner can run it. People I've blocked are left out.
+ */
+export async function getStoryActivity(storyId, ownerUid = auth.currentUser?.uid) {
+  if (!storyId || !ownerUid) return { people: [], counts: { views: 0, likes: 0, reactions: 0 } }
+  const mine = (coll) => getDocs(query(collection(db, coll), where('storyId', '==', storyId), where('storyOwnerUid', '==', ownerUid)))
+  const [views, likes, reactions, blockedList] = await Promise.all([
+    mine('storyViews'),
+    mine('storyLikes'),
+    mine('storyReactions'),
+    getBlockedUsers(ownerUid).catch(() => [])
+  ])
+  const blocked = new Set(blockedList.map((b) => b.blockedUid || b.uid).filter(Boolean))
+  const byUid = new Map()
+  const entry = (uid) => {
+    if (!byUid.has(uid)) byUid.set(uid, { uid, viewedAt: null, liked: false, likedAt: null, emoji: null, reactedAt: null })
+    return byUid.get(uid)
+  }
+  views.docs.forEach((d) => { const v = d.data(); if (v.viewerUid && v.viewerUid !== ownerUid) entry(v.viewerUid).viewedAt = v.viewedAt || null })
+  likes.docs.forEach((d) => { const l = d.data(); if (l.uid && l.uid !== ownerUid) Object.assign(entry(l.uid), { liked: true, likedAt: l.createdAt || null }) })
+  reactions.docs.forEach((d) => { const r = d.data(); if (r.uid && r.uid !== ownerUid) Object.assign(entry(r.uid), { emoji: r.emoji || null, reactedAt: r.updatedAt || r.createdAt || null }) })
+  const ms = (t) => t?.toMillis?.() ?? 0
+  const people = await Promise.all(
+    [...byUid.values()]
+      .filter((p) => !blocked.has(p.uid))
+      .map(async (p) => {
+        const profile = await getUserProfile(p.uid).catch(() => null)
+        return {
+          ...p,
+          displayName: displayNameOf(profile),
+          username: profile?.username || '',
+          avatar: profile ? getProfileIdentityImage(profile) : '',
+          lastAt: Math.max(ms(p.viewedAt), ms(p.likedAt), ms(p.reactedAt))
+        }
+      })
+  )
+  // People who liked or reacted first (most recent first), then other viewers.
+  people.sort((a, b) => Number(b.liked || !!b.emoji) - Number(a.liked || !!a.emoji) || b.lastAt - a.lastAt)
+  return {
+    people,
+    counts: {
+      views: people.filter((p) => p.viewedAt).length,
+      likes: people.filter((p) => p.liked).length,
+      reactions: people.filter((p) => p.emoji).length
+    }
+  }
 }
 
 /**

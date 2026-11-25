@@ -459,7 +459,7 @@ export default function HomePage() {
             groupIndex={openGroupIndex}
             onClose={() => setOpenGroupIndex(null)}
             onChangeGroup={setOpenGroupIndex}
-            onViewed={(storyId) => setViewedStoryIds((prev) => new Set(prev).add(storyId))}
+            onViewed={(storyId) => setViewedStoryIds((prev) => (prev.has(storyId) ? prev : new Set(prev).add(storyId)))}
             onDeleted={(storyId) => {
               setStories((prev) =>
                 prev

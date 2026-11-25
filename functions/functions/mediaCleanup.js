@@ -145,7 +145,7 @@ function makeMediaCleanup({ db, bucket, log = () => {} }) {
         othersWith(db.collection('stories').where('storagePath', '==', c.path), `stories/${storyId}`)
       ])
       : { deleted: [], skipped: [] }
-    for (const coll of ['storyViews', 'storyLikes']) {
+    for (const coll of ['storyViews', 'storyLikes', 'storyReactions']) {
       for (;;) {
         const snap = await db.collection(coll).where('storyId', '==', storyId).limit(300).get()
         if (snap.empty) break

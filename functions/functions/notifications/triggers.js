@@ -130,7 +130,18 @@ function makeNotificationTriggers({ db, engine, log = () => {} }) {
     const isGroup = chat.type === 'group'
     const recipients = participants.filter((u) => u !== msg.senderId && !(chat.deletedParticipants || []).includes(u))
     const muted = new Set(Array.isArray(chat.mutedBy) ? chat.mutedBy : [])
-    const preview = messagePreview(msg)
+    let preview = messagePreview(msg)
+    let storyReplyTo = null // the story, when this message is a verified reply to the recipient's story
+    // A reply to someone's story (StoryViewer): say so in their notification
+    // — only if the story really is the recipient's (context is client-written).
+    const replyCtx = msg.context && typeof msg.context === 'object' && msg.context.kind === 'storyReply' && typeof msg.context.storyId === 'string' ? msg.context : null
+    if (replyCtx && !isGroup && recipients.length === 1) {
+      const story = await get(`stories/${replyCtx.storyId}`)
+      if (story && story.userId === recipients[0]) {
+        storyReplyTo = replyCtx.storyId
+        preview = msg.text ? `Replied to your story: ${clip(msg.text, 100)}` : 'Replied to your story'
+      }
+    }
     const tasks = []
     // The message push (WhatsApp-style). A pending request already
     // produced a "message request" notification, so no second push.
@@ -153,7 +164,10 @@ function makeNotificationTriggers({ db, engine, log = () => {} }) {
           tasks.push(engine.notify({ recipientUid: to, type: 'marketplace_enquiry', actorUid: msg.senderId, data: { productId: ctx.productId, productName: clip(product.name || '', 80), chatId } }))
         }
       }
-      if (msg.sharedPayload && msg.sharedPayload.referenceId && msg.sharedPayload.referenceType) {
+      if (storyReplyTo) {
+        // A reply to their story, not a share: its own feed entry (the message push already alerted them).
+        tasks.push(engine.notify({ recipientUid: to, type: 'story_reply', actorUid: msg.senderId, data: { storyId: storyReplyTo, chatId }, preview: clip(msg.text || '', 100), idempotencyKey: `story_reply:${chatId}:${messageId}` }))
+      } else if (msg.sharedPayload && msg.sharedPayload.referenceId && msg.sharedPayload.referenceType) {
         tasks.push(engine.notify({ recipientUid: to, type: 'share', actorUid: msg.senderId, data: { entityType: String(msg.sharedPayload.referenceType), entityId: String(msg.sharedPayload.referenceId), chatId }, idempotencyKey: `share:${chatId}:${messageId}` }))
       }
     }
@@ -166,6 +180,19 @@ function makeNotificationTriggers({ db, engine, log = () => {} }) {
     const story = await get(`stories/${data.storyId}`)
     if (!story || !story.userId) return
     await engine.notify({ recipientUid: story.userId, type: 'story_like', actorUid: data.uid, data: { storyId: data.storyId } })
+  }
+
+  // A new quick reaction, or a changed emoji. The reaction document is
+  // client-written, so the story and its real owner are re-read here; the
+  // emoji is checked against the offered set (rules enforce it too).
+  const STORY_REACTIONS = ['❤️', '😂', '🔥', '😍', '👏']
+  async function onStoryReactionWritten({ before, after, params }) {
+    if (!after || !after.uid || !after.storyId || !STORY_REACTIONS.includes(after.emoji)) return
+    if (before && before.emoji === after.emoji) return
+    if (params && params.reactionId && params.reactionId !== `${after.storyId}_${after.uid}`) return
+    const story = await get(`stories/${after.storyId}`)
+    if (!story || !story.userId || story.userId === after.uid) return
+    await engine.notify({ recipientUid: story.userId, type: 'story_reaction', actorUid: after.uid, data: { storyId: after.storyId }, preview: after.emoji })
   }
 
   async function onStoryCommentCreated({ data, params }) {
@@ -308,7 +335,7 @@ function makeNotificationTriggers({ db, engine, log = () => {} }) {
 
   return {
     onPostWritten, onCommentWritten, onFollowCreated, onChatWritten, onMessageCreated,
-    onStoryLikeCreated, onStoryCommentCreated,
+    onStoryLikeCreated, onStoryCommentCreated, onStoryReactionWritten,
     onCallCreated, onCallUpdated, onGroupCallCreated, onGroupCallParticipantWritten, onGroupCallUpdated, expireStaleRings,
     onCommunityRequestDeleted, onCommunityMemberUpdated, onCommunityAnnouncementCreated,
     onBadgeEarned, onProgressUpdated

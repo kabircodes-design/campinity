@@ -70,6 +70,7 @@ function makeStoryCleanup({ db, bucket, now = () => Date.now(), log = () => {} }
           }
           out.views += await deleteQuery(db.collection('storyViews').where('storyId', '==', doc.id))
           out.likes += await deleteQuery(db.collection('storyLikes').where('storyId', '==', doc.id))
+          out.reactions = (out.reactions || 0) + await deleteQuery(db.collection('storyReactions').where('storyId', '==', doc.id))
           if (await deleteMedia(story)) out.files++
           await db.recursiveDelete(doc.ref) // story + comments subcollection
           out.deleted++

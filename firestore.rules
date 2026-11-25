@@ -452,9 +452,14 @@ service cloud.firestore {
       // verification or blocks — post comments aren't either today, so
       // this mirrors the existing, already-accepted precedent rather
       // than introducing a new, inconsistent restriction.
+      // Tightened (story interactions pass): comments were readable by any
+      // signed-in user, even for followers-only / close-friends stories or
+      // across a block. Now: only people who can see the story read them,
+      // and new comments only while the story is still active.
       match /comments/{commentId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid && notSuspended();
+        allow read: if isSignedIn() && storyVisibleToMe(storyId);
+        allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid && notSuspended() &&
+          storyVisibleToMe(storyId) && storyIsActive(storyId);
         allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
         allow update: if false;
       }
@@ -506,6 +511,14 @@ service cloud.firestore {
           !chatIsBlocked(request.auth.uid, story.userId));
     }
 
+    // An expired story can't receive new likes, reactions or comments.
+    // (Stories always carry expiresAt; documents without one are treated as
+    // active, as older tests/fixtures do.)
+    function storyIsActive(storyId) {
+      let story = get(/databases/$(database)/documents/stories/$(storyId)).data;
+      return !('expiresAt' in story) || story.expiresAt > request.time;
+    }
+
     // storyLikes/{storyId}_{uid} — WHO liked a story is private to the person
     // who liked it and the story's owner. Everyone else sees only the
     // server-maintained stories/{storyId}.likesCount. One like per person per
@@ -521,12 +534,50 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly(['storyId', 'uid', 'storyOwnerUid', 'createdAt']) &&
         exists(/databases/$(database)/documents/stories/$(request.resource.data.storyId)) &&
         storyVisibleToMe(request.resource.data.storyId) &&
+        storyIsActive(request.resource.data.storyId) &&
         (
           !('storyOwnerUid' in request.resource.data) ||
           request.resource.data.storyOwnerUid == get(/databases/$(database)/documents/stories/$(request.resource.data.storyId)).data.userId
         );
       allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
       allow update: if false;
+    }
+
+    // storyReactions/{storyId}_{uid} — one quick emoji reaction per person
+    // per story (deterministic id: a second create is refused; changing the
+    // emoji is an update of the same document). Private to the person who
+    // reacted and the story's owner. Only the five offered emoji; only on an
+    // active story you can see; never on your own story; storyOwnerUid must
+    // be the story's real owner. Notifications come from the server
+    // (notifyOnStoryReaction), never from the client.
+    function storyReactionEmoji(emoji) {
+      return emoji in ['❤️', '😂', '🔥', '😍', '👏'];
+    }
+    function canReactToStory(storyId, ownerUid) {
+      let story = get(/databases/$(database)/documents/stories/$(storyId)).data;
+      return story.userId == ownerUid && story.userId != request.auth.uid &&
+        storyVisibleToMe(storyId) && storyIsActive(storyId);
+    }
+    match /storyReactions/{reactionId} {
+      allow read: if isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        resource.data.storyOwnerUid == request.auth.uid
+      );
+      allow create: if isSignedIn() && notSuspended() &&
+        request.resource.data.uid == request.auth.uid &&
+        reactionId == request.resource.data.storyId + '_' + request.auth.uid &&
+        request.resource.data.keys().hasOnly(['storyId', 'uid', 'storyOwnerUid', 'emoji', 'createdAt', 'updatedAt']) &&
+        storyReactionEmoji(request.resource.data.emoji) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        canReactToStory(request.resource.data.storyId, request.resource.data.storyOwnerUid);
+      allow update: if isSignedIn() && notSuspended() &&
+        resource.data.uid == request.auth.uid &&
+        onlyChanged(['emoji', 'updatedAt']) &&
+        storyReactionEmoji(request.resource.data.emoji) &&
+        request.resource.data.updatedAt == request.time &&
+        canReactToStory(resource.data.storyId, resource.data.storyOwnerUid);
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
     }
 
     // usernames/{username} — reservation collection. Unchanged from the
@@ -711,6 +762,14 @@ service cloud.firestore {
           // No new messages into a 1:1 chat whose other person deleted their
           // account (deleteMyAccount marks deletedParticipants).
           get(/databases/$(database)/documents/chats/$(chatId)).data.get('deletedParticipants', []).size() == 0 &&
+          // ...nor while either person has blocked the other (story replies
+          // and every other 1:1 message). Creating a chat already refused
+          // blocked pairs; this closes sending into an EXISTING chat.
+          (
+            get(/databases/$(database)/documents/chats/$(chatId)).data.get('type', 'direct') == 'group' ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.participants.size() != 2 ||
+            !chatIsBlocked(get(/databases/$(database)/documents/chats/$(chatId)).data.participants[0], get(/databases/$(database)/documents/chats/$(chatId)).data.participants[1])
+          ) &&
           (
             get(/databases/$(database)/documents/chats/$(chatId)).data.status != 'pending' ||
             (

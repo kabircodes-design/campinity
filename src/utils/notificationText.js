@@ -33,6 +33,8 @@ export const NOTIFICATION_ICONS = {
   community_join_approved: 'Users',
   community_role_changed: 'ShieldCheck',
   story_like: 'Heart',
+  story_reaction: 'Smile',
+  story_reply: 'CornerUpLeft',
   story_comment: 'MessageCircle',
   call: 'Phone',
   group_call: 'Phone',
@@ -46,11 +48,11 @@ export const NOTIFICATION_ICONS = {
  * `category`; older ones are mapped from their type.
  */
 const TYPE_CATEGORY = {
-  like: 'likes', comment_like: 'likes', story_like: 'likes',
+  like: 'likes', comment_like: 'likes', story_like: 'likes', story_reaction: 'likes',
   comment: 'comments', reply: 'comments', story_comment: 'comments', pin: 'comments',
   mention: 'mentions',
   follow: 'follows', follow_back: 'follows',
-  message: 'messages', message_request: 'messages', message_request_accepted: 'messages', share: 'messages',
+  message: 'messages', story_reply: 'messages', message_request: 'messages', message_request_accepted: 'messages', share: 'messages',
   call: 'calls', group_call: 'calls', call_missed: 'calls', group_call_missed: 'calls',
   community_join_approved: 'communities', community_role_changed: 'communities', announcement: 'communities', invite: 'communities',
   marketplace_enquiry: 'marketplace',
@@ -141,6 +143,10 @@ export function getNotificationText(notification) {
       }
     case 'story_like':
       return { lead, action: 'liked your story', preview: null }
+    case 'story_reaction':
+      return { lead, action: 'reacted to your story', preview: notification.preview || null }
+    case 'story_reply':
+      return { lead: name, action: 'replied to your story', preview }
     case 'story_comment':
       return { lead: name, action: 'replied to your story', preview }
     case 'call':
@@ -198,7 +204,10 @@ export function getNotificationRoute(notification) {
       return n.itemId ? `/lost-found?item=${n.itemId}` : '/lost-found'
     case 'story_like':
     case 'story_comment':
+    case 'story_reaction':
       return '/home'
+    case 'story_reply':
+      return n.chatId ? `/messages/${n.chatId}` : '/messages'
     case 'share':
       if (n.entityType === 'post' && n.entityId) return `/post/${n.entityId}`
       return n.chatId ? `/messages/${n.chatId}` : null
