@@ -11,7 +11,7 @@ import {
   where
 } from 'firebase/firestore'
 import { db } from './firebase.js'
-import { RTC_CONFIG } from './callService.js'
+import { RTC_CONFIG, watchMyBlockedUids } from './callService.js'
 
 /**
  * WebRTC MESH signaling for group calls, over Firestore — same real
@@ -129,16 +129,24 @@ export function subscribeToGroupCall(callId, onData) {
  * that only ever returns a handful of documents per user.
  */
 export function subscribeToIncomingGroupCalls(uid, onData) {
+  // A group call started by someone I've blocked doesn't ring me in-app
+  // (the push ring already skips blocked pairs on the server).
+  let blocked = new Set()
+  let latest = []
+  const emit = () => onData(latest.filter((c) => !blocked.has(c.hostUid)))
+  const stopBlocks = watchMyBlockedUids(uid, (next) => { blocked = next; emit() })
   const q = query(collection(db, 'groupCalls'), where('participantUids', 'array-contains', uid))
-  return onSnapshot(q, (snap) => {
-    const calls = snap.docs
+  const stopCalls = onSnapshot(q, (snap) => {
+    latest = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((c) => c.status === 'ringing' || c.status === 'active')
-    onData(calls)
+    emit()
   }, (err) => {
     console.warn('[groupCalls] incoming listener failed', err?.code || err)
-    onData([])
+    latest = []
+    emit()
   })
+  return () => { stopCalls(); stopBlocks() }
 }
 
 export function subscribeToParticipants(callId, onData) {

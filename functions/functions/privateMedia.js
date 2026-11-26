@@ -110,7 +110,14 @@ function makePrivateMedia({ db, bucket, HttpsError, now = () => Date.now(), mode
     if (await isBlockedEitherWay(ctx, ctx.uid, owner)) return false
     const visibility = story.visibility || 'public'
     if (visibility === 'public') return true
-    if (visibility === 'followers') return (await ctx.get(`follows/${ctx.uid}_${owner}`)).exists
+    if (visibility === 'followers') {
+      // Phase 1 security fix (P0-4): the follow record's own fields must name
+      // this viewer and this owner — a record that merely exists under the
+      // expected id (e.g. one written before firestore.rules checked it) is
+      // not enough.
+      const follow = await ctx.get(`follows/${ctx.uid}_${owner}`)
+      return follow.exists && follow.data().followerId === ctx.uid && follow.data().followingId === owner
+    }
     if (visibility === 'closeFriends') return (await ctx.get(`users/${owner}/closeFriends/${ctx.uid}`)).exists
     return false
   }

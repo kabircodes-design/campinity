@@ -13,7 +13,7 @@ import {
   setDoc,
   where
 } from 'firebase/firestore'
-import { db } from '../firebase/firebase.js'
+import { auth, db } from '../firebase/firebase.js'
 import {
   XP_REWARDS,
   LEVEL_TIERS,
@@ -159,6 +159,7 @@ export async function awardXP(uid, activityType, { campusPoints = 0, reputationA
   }
 
   const entryRef = doc(collection(db, 'xpLog', uid, 'entries'))
+  const crossUser = Boolean(auth.currentUser?.uid) && auth.currentUser.uid !== uid
   let streakResult = null
   let leveledUp = false
   let newLevelValue = null
@@ -200,7 +201,21 @@ export async function awardXP(uid, activityType, { campusPoints = 0, reputationA
       streakResult = { streak: newStreak, reward: STREAK_REWARDS[newStreak] }
     }
 
-    transaction.set(
+    // Awarding XP to SOMEONE ELSE (like_received, comment_received,
+    // followed): firestore.rules only lets another user add to the XP-type
+    // fields — level, streak and badge count are the owner's alone, because
+    // the server turns changes to them into notifications. Their level is
+    // recomputed from XP on their own next award (and displays already
+    // derive the level from XP).
+    if (crossUser) {
+      leveledUp = false
+      streakResult = null
+      transaction.set(
+        progressDoc(uid),
+        { xp: newXP, campusPoints: newPoints, reputationScore: newReputation, contributionsCount: newContributions, updatedAt: serverTimestamp() },
+        { merge: true }
+      )
+    } else transaction.set(
       progressDoc(uid),
       {
         xp: newXP,

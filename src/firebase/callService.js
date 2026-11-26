@@ -168,10 +168,29 @@ export function subscribeToCall(callId, onData) {
   return onSnapshot(callDoc(callId), (snap) => onData(snap.exists() ? { id: snap.id, ...snap.data() } : null))
 }
 
+/**
+ * Calls the user's own block list changes (users/{uid}/blockedUsers is
+ * owner-readable). Used to drop incoming calls from people I've blocked —
+ * defence in depth: firestore.rules (Phase 1, P0-2) already refuses creating
+ * a call between two people where either has blocked the other.
+ */
+export function watchMyBlockedUids(uid, onChange) {
+  return onSnapshot(
+    collection(db, 'users', uid, 'blockedUsers'),
+    (snap) => onChange(new Set(snap.docs.map((d) => d.id))),
+    () => onChange(new Set())
+  )
+}
+
 /** Real-time "is someone calling me right now" — status stays 'ringing' until answered/declined/cancelled. */
 export function subscribeToIncomingCalls(uid, onData) {
+  let blocked = new Set()
+  let latest = []
+  const emit = () => onData(latest.filter((c) => !blocked.has(c.callerUid)))
+  const stopBlocks = watchMyBlockedUids(uid, (next) => { blocked = next; emit() })
   const q = query(collection(db, 'calls'), where('calleeUid', '==', uid), where('status', '==', 'ringing'))
-  return onSnapshot(q, (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+  const stopCalls = onSnapshot(q, (snap) => { latest = snap.docs.map((d) => ({ id: d.id, ...d.data() })); emit() })
+  return () => { stopCalls(); stopBlocks() }
 }
 
 export async function addCallerCandidate(callId, candidate) {

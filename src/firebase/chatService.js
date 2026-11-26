@@ -20,6 +20,7 @@ import {
   where,
   writeBatch
 } from 'firebase/firestore'
+import { getFunctions, httpsCallable } from 'firebase/functions'
 import { db, storage } from './firebase.js'
 import { ref, uploadBytes } from 'firebase/storage'
 import { checkIsFollowing, getUserProfile } from './profileService.js'
@@ -888,30 +889,18 @@ export async function createGroupChat(creatorUid, memberUids, groupName, groupAv
     throw new Error(`Select at least ${MIN_GROUP_MEMBERS - 1} other members to create a group.`)
   }
 
-  const chatRef = doc(collection(db, 'chats'))
-  await setDoc(chatRef, {
-    type: 'group',
-    participants,
-    admins: [creatorUid],
-    createdBy: creatorUid,
+  // Created by the server (createGroupChat callable), which refuses anyone
+  // blocked either way with the creator — firestore.rules no longer allows a
+  // client to create a group directly. Same document shape as before.
+  const { data } = await callGroupFunction('createGroupChat', {
+    memberUids: participants.filter((uid) => uid !== creatorUid),
     groupName: groupName.trim(),
-    groupAvatar,
-    pinnedBy: [],
-    mutedBy: [],
-    archivedBy: [],
-    lastMessage: '',
-    lastMessageAt: serverTimestamp(),
-    lastSenderId: null,
-    readBy: participants,
-    status: 'accepted',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
+    groupAvatar
   })
-
-  return chatRef.id
+  return data.chatId
 }
 
-/** Admin-only, matching the rules' admin-gated membership branch exactly. */
+/** Admin-only. Done by the server (addGroupMembers callable), which also refuses invitees blocked either way. */
 export async function addGroupMembers(chatId, requesterUid, newMemberUids) {
   const snap = await getDoc(chatDoc(chatId))
   if (!snap.exists()) throw new Error('This group no longer exists.')
@@ -919,8 +908,18 @@ export async function addGroupMembers(chatId, requesterUid, newMemberUids) {
   if (!(data.admins || []).includes(requesterUid)) {
     throw new Error('Only group admins can add members.')
   }
-  const nextParticipants = Array.from(new Set([...data.participants, ...newMemberUids]))
-  await updateDoc(chatDoc(chatId), { participants: nextParticipants, updatedAt: serverTimestamp() })
+  const { data: result } = await callGroupFunction('addGroupMembers', { chatId, memberUids: newMemberUids })
+  // Neutral wording: never reveal that someone has blocked the admin.
+  if (!result.added && result.skipped) throw new Error("This person can't be added to the group.")
+  return result
+}
+
+async function callGroupFunction(name, payload) {
+  try {
+    return await httpsCallable(getFunctions(), name)(payload)
+  } catch (err) {
+    throw new Error(err?.message && !/^internal$/i.test(err.message) ? err.message : 'Could not update the group. Please try again.')
+  }
 }
 
 /** Admin-only — a member cannot remove another member themselves, matching "cannot arbitrarily remove others." */

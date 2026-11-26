@@ -1,5 +1,5 @@
 import { collection, doc, getDoc, getDocs, increment, query, setDoc, serverTimestamp, updateDoc, where } from 'firebase/firestore'
-import { db } from '../firebase/firebase.js'
+import { auth, db } from '../firebase/firebase.js'
 import { BADGES } from './config.js'
 import { createBadgeNotification } from '../firebase/notificationService.js'
 import { progressDoc } from './xpService.js'
@@ -98,6 +98,11 @@ export async function getBadgeProgress(uid, badge, progressSnapshot) {
  */
 export async function checkAndAwardBadges(uid, progressSnapshot) {
   const newlyAwarded = []
+  // Only a user's own actions award their badges (firestore.rules: badges
+  // are owner-created, because each one triggers a "Badge unlocked"
+  // notification). Awards earned through someone else's action are picked
+  // up on the owner's own next check.
+  if (!auth.currentUser || auth.currentUser.uid !== uid) return newlyAwarded
 
   const checks = Object.entries(BADGES).filter(([, badge]) => badge.criteria?.type !== 'manual')
 

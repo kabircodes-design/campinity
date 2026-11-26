@@ -2722,6 +2722,23 @@ exports.deleteMyAccount = onCall({ region: 'us-central1', timeoutSeconds: 540, m
 //   onPrivateMediaFinalized  Storage trigger: strips the permanent download
 //                        token from every new chat/story/evidence upload
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+// Group chats (groupChats.js) — Phase 1 security fix (P0-2). Creating a
+// group and adding members happen here, with a block check (both ways)
+// between the inviter and every invitee; firestore.rules no longer lets a
+// client create a group or add members directly.
+// ---------------------------------------------------------------------
+let groupChatsInstance = null
+function groupChats() {
+  if (!groupChatsInstance) {
+    const { makeGroupChats } = require('./groupChats.js')
+    groupChatsInstance = makeGroupChats({ db: db(), FieldValue: require('firebase-admin/firestore').FieldValue, HttpsError })
+  }
+  return groupChatsInstance
+}
+exports.createGroupChat = onCall({ region: 'us-central1' }, (request) => groupChats().createGroup(request))
+exports.addGroupMembers = onCall({ region: 'us-central1' }, (request) => groupChats().addMembers(request))
+
 const PROJECT_ID = process.env.GCLOUD_PROJECT || (process.env.FIREBASE_CONFIG ? JSON.parse(process.env.FIREBASE_CONFIG).projectId : '')
 let privateMediaInstance = null
 function privateMedia() {

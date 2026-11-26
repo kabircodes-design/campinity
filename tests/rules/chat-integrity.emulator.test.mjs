@@ -57,9 +57,12 @@ describe('groups', () => {
   test('leaving and removing someone else in the same write is refused', () =>
     denied(updateDoc(doc(as('ben'), 'chats/grp'), { participants: ['ana', 'dee'] })))
   test('an ordinary member CAN leave', () => ok(updateDoc(doc(as('ben'), 'chats/grp'), { participants: ['ana', 'cy', 'dee'] })))
-  test('an admin can remove and add members', async () => {
+  // Phase 1 (P0-2): adding members now goes through the addGroupMembers
+  // callable, which checks blocks against every invitee — a client write can
+  // only remove (admins) or leave. Covered in phase1-security.emulator.test.mjs.
+  test('an admin can remove members; adding is server-only (block-checked callable)', async () => {
     await ok(updateDoc(doc(as('ana'), 'chats/grp'), { participants: ['ana', 'ben', 'dee'] }))
-    await ok(updateDoc(doc(as('ana'), 'chats/grp'), { participants: ['ana', 'ben', 'dee', 'eve'] }))
+    await denied(updateDoc(doc(as('ana'), 'chats/grp'), { participants: ['ana', 'ben', 'dee', 'eve'] }))
   })
   test('ordinary members still update the chat normally (last message, read state)', () =>
     ok(updateDoc(doc(as('ben'), 'chats/grp'), { lastMessage: 'hi', lastSenderId: 'ben', readBy: ['ben'] })))
