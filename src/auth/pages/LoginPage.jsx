@@ -18,6 +18,7 @@ import { getUserProfile } from '../utils/userProfile.js'
 import { resolveOnboardingRoute } from '../components/ProtectedRoute.jsx'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
 import { completeGoogleRedirect, googleSignInAvailable, routeAfterGoogleSignIn, signInWithGoogle } from '../utils/googleAuth.js'
+import GoogleSwitchConfirm, { GOOGLE_SWITCH_NOTICE, GOOGLE_SWITCH_NOTICE_TEXT, useGoogleAccountSwitch } from '../components/GoogleSwitchConfirm.jsx'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -32,10 +33,12 @@ export default function LoginPage() {
       : new URLSearchParams(location.search).get('reset') === '1'
         ? 'Password changed? Log in with your new password.'
         : ''
+  const googleSwitchNotice = noticeParam === GOOGLE_SWITCH_NOTICE ? GOOGLE_SWITCH_NOTICE_TEXT : ''
   const emailRef = useRef(null)
   const [rememberMe, setRememberMe] = useState(true)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [googleError, setGoogleError] = useState('')
+  const googleSwitch = useGoogleAccountSwitch('/login')
 
   const { values, fieldError, handleChange, handleBlur, handleSubmit, isValid, isSubmitting, submitError, submitSuccess } =
     useAuthForm({
@@ -101,6 +104,11 @@ export default function LoginPage() {
 
   const handleGoogle = async () => {
     if (googleLoading) return
+    // Phase 3.5: never open Google on top of a signed-in account; ask to sign out first.
+    if (googleSwitch.requiresSignOut()) {
+      setGoogleError('')
+      return
+    }
     setGoogleLoading(true)
     setGoogleError('')
     try {
@@ -136,15 +144,30 @@ export default function LoginPage() {
           {verifyNotice}
         </p>
       )}
+      {googleSwitchNotice && (
+        <p role="status" className="au-note au-note--info mb-5">
+          <Info className="w-4 h-4" aria-hidden="true" />
+          {googleSwitchNotice}
+        </p>
+      )}
       {googleSignInAvailable() ? (
         <>
-          <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
-            Continue with Google
-          </Button>
+          {googleSwitch.pendingEmail ? (
+            <GoogleSwitchConfirm
+              email={googleSwitch.pendingEmail}
+              busy={googleSwitch.busy}
+              onConfirm={googleSwitch.confirm}
+              onCancel={googleSwitch.cancel}
+            />
+          ) : (
+            <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
+              Continue with Google
+            </Button>
+          )}
 
-          {googleError && (
+          {(googleError || googleSwitch.error) && (
             <p role="alert" className="au-note au-note--error mt-3">
-              {googleError}
+              {googleError || googleSwitch.error}
             </p>
           )}
 

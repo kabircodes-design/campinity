@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth'
 import AuthLayout from '../components/AuthLayout.jsx'
 import Button from '../components/Button.jsx'
@@ -8,7 +8,7 @@ import PasswordInput from '../components/PasswordInput.jsx'
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter.jsx'
 import Divider from '../components/Divider.jsx'
 import GoogleGlyph from '../components/GoogleGlyph.jsx'
-import { CheckCircle2, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, Info, TriangleAlert } from 'lucide-react'
 import SignupCelebration from '../../components/SignupCelebration.jsx'
 import { useAuthForm } from '../hooks/useAuthForm.js'
 import { validateSignupForm } from '../validation/authValidation.js'
@@ -20,12 +20,16 @@ import { createInitialUserDoc } from '../utils/userProfile.js'
 import { sendVerificationEmail } from '../../firebase/emailVerificationService.js'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
 import { completeGoogleRedirect, googleSignInAvailable, routeAfterGoogleSignIn, signInWithGoogle } from '../utils/googleAuth.js'
+import GoogleSwitchConfirm, { GOOGLE_SWITCH_NOTICE, GOOGLE_SWITCH_NOTICE_TEXT, useGoogleAccountSwitch } from '../components/GoogleSwitchConfirm.jsx'
 
 export default function SignupPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const googleSwitchNotice = new URLSearchParams(location.search).get('notice') === GOOGLE_SWITCH_NOTICE ? GOOGLE_SWITCH_NOTICE_TEXT : ''
   const nameRef = useRef(null)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [googleError, setGoogleError] = useState('')
+  const googleSwitch = useGoogleAccountSwitch('/signup')
 
   const { values, fieldError, handleChange, handleBlur, handleSubmit, isValid, isSubmitting, submitError, submitSuccess } =
     useAuthForm({
@@ -119,6 +123,11 @@ export default function SignupPage() {
    */
   const handleGoogle = async () => {
     if (googleLoading) return
+    // Phase 3.5: never open Google on top of a signed-in account; ask to sign out first.
+    if (googleSwitch.requiresSignOut()) {
+      setGoogleError('')
+      return
+    }
     setGoogleLoading(true)
     setGoogleError('')
     try {
@@ -154,15 +163,30 @@ export default function SignupPage() {
           </>
         }
       >
+        {googleSwitchNotice && (
+          <p role="status" className="au-note au-note--info mb-5">
+            <Info className="w-4 h-4" aria-hidden="true" />
+            {googleSwitchNotice}
+          </p>
+        )}
         {googleSignInAvailable() && (
           <>
-            <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
-              Continue with Google
-            </Button>
+            {googleSwitch.pendingEmail ? (
+              <GoogleSwitchConfirm
+                email={googleSwitch.pendingEmail}
+                busy={googleSwitch.busy}
+                onConfirm={googleSwitch.confirm}
+                onCancel={googleSwitch.cancel}
+              />
+            ) : (
+              <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
+                Continue with Google
+              </Button>
+            )}
 
-            {googleError && (
+            {(googleError || googleSwitch.error) && (
               <p role="alert" className="au-note au-note--error mt-3">
-                {googleError}
+                {googleError || googleSwitch.error}
               </p>
             )}
 
