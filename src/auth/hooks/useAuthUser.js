@@ -6,6 +6,7 @@ import { HEARTBEAT_INTERVAL_MS, touchPresence } from '../../firebase/presenceSer
 import { primeAuthorCache } from '../../hooks/useAuthorEnrichment.js'
 import { syncAccountLocalData } from '../utils/accountLocalData.js'
 import { normalizeUserDoc } from '../../identity/identity.js'
+import { hardNavigate } from '../utils/hardNavigate.js'
 
 // Safety-net ceiling for profileSettled (see below) — bounds how long a
 // genuinely offline cold start with no cached profile data can hold the
@@ -54,7 +55,11 @@ const PROFILE_LISTENER_RETRIES = 4
  */
 export function useAuthUser() {
   const [user, setUser] = useState(null)
-  const [profile, setProfile] = useState(null)
+  // Phase 3 (account isolation): the profile is stored WITH the uid it belongs
+  // to and only exposed when that uid is the signed-in user's. A direct A → B
+  // switch therefore can never show A's profile while B is signed in — not
+  // even while B's listener is retrying after an error.
+  const [profileState, setProfileState] = useState({ uid: null, data: null })
   const [loading, setLoading] = useState(true)
   const [profileSettled, setProfileSettled] = useState(false)
 
@@ -63,12 +68,24 @@ export function useAuthUser() {
     let settleTimeout = null
     let retryTimer = null
     let authGeneration = 0
+    let lastUid = null
 
     const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      const nextUid = firebaseUser?.uid || null
+      // A DIRECT switch from one signed-in account to another inside a running
+      // page (e.g. another tab signed in as someone else — Firebase shares the
+      // session across tabs). Every in-app sign-in/sign-out path signs out first
+      // and reloads itself; this catches everything else: reload so nothing of
+      // the previous account survives in memory. /home routes any auth state
+      // to the right screen (login, verify-email, onboarding, home).
+      if (lastUid && nextUid && nextUid !== lastUid) hardNavigate('/home')
+      lastUid = nextUid
       // Before anything renders for this user: drop the previous account's
       // local drafts/search history/flags (sign-out or a different account).
-      syncAccountLocalData(firebaseUser?.uid || null)
+      syncAccountLocalData(nextUid)
       setUser(firebaseUser)
+      // Never carry a profile across accounts.
+      setProfileState((prev) => (prev.uid === nextUid ? prev : { uid: nextUid, data: null }))
 
       // Tear down any listener bound to the previous user's document
       // before attaching a new one (or none, on sign-out).
@@ -87,7 +104,7 @@ export function useAuthUser() {
       authGeneration++
 
       if (!firebaseUser) {
-        setProfile(null)
+        setProfileState({ uid: null, data: null })
         setLoading(false)
         setProfileSettled(true)
         return
@@ -101,10 +118,13 @@ export function useAuthUser() {
       unsubscribeProfile = onSnapshot(
         doc(db, 'users', firebaseUser.uid),
         (snap) => {
+          // A late callback from a listener that belonged to a previous account
+          // (or a superseded retry) must never write into this account's state.
+          if (generation !== authGeneration) return
           // normalizeUserDoc: onboarding stores the name as `fullName`; every
           // screen reads `displayName` (root cause of the "Student" label).
           const data = snap.exists() ? normalizeUserDoc(snap.data()) : null
-          setProfile(data)
+          setProfileState({ uid: firebaseUser.uid, data })
           setLoading(false)
           if (!snap.metadata.fromCache) {
             setProfileSettled(true)
@@ -142,7 +162,7 @@ export function useAuthUser() {
             }, 400 * 2 ** attempt)
             return
           }
-          setProfile(null)
+          setProfileState({ uid: firebaseUser.uid, data: null })
           setLoading(false)
           setProfileSettled(true)
         }
@@ -171,6 +191,7 @@ export function useAuthUser() {
   // while it's off, no heartbeat is written at all, so nothing about the
   // user's activity reaches Firestore. Waits for the profile to settle so
   // a user who turned it off never gets one stray write at startup.
+  const profile = user && profileState.uid === user.uid ? profileState.data : null
   const showActivity = profileSettled ? profile?.activityStatusVisible !== false : null
   useEffect(() => {
     if (!user?.uid || showActivity !== true) return undefined

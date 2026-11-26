@@ -1823,6 +1823,20 @@ exports.notifyOnBrandApplication = onDocumentWritten({ document: 'brandApplicati
   return marketplace().onBrandApplicationWritten({ before: snap(event.data && event.data.before), after: snap(event.data && event.data.after), params: event.params })
 })
 
+// Push-token ownership (Phase 3, account isolation): when an account registers
+// a phone's FCM token, any OTHER account's enabled record with the same token is
+// disabled, so a phone never receives a previous account's notifications.
+// Needs the devices.fcmToken collection-group index (firestore.indexes.json).
+let deviceOwnershipInstance = null
+exports.onDeviceTokenWritten = onDocumentWritten({ document: 'users/{uid}/devices/{deviceId}', region: 'us-central1', retry: true }, async (event) => {
+  if (!deviceOwnershipInstance) {
+    const { makeDeviceOwnership } = require('./deviceOwnership.js')
+    deviceOwnershipInstance = makeDeviceOwnership({ db: db(), FieldValue: require('firebase-admin/firestore').FieldValue, log: (m, d) => console.warn('[deviceOwnership]', m, d) })
+  }
+  const snap = (x) => (x && x.exists ? x.data() : null)
+  return deviceOwnershipInstance.onDeviceWritten({ before: snap(event.data && event.data.before), after: snap(event.data && event.data.after), params: event.params })
+})
+
 /**
  * =====================================================================
  * USER MODERATION STATUS — users/{uid}.moderationStatus, the same field

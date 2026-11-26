@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BadgeCheck, ExternalLink, FileText, Flag, History, ShoppingBag, Store, Users } from 'lucide-react'
 import { useAdminSession } from '../hooks/useAdminSession.jsx'
 import { callAdmin } from '../services/adminCallable.js'
@@ -29,6 +29,22 @@ const TABS = [
 const APP_STATUS_TONE = { draft: 'gray', submitted: 'blue', under_review: 'amber', approved: 'emerald', rejected: 'rose', suspended: 'rose' }
 const APP_STATUS_LABEL = { draft: 'Draft', submitted: 'Submitted', under_review: 'Under review', approved: 'Approved', rejected: 'Rejected', suspended: 'Suspended' }
 const MARKETPLACE_TARGETS = new Set(['product', 'brand', 'brandApplication', 'seller'])
+
+/**
+ * P1-6 (Phase 3): only the NEWEST request of a list may update it. Switching a
+ * filter quickly (e.g. Brand stores → Student sellers) used to let the slower,
+ * older response land last and replace the list — showing brands under
+ * Student sellers with a Suspend button that would act on the wrong record.
+ * Each load takes a ticket; a response whose ticket is no longer current is
+ * dropped.
+ */
+function useLatestRequest() {
+  const seq = useRef(0)
+  return useCallback(() => {
+    const ticket = ++seq.current
+    return () => ticket === seq.current
+  }, [])
+}
 
 function Tabs({ value, onChange }) {
   return (
@@ -95,14 +111,16 @@ function ListingsTab({ sessionToken, toast, onOpenReports }) {
   const [confirm, setConfirm] = useState(null)
   const [busy, setBusy] = useState(false)
 
+  const nextRequest = useLatestRequest()
   const load = useCallback(() => {
+    const isLatest = nextRequest()
     setLoading(true)
     setError('')
     callAdmin('adminListMarketplaceProducts', { sessionToken, pageSize: 60 })
-      .then((data) => setProducts(data?.products || []))
-      .catch((err) => setError(err?.message || 'Could not load marketplace listings.'))
-      .finally(() => setLoading(false))
-  }, [sessionToken])
+      .then((data) => { if (isLatest()) setProducts(data?.products || []) })
+      .catch((err) => { if (isLatest()) setError(err?.message || 'Could not load marketplace listings.') })
+      .finally(() => { if (isLatest()) setLoading(false) })
+  }, [sessionToken, nextRequest])
   useEffect(load, [load])
 
   const act = async () => {
@@ -231,13 +249,15 @@ function ApplicationDrawer({ sessionToken, uid, onClose, onChanged, toast }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const nextRequest = useLatestRequest()
   const load = useCallback(() => {
+    const isLatest = nextRequest()
     setError('')
     setData(null)
     callAdmin('adminGetBrandApplication', { sessionToken, uid })
-      .then(setData)
-      .catch((err) => setError(err?.message || 'Could not load this application.'))
-  }, [sessionToken, uid])
+      .then((d) => { if (isLatest()) setData(d) })
+      .catch((err) => { if (isLatest()) setError(err?.message || 'Could not load this application.') })
+  }, [sessionToken, uid, nextRequest])
   useEffect(() => { if (uid) load() }, [uid, load])
 
   const decide = async () => {
@@ -353,14 +373,17 @@ function ApplicationsTab({ sessionToken, toast }) {
   const [error, setError] = useState('')
   const [openUid, setOpenUid] = useState(null)
 
+  const nextRequest = useLatestRequest()
   const load = useCallback(() => {
+    const isLatest = nextRequest()
     setLoading(true)
     setError('')
+    setRows([]) // never show (or act on) the previous filter's rows while loading
     callAdmin('adminListBrandApplications', { sessionToken, status, pageSize: 100 })
-      .then((d) => setRows(d?.applications || []))
-      .catch((err) => setError(err?.message || 'Could not load brand applications.'))
-      .finally(() => setLoading(false))
-  }, [sessionToken, status])
+      .then((d) => { if (isLatest()) setRows(d?.applications || []) })
+      .catch((err) => { if (isLatest()) setError(err?.message || 'Could not load brand applications.') })
+      .finally(() => { if (isLatest()) setLoading(false) })
+  }, [sessionToken, status, nextRequest])
   useEffect(load, [load])
 
   return (
@@ -411,14 +434,17 @@ function SellersTab({ sessionToken, toast }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const nextRequest = useLatestRequest()
   const load = useCallback(() => {
+    const isLatest = nextRequest()
     setLoading(true)
     setError('')
+    setRows([]) // never show (or act on) the previous filter's rows while loading
     callAdmin('adminListMarketplaceSellers', { sessionToken, kind, status, pageSize: 100 })
-      .then((d) => setRows(d?.sellers || []))
-      .catch((err) => setError(err?.message || 'Could not load sellers.'))
-      .finally(() => setLoading(false))
-  }, [sessionToken, kind, status])
+      .then((d) => { if (isLatest()) setRows(d?.sellers || []) })
+      .catch((err) => { if (isLatest()) setError(err?.message || 'Could not load sellers.') })
+      .finally(() => { if (isLatest()) setLoading(false) })
+  }, [sessionToken, kind, status, nextRequest])
   useEffect(load, [load])
 
   const act = async () => {
@@ -497,21 +523,24 @@ function HistoryTab({ sessionToken }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  const nextRequest = useLatestRequest()
   const loadPage = useCallback(async (from = null) => {
+    const isLatest = nextRequest()
     setLoading(true)
     setError('')
     try {
       // The audit log is shared; keep only Marketplace targets.
       const d = await callAdmin('adminListAuditLog', { sessionToken, pageSize: 200, cursor: from || undefined })
+      if (!isLatest()) return
       const mine = (d?.entries || []).filter((e) => MARKETPLACE_TARGETS.has(e.targetType))
       setEntries((prev) => (from ? [...prev, ...mine] : mine))
       setCursor(d?.nextCursor || null)
     } catch (err) {
-      setError(err?.message || 'Could not load history.')
+      if (isLatest()) setError(err?.message || 'Could not load history.')
     } finally {
-      setLoading(false)
+      if (isLatest()) setLoading(false)
     }
-  }, [sessionToken])
+  }, [sessionToken, nextRequest])
   useEffect(() => { loadPage(null) }, [loadPage])
 
   if (error && !entries.length) return <ErrorState message={error} onRetry={() => loadPage(null)} />

@@ -51,7 +51,9 @@ describe('account-scoped local data', () => {
     expect(localStorage.getItem('campinity:lastAccountUid')).toBeNull()
     expect(localStorage.getItem('campinity:appearanceMode')).toBe('dark')
     expect(localStorage.getItem('campinity:themePack')).toBe('ocean')
-    expect(localStorage.getItem('campinity:recentEmojis')).toBe('["🔥"]')
+    // Phase 3: recent emojis are the previous account's usage, not a device
+    // preference — cleared with the rest of the account-scoped data.
+    expect(localStorage.getItem('campinity:recentEmojis')).toBeNull()
     expect(localStorage.getItem('campinity:deviceId')).toBe('dev-1')
   })
 

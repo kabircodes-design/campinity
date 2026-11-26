@@ -12,6 +12,8 @@ import { useAuthForm } from '../hooks/useAuthForm.js'
 import { validateLoginForm } from '../validation/authValidation.js'
 import { sanitizeEmail, sanitizePassword } from '../utils/sanitize.js'
 import { auth, googleProvider } from '../../firebase/firebase.js'
+import { endSession } from '../../firebase/accountService.js'
+import { hardNavigate } from '../utils/hardNavigate.js'
 import { getUserProfile } from '../utils/userProfile.js'
 import { resolveOnboardingRoute } from '../components/ProtectedRoute.jsx'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
@@ -22,7 +24,8 @@ export default function LoginPage() {
   const location = useLocation()
   // Arriving from an email-verification link opened without a session, or
   // back from Firebase's password-reset page ("Continue" -> /login?reset=1).
-  const verifyNotice = location.state?.emailJustVerified
+  const noticeParam = new URLSearchParams(location.search).get('notice')
+  const verifyNotice = location.state?.emailJustVerified || noticeParam === 'email-verified'
     ? 'Your email is verified. Log in to start using Campinity.'
     : location.state?.needsVerification
       ? 'Log in and we’ll help you get a fresh verification link.'
@@ -70,6 +73,15 @@ export default function LoginPage() {
     // makes it do something: local persistence survives closing the
     // browser entirely, session persistence clears when the tab/browser
     // closes. Must be set before signIn for it to apply to this session.
+    // Account isolation (Phase 3): if a DIFFERENT account is still signed in
+    // here (unverified or mid-onboarding — this page is shown to them), end
+    // its session properly first (push release, data cleanup, sign-out), and
+    // land the new account with a full page load instead of an in-app hop.
+    const previous = auth.currentUser
+    const switching = Boolean(previous) && (previous.email || '').toLowerCase() !== String(email).toLowerCase()
+    if (switching) await endSession()
+    const go = (to) => (switching ? hardNavigate(to) : navigate(to))
+
     await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence)
 
     const { user } = await signInWithEmailAndPassword(auth, email, password)
@@ -79,12 +91,12 @@ export default function LoginPage() {
     await user.reload()
 
     if (!auth.currentUser.emailVerified) {
-      navigate('/verify-email')
+      go('/verify-email')
       return
     }
 
     const profile = await getUserProfile(user.uid)
-    navigate(resolveOnboardingRoute(profile))
+    go(resolveOnboardingRoute(profile))
   })
 
   const handleGoogle = async () => {

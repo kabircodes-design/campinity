@@ -38,6 +38,15 @@ const waiting = new Map() // path -> [{ resolve, reject }]
 let timer = null
 let callableImpl = null
 
+/**
+ * Drops every short-lived URL minted for the signed-in account (Phase 3:
+ * called on sign-out by accountService.endSession, so the next account on
+ * this page never reuses one). Requests still in flight resolve normally.
+ */
+export function clearPrivateMediaCache() {
+  cache.clear()
+}
+
 /** Test hook: replace the server call. */
 export function __setPrivateMediaCallable(fn) {
   callableImpl = fn

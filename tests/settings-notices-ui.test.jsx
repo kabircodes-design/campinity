@@ -356,15 +356,17 @@ describe('Change email', () => {
     expect(JSON.stringify(m.calls)).not.toContain('"email":"new@example.test"')
     expect(localStorage.getItem('campinity:pendingEmailChange:u1')).toBeNull()
   })
-  test('session revoked by the email change → signed out and sent to log in', async () => {
-    m.auth.currentUser = mkUser({
-      reload: vi.fn(async () => {
-        throw fbErr('auth/user-token-expired')
+  test('session revoked by the email change → full sign-out and a full page load to log in (notice in the URL)', async () => {
+    await withHardNavigation(async (replaced) => {
+      m.auth.currentUser = mkUser({
+        reload: vi.fn(async () => {
+          throw fbErr('auth/user-token-expired')
+        })
       })
+      renderAt(<ChangeEmailPage />)
+      await waitFor(() => expect(replaced).toEqual(['/login?notice=email-verified']))
+      expect(m.calls).toContainEqual(['signOut'])
     })
-    renderAt(<ChangeEmailPage />)
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/login'))
-    expect(m.calls).toContainEqual(['signOut'])
   })
   test('Google-only accounts are told their email is managed by Google', () => {
     m.auth.currentUser = mkUser({ providerData: [{ providerId: 'google.com' }] })
@@ -373,6 +375,16 @@ describe('Change email', () => {
     expect(screen.queryByLabelText('Current password')).toBeNull()
   })
 })
+
+// Phase 3 (account isolation): sign-outs end with a FULL page load via
+// window.location.replace (accountService.logOut) — stubbed here.
+async function withHardNavigation(fn) {
+  const realLocation = window.location
+  const replaced = []
+  delete window.location
+  window.location = { ...realLocation, replace: (u) => replaced.push(u) }
+  try { await fn(replaced) } finally { window.location = realLocation }
+}
 
 describe('Account, Security and Help', () => {
   test('Account shows real account information and links to every real flow', () => {
@@ -386,8 +398,11 @@ describe('Account, Security and Help', () => {
     renderAt(<SecuritySettingsPage />)
     expect(screen.getAllByText('Not available yet')).toHaveLength(3)
     expect(screen.getByText('Verify your email to keep your account secure')).toBeTruthy()
-    fireEvent.click(screen.getByText('Log out of this device'))
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/login'))
+    await withHardNavigation(async (replaced) => {
+      fireEvent.click(screen.getByText('Log out of this device'))
+      await waitFor(() => expect(replaced).toEqual(['/login'])) // logOut(): full sign-out + full page load
+      expect(m.calls).toContainEqual(['signOut'])
+    })
   })
   test('Report a problem goes into the existing moderation pipeline', async () => {
     renderAt(<HelpSettingsPage />)

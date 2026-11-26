@@ -8,6 +8,9 @@ import {
 import { Capacitor } from '@capacitor/core'
 import { auth, googleProvider } from './firebase.js'
 import { disableDevice, getOrCreateDeviceId } from './deviceService.js'
+import { clearAccountLocalData } from '../auth/utils/accountLocalData.js'
+import { clearPrivateMediaCache } from '../media/privateMedia.jsx'
+import { hardNavigate } from '../auth/utils/hardNavigate.js'
 
 /**
  * Re-authenticates the current user with their password. Firebase
@@ -38,35 +41,54 @@ export async function changePassword(currentPassword, newPassword) {
 }
 
 /**
- * Real logout: signs out of Firebase Auth (this alone invalidates the
- * session everywhere ProtectedRoute checks it, since useAuthUser's
- * onSnapshot-backed listener reacts to the auth state change
- * immediately) and clears anything the app cached outside of React
- * state, such as recent searches.
+ * Ends the current account's session on this device WITHOUT navigating —
+ * the single place every sign-out goes through (Phase 3, account isolation):
  *
- * Phase 1 addition: on native, best-effort disable this device's push
- * registration BEFORE signOut(auth) — the devices subcollection rule
- * is owner-only (isOwner(uid) needs request.auth.uid to still equal
- * uid at write time), so this has to happen while still authenticated,
- * not after. Never blocks or fails logout itself: any error here is
- * swallowed, exactly like the existing localStorage cleanup above it.
+ *  1. Release this device's push registration (native) while still signed in:
+ *     the devices subcollection rule is owner-only, so it has to happen before
+ *     signOut. Best effort — never blocks signing out. (The server also
+ *     re-owns the token when the next account registers it: deviceOwnership.js.)
+ *  2. Clear every account-scoped local/session key (drafts, searches, recent
+ *     emojis, prompts, flags…) — accountLocalData.js keeps only device-level
+ *     preferences.
+ *  3. Drop in-memory short-lived media URLs minted for this account.
+ *  4. Sign out of Firebase Auth.
+ *
+ * Callers that stay on the page use this directly (signing in a different
+ * account from the login/signup pages); everything else uses logOut().
  */
-export async function logOut() {
-  try {
-    window.localStorage.removeItem('campinity:recentSearches')
-  } catch {
-    // Storage unavailable — not fatal, sign-out still proceeds.
-  }
-  if (Capacitor.isNativePlatform() && auth.currentUser) {
+export async function endSession() {
+  const uid = auth.currentUser?.uid || null
+  if (uid && Capacitor.isNativePlatform()) {
     try {
-      await disableDevice(auth.currentUser.uid, getOrCreateDeviceId())
+      await disableDevice(uid, getOrCreateDeviceId())
     } catch {
-      // Never block logout on this — the device doc simply stays
-      // enabled until the next successful disable/re-register.
+      // Never block sign-out on this (offline, record already gone, …).
     }
+  }
+  clearAccountLocalData()
+  try {
+    clearPrivateMediaCache()
+  } catch {
+    // not fatal
   }
   await signOut(auth)
 }
+
+/**
+ * Full sign-out: endSession(), then a HARD reload to `to` (default /login),
+ * so nothing from the previous account — mounted components, listeners,
+ * in-flight requests, in-memory caches — survives into the next session.
+ * `notice` travels as ?notice=… because a reload drops router state.
+ * Used by every sign-out path: Settings, Security, "use a different email",
+ * a forced sign-out after an email change, and account deletion.
+ */
+export async function logOut({ to = '/login', notice = '' } = {}) {
+  await endSession()
+  hardNavigate(notice ? `${to}${to.includes('?') ? '&' : '?'}notice=${encodeURIComponent(notice)}` : to)
+}
+
+export { hardNavigate }
 
 /**
  * True when the account can confirm with a password (email/password
@@ -123,10 +145,13 @@ export async function deleteAccount(password) {
 
   // 3. The Auth account no longer exists on the server; end the local session.
   try {
-    window.localStorage.removeItem('campinity:recentSearches')
+    // Account-scoped data, plus the theme choice (deleting the account also
+    // resets this device to defaults, as before).
     window.localStorage.removeItem('campinity:theme')
   } catch {
     // Storage unavailable — not fatal.
   }
-  await signOut(auth).catch(() => {})
+  // Same cleanup as every other sign-out (device release is a no-op once the
+  // server deleted the record). The caller then hard-navigates (hardNavigate).
+  await endSession().catch(() => {})
 }

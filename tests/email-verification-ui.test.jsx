@@ -225,11 +225,23 @@ describe('inbox screen (pending verification)', () => {
     await waitFor(() => expect(where()).toBe('/campus-verification'))
   })
 
-  test('"Use a different email" signs out and returns to signup', async () => {
-    m.auth.currentUser = mkUser()
-    renderAt('/verify-email')
-    fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }))
-    await waitFor(() => expect(where()).toBe('/signup'))
+  // Phase 3 (account isolation): a different email is a different account, so
+  // this is the full sign-out (logOut) and a FULL page load to /signup — not an
+  // in-app navigation that could carry the previous account's state along.
+  test('"Use a different email" signs out and returns to signup with a full page load', async () => {
+    const realLocation = window.location
+    const replaced = []
+    delete window.location
+    window.location = { ...realLocation, replace: (u) => replaced.push(u) }
+    try {
+      m.auth.currentUser = mkUser()
+      renderAt('/verify-email')
+      fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }))
+      await waitFor(() => expect(replaced).toEqual(['/signup']))
+      expect(m.calls.some((c) => c[0] === 'signOut')).toBe(true)
+    } finally {
+      window.location = realLocation
+    }
   })
 })
 

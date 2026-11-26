@@ -55,6 +55,10 @@ export const auth = getAuth(app);
 export const db = USE_EMULATORS ? initializeFirestore(app, { experimentalForceLongPolling: true }) : getFirestore(app);
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
+// Always show Google's account chooser: without it, a browser already signed
+// in to a Google account can silently reuse it when someone means to sign in
+// (or sign up) with a DIFFERENT account. (Phase 3, account isolation.)
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // LOCAL TEST ENVIRONMENT ONLY — Firebase Emulator Suite (tests/e2e/).
 // Active only in a dev build (never in `vite build` output) AND only when

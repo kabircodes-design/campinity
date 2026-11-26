@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { EmailAuthProvider, reauthenticateWithCredential, signOut, verifyBeforeUpdateEmail } from 'firebase/auth'
+import { EmailAuthProvider, reauthenticateWithCredential, verifyBeforeUpdateEmail } from 'firebase/auth'
 import { deleteField, doc, getDoc, updateDoc } from 'firebase/firestore'
 import { BadgeCheck, MailWarning } from 'lucide-react'
 import SettingsPageShell, { Notice, SectionLabel, fieldCls, primaryBtn } from '../components/settings/SettingsPageShell.jsx'
 import { auth, db } from '../firebase/firebase.js'
+import { logOut } from '../firebase/accountService.js'
 
 /**
  * Change email — Firebase Auth's secure flow:
@@ -83,8 +84,8 @@ export default function ChangeEmailPage() {
       // Firebase ends existing sessions when the email changes on another device.
       if (['auth/user-token-expired', 'auth/user-disabled', 'auth/user-not-found', 'auth/invalid-user-token'].includes(err?.code)) {
         writePending(u.uid, null)
-        await signOut(auth).catch(() => {})
-        navigate('/login', { replace: true, state: { emailJustVerified: true } })
+        // Full sign-out + hard reload; the notice travels in the URL (?notice=).
+        await logOut({ to: '/login', notice: 'email-verified' }).catch(() => {})
       }
       return
     }

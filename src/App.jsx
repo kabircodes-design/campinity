@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import LandingPage from './pages/LandingPage.jsx'
 import ProtectedRoute, { AppNavigationLoader, PublicRoute, RootRoute } from './auth/components/ProtectedRoute.jsx'
 import AppShell from './components/AppShell.jsx'
+import { useAuth } from './context/AuthContext.jsx'
 import { useDeviceRegistration } from './hooks/useDeviceRegistration.js'
 import { usePushNotificationTapHandler } from './hooks/usePushNotificationTapHandler.js'
 import { useAndroidBackButton } from './navigation/useAndroidBackButton.js'
@@ -35,6 +36,16 @@ const ComingSoon = lazy(() => import('./pages/ComingSoon.jsx'))
 // including real brand names). They must never render for real users, so
 // production builds show an honest "not available yet" page instead.
 const ADS_PROTOTYPE_ENABLED = import.meta.env.DEV || import.meta.env.VITE_ENABLE_ADS_PROTOTYPE === 'true'
+// Account isolation (Phase 3): the authenticated shell — and every page nested
+// in it — is keyed on the signed-in uid, so if the account ever changed under a
+// mounted shell, everything inside remounts instead of reusing state,
+// listeners or in-flight requests that belonged to the previous account.
+// (Defence in depth: sign-out and account switches also do a full reload.)
+function AccountScopedShell() {
+  const { user } = useAuth()
+  return <AppShell key={user?.uid || 'signed-out'} />
+}
+
 function AdsUnavailable() {
   return <ComingSoon title="Campinity Ads is coming soon" message="Promoting listings and campus businesses isn't available yet." />
 }
@@ -214,7 +225,7 @@ export default function App() {
             deliberately excluded — RadarPage.jsx is architected as its
             own full-screen takeover (its own back button, no sidebar
             usage at all even before this pass), not a shell-nested tab. */}
-        <Route element={<ProtectedRoute stage="home"><AppShell /></ProtectedRoute>}>
+        <Route element={<ProtectedRoute stage="home"><AccountScopedShell /></ProtectedRoute>}>
           <Route path="/home" element={<HomePage />} />
           <Route path="/communities" element={<CommunitiesHubPage />} />
           {/* Community 2.0: moved inside the shared AppShell (was its own

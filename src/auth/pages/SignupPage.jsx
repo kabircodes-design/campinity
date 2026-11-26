@@ -14,6 +14,8 @@ import { useAuthForm } from '../hooks/useAuthForm.js'
 import { validateSignupForm } from '../validation/authValidation.js'
 import { sanitizeEmail, sanitizePassword, sanitizeText } from '../utils/sanitize.js'
 import { auth, googleProvider } from '../../firebase/firebase.js'
+import { endSession } from '../../firebase/accountService.js'
+import { hardNavigate } from '../utils/hardNavigate.js'
 import { createInitialUserDoc } from '../utils/userProfile.js'
 import { sendVerificationEmail } from '../../firebase/emailVerificationService.js'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
@@ -62,6 +64,12 @@ export default function SignupPage() {
   }, [])
 
   const onSubmit = handleSubmit(async ({ fullName, email, password }) => {
+    // Account isolation (Phase 3): a new account is always a different account.
+    // If someone is still signed in here (unverified or mid-onboarding), end
+    // that session properly first, and continue with a full page load.
+    const switching = Boolean(auth.currentUser)
+    if (switching) await endSession()
+
     // 1. Create the Firebase Auth account.
     const { user } = await createUserWithEmailAndPassword(auth, email, password)
 
@@ -95,6 +103,11 @@ export default function SignupPage() {
     }
 
     // 4. Navigate to the verification step.
+    if (switching) {
+      // A reload drops router state; the verify page offers (re)sending.
+      hardNavigate('/verify-email')
+      return
+    }
     navigate('/verify-email', { state: { verificationSent, sendError, resendAvailableInSeconds } })
   })
 

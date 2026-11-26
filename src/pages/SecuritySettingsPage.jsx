@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { signOut } from 'firebase/auth'
 import { BadgeCheck, Clock, KeyRound, LogOut, Mail, MailWarning, ShieldCheck, Smartphone } from 'lucide-react'
 import SettingsItem from '../components/SettingsItem.jsx'
 import SettingsPageShell, { SectionLabel } from '../components/settings/SettingsPageShell.jsx'
 import { auth } from '../firebase/firebase.js'
+import { logOut } from '../firebase/accountService.js'
 
 /**
  * Security — real actions only: password change (reauth + updatePassword),
@@ -22,10 +22,15 @@ export default function SecuritySettingsPage() {
   const usesPassword = Boolean(user?.providerData?.some((p) => p.providerId === 'password'))
   const [signingOut, setSigningOut] = useState(false)
 
+  // The one sign-out path (releases this device's push registration, clears
+  // account data, signs out, hard-reloads to /login).
   const logout = async () => {
     setSigningOut(true)
-    await signOut(auth).catch(() => {})
-    navigate('/login', { replace: true })
+    try {
+      await logOut()
+    } catch {
+      setSigningOut(false)
+    }
   }
 
   return (

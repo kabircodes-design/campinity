@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { signOut } from 'firebase/auth'
 import { CheckCircle2, Clock3, Inbox, Loader2, MailCheck, RefreshCw, ShieldAlert, TriangleAlert, WifiOff, XCircle } from 'lucide-react'
 import AuthLayout from '../components/AuthLayout.jsx'
 import Button from '../components/Button.jsx'
 import { auth } from '../../firebase/firebase.js'
+import { logOut } from '../../firebase/accountService.js'
 import { resolveOnboardingRoute } from '../components/ProtectedRoute.jsx'
 import { ensureUserDoc } from '../utils/userProfile.js'
 import {
@@ -374,8 +374,9 @@ function WaitingView() {
     try {
       if (uid) sessionStorage.removeItem(COOLDOWN_KEY(uid))
     } catch {}
-    await signOut(auth).catch(() => {})
-    navigate('/signup', { replace: true })
+    // Signing up with a different email = a different account: the full
+    // sign-out (push release, data cleanup, hard reload) — never an in-app hop.
+    await logOut({ to: '/signup' }).catch(() => {})
   }
 
   const sendLabel = sentThisVisit || arrivedState === false ? 'Resend email' : 'Send verification email'

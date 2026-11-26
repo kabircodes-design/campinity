@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft } from 'lucide-react'
-import { accountUsesPassword, deleteAccount } from '../firebase/accountService.js'
+import { accountUsesPassword, deleteAccount, hardNavigate } from '../firebase/accountService.js'
 
 const CONFIRM_PHRASE = 'DELETE'
 
@@ -25,7 +25,8 @@ export default function DeleteAccountPage() {
     setIsDeleting(true)
     try {
       await deleteAccount(password)
-      navigate('/login', { replace: true })
+      // Full page load: nothing of the deleted account stays in memory.
+      hardNavigate('/login')
     } catch (err) {
       if (err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential') {
         setError('That password is incorrect.')
