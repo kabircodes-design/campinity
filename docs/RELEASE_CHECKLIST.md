@@ -4,7 +4,7 @@ Every step that touches GitHub, Vercel, Google Cloud IAM or the `campinity-app` 
 
 ## 0. State of the branch
 
-- Worktree `campinity-ui-restore`, branch **`feature/premium-website`** (built on `release/approved-ui`), many commits ahead of `main` (`git log --oneline main..HEAD`). **Nothing pushed.** The Phase 1 (security) and Phase 3 (account isolation) changes are **uncommitted** in the worktree and need review and a commit before any release.
+- Worktree `campinity-ui-restore`, branch **`feature/premium-website`** (built on `release/approved-ui`), many commits ahead of `main` (`git log --oneline main..HEAD`). **Nothing pushed.** The Phase 1 (security), Phase 3 (account isolation) and Phase 3.5 (hardening) changes are **committed locally** as separate commits (`93f8edc`, `1de0f4e`, `bd24be2`), followed by a documentation-only commit with the audit and phase reports. All of them still need review, a push and the deploy below.
 - **Production runs `main`, which lacks the account-switch fixes** (account-scoped local data cleanup, profile-listener retry, identity resolver) and everything from Phases 1 and 3. On a shared phone, users can see a previous account's draft and receive a previous account's pushes (`docs/PHASE_2_INVESTIGATION_REPORT.md` §4). These fixes ship with this release.
 - Reports: `docs/AUDIT_REPORT_2026-11-26.md`, `docs/PHASE_1_SECURITY_FIX_REPORT.md`, `docs/PHASE_2_INVESTIGATION_REPORT.md`, `docs/PHASE_3_REPORT.md`, `docs/MARKETPLACE.md`.
 - The original folder `campinity/` is not part of this release.
@@ -157,7 +157,12 @@ App Check (`APP_CHECK_ROLLOUT.md`), backups/PITR (`BACKUP_RECOVERY_PLAN.md`), TU
    3. B signs in on the same phone → `users/B/devices/{id}` is enabled with the **same** token. If A's record was still enabled, it's now `enabled: false, disabledReason: token-reassigned` (`onDeviceTokenWritten` log: `token reassigned`).
    4. From a third account, like A's post → **no** push on the phone. Like B's post → the push arrives.
    5. B never sees A's draft, recent searches, emojis or notification-prompt choice.
-   6. Web: "Continue with Google" always shows Google's account chooser.
+   6. Web, Google sign-in (Phase 3.5):
+      1. Signed out: "Continue with Google" opens Google's account chooser (`prompt: select_account`), never a silent sign-in to the last Google account.
+      2. With an unverified or not-yet-onboarded account still signed in on the login or signup page, "Continue with Google" does **not** open Google. It shows "Sign out to continue with Google", naming that account.
+      3. **Cancel** → nothing changes; that account stays signed in.
+      4. **Sign out and continue** → the page reloads signed out with the notice "You've been signed out…". The previous account's draft and recent searches are gone, and the next "Continue with Google" opens the account chooser.
+      5. Close the Google popup → an error message appears, nobody is signed in, and the page doesn't move.
 9. **Groups (Phase 1):** creating a group and adding a member from the app works; a direct client write can't create a group (rules).
 10. **Marketplace:** student listing → enquiry → brand application → Admin approval (`docs/MARKETPLACE.md`).
 
