@@ -209,6 +209,14 @@ service firebase.storage {
       allow delete: if isOwner(uid);
     }
 
+    // communityIcons/{communityId}/{file} — Community / Club profile pictures
+    // published by the server after manual Admin review (photoReview.js).
+    // Same visibility as the community's other images; no client writes.
+    match /communityIcons/{communityId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
     // communities/{communityId}/{kind}-{file} — communityService.js.
     // Verification-gated (matches communities/{communityId}'s create
     // rule) — full owner/admin precision for an EXISTING community's
@@ -219,7 +227,9 @@ service firebase.storage {
     // admin on a community in the first place.
     match /communities/{communityId}/{fileName} {
       allow read: if isSignedIn();
-      allow create, update: if isVerified() && isCommunityManager(communityId) && fileOk(15);
+      // Cover images only: the square profile picture (icon) goes through
+      // manual Admin review and is published by the server to communityIcons/.
+      allow create, update: if isVerified() && isCommunityManager(communityId) && fileOk(15) && fileName.matches('cover-.*');
       allow delete: if isCommunityManager(communityId);
     }
 

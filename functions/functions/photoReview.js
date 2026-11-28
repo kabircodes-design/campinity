@@ -22,11 +22,41 @@
  * Collections (server-written only; firestore.rules lets students READ only
  * their own): profilePhotoSubmissions/{id} (full history for the Admin) and
  * profilePhotoStatus/{uid}_{target} (the student's current status).
+ *
+ * ENTITY PICTURES (final product pass): the same review also covers the
+ * square profile picture of a Community / Club (target 'communityIcon';
+ * clubs are communities with type 'official_club') and of a Group chat
+ * (target 'groupAvatar'). Differences from a student's own photo:
+ *  - data.entityId names the community / group; the submitter must be its
+ *    manager (community: ownerId or admins; group: an admin who is still a
+ *    participant) and not suspended — checked at submit AND again at approval
+ *    (a demoted submitter's picture is not published).
+ *  - One pending picture per ENTITY (any manager's new one replaces it).
+ *    Status: {communities|chats}/{entityId}/photoReview/status (readable by the
+ *    community's managers / the group's members, never writable by clients).
+ *    Kept under the entity so the rules can authorize a read from the path even
+ *    before the document exists: a listen on a missing doc must read as "no
+ *    status", never be DENIED — repeated denied listens tripped the Firestore
+ *    SDK's INTERNAL ASSERTION (ID ca9/b815) on the Galaxy A15 and blanked the app.
+ *  - Until an Admin approves, the entity keeps its current approved picture
+ *    (or the default avatar); a rejected or cancelled picture never replaces it.
+ *  - Approve publishes: community -> communityIcons/{id}/... (download-token
+ *    URL, same visibility as the old communities/{id}/ files) into
+ *    community.icon; group -> chatMedia/{chatId}/{submitterUid}/... (private
+ *    chat media, only members can read it) into chat.groupAvatar. Clients can
+ *    no longer set either field to anything but '' (remove) — firestore.rules.
  */
 const QUARANTINE_PREFIX = 'quarantine/profilePhotos/'
 const REVIEW_PREFIX = 'photoReviews/'
 const FINAL_PREFIX = 'campusAvatars/'
-const TARGETS = ['photo', 'campusAvatar']
+const USER_TARGETS = ['photo', 'campusAvatar']
+const ENTITY_TARGETS = {
+  communityIcon: { kind: 'community', collection: 'communities', field: 'icon' },
+  groupAvatar: { kind: 'group', collection: 'chats', field: 'groupAvatar' }
+}
+const TARGETS = [...USER_TARGETS, ...Object.keys(ENTITY_TARGETS)]
+const COMMUNITY_FINAL_PREFIX = 'communityIcons/'
+const ENTITY_ID = /^[A-Za-z0-9_-]{1,128}$/
 const STATUSES = ['pending', 'approved', 'rejected', 'cancelled']
 const MAX_BYTES = 10 * 1024 * 1024
 const IMAGE_TYPES = /^image\/(jpeg|jpg|png|webp|heic|heif|gif)$/i
@@ -36,7 +66,35 @@ const REASON_MAX = 300
 
 function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, storageHost = 'https://firebasestorage.googleapis.com', randomUUID = () => require('crypto').randomUUID(), now = () => Date.now(), log = console }) {
   const subs = () => db.collection('profilePhotoSubmissions')
-  const statusRef = (uid, target) => db.collection('profilePhotoStatus').doc(`${uid}_${target}`)
+  const isEntity = (target) => Boolean(ENTITY_TARGETS[target])
+  const userStatusRef = (uid, target) => db.collection('profilePhotoStatus').doc(`${uid}_${target}`)
+  const entityStatusRef = (target, entityId) => db.collection(ENTITY_TARGETS[target].collection).doc(entityId).collection('photoReview').doc('status')
+  // The current-status document for a submission (or a would-be submission).
+  const statusRef = (uid, target, entityId) => (isEntity(target) ? entityStatusRef(target, entityId) : userStatusRef(uid, target))
+  const cleanEntityId = (target, id) => {
+    if (!isEntity(target)) return null
+    if (typeof id !== 'string' || !ENTITY_ID.test(id)) throw fail('invalid-argument', 'Missing community or group.')
+    return id
+  }
+  /**
+   * The entity and whether `uid` may manage its picture. Reads inside a
+   * transaction when `tx` is given. Never invents roles: community managers
+   * are its ownerId + admins (storage.rules isCommunityManager); group
+   * managers are the chat's admins who are still participants. A suspended
+   * account manages nothing (firestore.rules notSuspended).
+   */
+  async function managedEntity(target, entityId, uid, tx) {
+    const ref = db.collection(ENTITY_TARGETS[target].collection).doc(entityId)
+    const userRef = db.collection('users').doc(uid)
+    const [snap, userSnap] = tx ? [await tx.get(ref), await tx.get(userRef)] : await Promise.all([ref.get(), userRef.get()])
+    if (!snap.exists) return { exists: false }
+    const d = snap.data()
+    if (userSnap.exists && userSnap.data().moderationStatus === 'suspended') return { exists: true, allowed: false, ref, data: d }
+    const allowed = target === 'communityIcon'
+      ? d.ownerId === uid || (Array.isArray(d.admins) && d.admins.includes(uid))
+      : d.type === 'group' && Array.isArray(d.admins) && d.admins.includes(uid) && Array.isArray(d.participants) && d.participants.includes(uid)
+    return { exists: true, allowed, ref, data: d }
+  }
   const fail = (code, msg, details) => new HttpsError(code, msg, details)
   const cleanTarget = (t) => {
     const target = t === undefined ? 'photo' : t
@@ -51,9 +109,15 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
     if (!uid) throw fail('unauthenticated', 'You need to be signed in.')
     const { quarantinePath } = (request && request.data) || {}
     const target = cleanTarget(request && request.data && request.data.target)
+    const entityId = cleanEntityId(target, request && request.data && request.data.entityId)
     if (typeof quarantinePath !== 'string' || !quarantinePath.startsWith(`${QUARANTINE_PREFIX}${uid}/`) ||
         quarantinePath.includes('..') || quarantinePath.slice(`${QUARANTINE_PREFIX}${uid}/`.length).includes('/')) {
       throw fail('permission-denied', "That file doesn't belong to you.")
+    }
+    if (entityId) {
+      const e = await managedEntity(target, entityId, uid)
+      if (!e.exists) throw fail('not-found', target === 'groupAvatar' ? 'This group no longer exists.' : 'This community no longer exists.')
+      if (!e.allowed) throw fail('permission-denied', target === 'groupAvatar' ? 'Only group admins can change the group photo.' : 'Only the owner or an admin can change this picture.')
     }
     if (limiter && limits) await limiter.consume(`photoModeration_${uid}`, limits.photoModeration)
 
@@ -73,15 +137,16 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
 
     let replacedPath = null
     await db.runTransaction(async (tx) => {
-      const st = await tx.get(statusRef(uid, target))
+      const st = await tx.get(statusRef(uid, target, entityId))
       const prevId = st.exists && st.data().status === 'pending' ? st.data().submissionId : null
       const prev = prevId ? await tx.get(subs().doc(prevId)) : null
       if (prev && prev.exists && prev.data().status === 'pending') {
         tx.update(prev.ref, { status: 'cancelled', cancelReason: 'replaced', closedAt: FieldValue.serverTimestamp() })
         replacedPath = prev.data().reviewPath
       }
-      tx.set(subRef, { uid, target, status: 'pending', reviewPath, contentType, size, createdAt: FieldValue.serverTimestamp() })
-      tx.set(statusRef(uid, target), { uid, target, status: 'pending', submissionId: subRef.id, rejectionReason: null, updatedAt: FieldValue.serverTimestamp() })
+      const entity = entityId ? { entityKind: ENTITY_TARGETS[target].kind, entityId } : {}
+      tx.set(subRef, { uid, target, ...entity, status: 'pending', reviewPath, contentType, size, createdAt: FieldValue.serverTimestamp() })
+      tx.set(statusRef(uid, target, entityId), { uid, target, ...entity, status: 'pending', submissionId: subRef.id, rejectionReason: null, updatedAt: FieldValue.serverTimestamp() })
     })
     if (replacedPath) await safeDelete(replacedPath)
     return { submissionId: subRef.id, status: 'pending' }
@@ -91,15 +156,22 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
     const uid = request && request.auth && request.auth.uid
     if (!uid) throw fail('unauthenticated', 'You need to be signed in.')
     const target = cleanTarget(request && request.data && request.data.target)
+    const entityId = cleanEntityId(target, request && request.data && request.data.entityId)
+    if (entityId) {
+      // any current manager may withdraw the entity's pending picture
+      const e = await managedEntity(target, entityId, uid)
+      if (!e.exists || !e.allowed) throw fail('permission-denied', 'Only a manager can withdraw this picture.')
+    }
     let removePath = null
     const result = await db.runTransaction(async (tx) => {
-      const st = await tx.get(statusRef(uid, target))
+      const st = await tx.get(statusRef(uid, target, entityId))
       if (!st.exists || st.data().status !== 'pending') return { status: st.exists ? st.data().status : 'none' }
       const sub = await tx.get(subs().doc(st.data().submissionId))
-      if (!sub.exists || sub.data().uid !== uid) return { status: 'none' }
+      const mine = entityId ? sub.exists && sub.data().entityId === entityId && sub.data().target === target : sub.exists && sub.data().uid === uid
+      if (!mine) return { status: 'none' }
       if (sub.data().status !== 'pending') throw fail('failed-precondition', 'This photo is being reviewed right now. Try again in a moment.')
       tx.update(sub.ref, { status: 'cancelled', cancelReason: 'by-user', closedAt: FieldValue.serverTimestamp() })
-      tx.set(statusRef(uid, target), { status: 'cancelled', rejectionReason: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+      tx.set(statusRef(uid, target, entityId), { status: 'cancelled', rejectionReason: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
       removePath = sub.data().reviewPath
       return { status: 'cancelled' }
     })
@@ -117,6 +189,14 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
       const s = d.data()
       const u = await db.collection('users').doc(s.uid).get()
       const p = u.exists ? u.data() : {}
+      let entity = null
+      if (isEntity(s.target) && s.entityId) {
+        const e = await db.collection(ENTITY_TARGETS[s.target].collection).doc(s.entityId).get()
+        const ed = e.exists ? e.data() : {}
+        entity = s.target === 'communityIcon'
+          ? { kind: ed.type === 'official_club' ? 'club' : 'community', id: s.entityId, exists: e.exists, name: ed.name || '', handle: ed.handle || '', privacy: ed.privacy || 'public', membersCount: ed.membersCount || 0, hasCurrentPicture: Boolean(ed.icon) }
+          : { kind: 'group', id: s.entityId, exists: e.exists, name: ed.groupName || '', privacy: 'private', membersCount: Array.isArray(ed.participants) ? ed.participants.length : 0, hasCurrentPicture: Boolean(ed.groupAvatar) }
+      }
       return {
         id: d.id,
         uid: s.uid,
@@ -127,6 +207,7 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
         rejectionReason: s.rejectionReason || null,
         cancelReason: s.cancelReason || null,
         size: s.size || null,
+        entity,
         submitter: {
           displayName: p.displayName || p.fullName || '',
           username: p.username || '',
@@ -174,7 +255,8 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
       const staleClaim = s.status === 'reviewing' && (now() - (s.claimedAtMs || 0)) > CLAIM_TTL_MS
       if (s.status !== 'pending' && !staleClaim) throw fail('failed-precondition', `This photo was already ${s.status}.`)
       if (!TARGETS.includes(s.target) || typeof s.reviewPath !== 'string' ||
-          s.reviewPath !== `${REVIEW_PREFIX}${s.uid}/${snap.id}.jpg`) {
+          s.reviewPath !== `${REVIEW_PREFIX}${s.uid}/${snap.id}.jpg` ||
+          (isEntity(s.target) && (typeof s.entityId !== 'string' || !ENTITY_ID.test(s.entityId)))) {
         throw fail('failed-precondition', 'This submission is malformed.')
       }
       tx.update(subRef, { status: 'reviewing', claimId, claimedAtMs: now() })
@@ -189,11 +271,68 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
     }).catch(() => {})
 
     let publishedPath = null
+
+    // Community / Club / Group picture. The entity keeps its current picture
+    // until this commits; a vanished entity, or a submitter who is no longer a
+    // manager, cancels the submission instead of publishing it.
+    async function approveEntity(sub) {
+      const cfg = ENTITY_TARGETS[sub.target]
+      const closeAs = async (reason) => {
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(subRef)
+          const st = await tx.get(statusRef(sub.uid, sub.target, sub.entityId))
+          if (!snap.exists || snap.data().claimId !== claimId) throw fail('aborted', 'The review was interrupted. Please try again.')
+          tx.update(subRef, { status: 'cancelled', cancelReason: reason, closedAt: FieldValue.serverTimestamp(), claimId: FieldValue.delete(), claimedAtMs: FieldValue.delete() })
+          if (st.exists && st.data().submissionId === sub.id) tx.set(st.ref, { status: 'cancelled', rejectionReason: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+        })
+        await safeDelete(sub.reviewPath)
+        return { status: 'cancelled', reason, uid: sub.uid, target: sub.target, entityId: sub.entityId }
+      }
+      const pre = await managedEntity(sub.target, sub.entityId, sub.uid)
+      if (!pre.exists) return closeAs('entity-deleted')
+      if (!pre.allowed) return closeAs('submitter-not-manager')
+
+      const src = bucket().file(sub.reviewPath)
+      const [exists] = await src.exists()
+      if (!exists) throw fail('failed-precondition', 'The photo file is missing; ask them to submit it again.')
+      const finalPath = sub.target === 'communityIcon'
+        ? `${COMMUNITY_FINAL_PREFIX}${sub.entityId}/${now()}-${sub.id}.jpg`
+        : `chatMedia/${sub.entityId}/${sub.uid}/${now()}-groupAvatar-${sub.id}.jpg`
+      await src.copy(bucket().file(finalPath))
+      publishedPath = finalPath
+      let value = finalPath // group: a private-media PATH (members get short-lived URLs)
+      if (sub.target === 'communityIcon') {
+        const token = randomUUID()
+        await bucket().file(finalPath).setMetadata({ metadata: { firebaseStorageDownloadTokens: token } })
+        value = `${storageHost}/v0/b/${bucket().name}/o/${encodeURIComponent(finalPath)}?alt=media&token=${token}`
+      }
+      const outcome = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(subRef)
+        const st = await tx.get(statusRef(sub.uid, sub.target, sub.entityId))
+        const e = await managedEntity(sub.target, sub.entityId, sub.uid, tx)
+        if (!snap.exists || snap.data().claimId !== claimId) throw fail('aborted', 'The review was interrupted. Please try again.')
+        if (!e.exists || !e.allowed) return 'gone'
+        tx.update(subRef, { status: 'approved', finalPath, finalUrl: value, reviewedAt: FieldValue.serverTimestamp(), claimId: FieldValue.delete(), claimedAtMs: FieldValue.delete() })
+        tx.update(e.ref, { [cfg.field]: value, [`${cfg.field}UpdatedAt`]: FieldValue.serverTimestamp() })
+        if (st.exists && st.data().submissionId === sub.id) tx.set(st.ref, { status: 'approved', rejectionReason: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+        return 'ok'
+      })
+      if (outcome === 'gone') {
+        await safeDelete(finalPath)
+        publishedPath = null
+        const again = await managedEntity(sub.target, sub.entityId, sub.uid)
+        return closeAs(!again.exists ? 'entity-deleted' : 'submitter-not-manager')
+      }
+      publishedPath = null // committed: keep the published file
+      await safeDelete(sub.reviewPath)
+      return { status: 'approved', uid: sub.uid, target: sub.target, entityId: sub.entityId, finalUrl: value }
+    }
+
     try {
       if (decision === 'rejected') {
         await db.runTransaction(async (tx) => {
           const snap = await tx.get(subRef)
-          const st = await tx.get(statusRef(sub.uid, sub.target))
+          const st = await tx.get(statusRef(sub.uid, sub.target, sub.entityId))
           if (!snap.exists || snap.data().claimId !== claimId) throw fail('aborted', 'The review was interrupted. Please try again.')
           tx.update(subRef, { status: 'rejected', rejectionReason: why, reviewedAt: FieldValue.serverTimestamp(), claimId: FieldValue.delete(), claimedAtMs: FieldValue.delete() })
           if (st.exists && st.data().submissionId === sub.id) {
@@ -203,6 +342,8 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
         await safeDelete(sub.reviewPath)
         return { status: 'rejected', uid: sub.uid, target: sub.target }
       }
+
+      if (isEntity(sub.target)) return await approveEntity(sub)
 
       // Approve: publish the reviewed copy, then point the profile at it.
       const src = bucket().file(sub.reviewPath)
@@ -242,4 +383,4 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
   return { submit, cancel, adminList, adminPreview, adminReview }
 }
 
-module.exports = { makePhotoReview, QUARANTINE_PREFIX, REVIEW_PREFIX, FINAL_PREFIX, TARGETS }
+module.exports = { makePhotoReview, QUARANTINE_PREFIX, REVIEW_PREFIX, FINAL_PREFIX, COMMUNITY_FINAL_PREFIX, TARGETS, ENTITY_TARGETS }

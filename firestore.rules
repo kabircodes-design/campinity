@@ -904,7 +904,11 @@ service cloud.firestore {
       // into a group to add people), and clients never ADD group members —
       // admins may only remove, anyone may leave. Adding goes through the
       // addGroupMembers callable, which refuses invitees blocked either way.
+      // Group photo: published only by the server after manual Admin review
+      // (photoReview.js, target 'groupAvatar'). A client may keep it or clear
+      // it (remove), never point it at anything else.
       allow update: if isSignedIn() && request.auth.uid in resource.data.participants &&
+        (request.resource.data.get('groupAvatar', '') == resource.data.get('groupAvatar', '') || request.resource.data.get('groupAvatar', '') == '') &&
         request.resource.data.get('type', 'direct') == resource.data.get('type', 'direct') &&
         resource.data.participants.toSet().hasAll(request.resource.data.participants) &&
         request.resource.data.get('requestedBy', null) == resource.data.get('requestedBy', null) &&
@@ -967,6 +971,14 @@ service cloud.firestore {
       allow delete: if isSignedIn() && request.auth.uid in resource.data.participants &&
         resource.data.get('type', 'direct') != 'group' &&
         resource.data.status == 'pending';
+
+      // chats/{chatId}/photoReview/status — review status of the group photo
+      // (photoReview.js; server-written). Readable by the group's members
+      // (only admins can act on it).
+      match /photoReview/{docId} {
+        allow read: if isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.get('participants', []);
+        allow write: if false;
+      }
 
       // chats/{chatId}/messages/{messageId} — participant-only in every
       // direction; create requires the sender field to match the
@@ -1242,7 +1254,11 @@ service cloud.firestore {
       allow read: if isSignedIn();
       // Verification-gated: matches FEATURES.CREATE_COMMUNITY's existing
       // UI gate (DesktopRightRail.jsx, CreateCommunityPage.jsx).
-      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid && isVerified() && notSuspended();
+      // Profile picture (icon): published only by the server after manual
+      // Admin review (photoReview.js, target 'communityIcon'). A new community
+      // starts without one; managers may keep or clear it, never set a URL.
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid && isVerified() && notSuspended() &&
+        request.resource.data.get('icon', '') == '';
       // Phase 4A (WS6, audit P1-4): membersCount moves by exactly one, and a
       // non-staff caller only together with creating/deleting THEIR OWN
       // membership (join/leave); the owner can't set it at will either.
@@ -1255,13 +1271,25 @@ service cloud.firestore {
           (after == before + 1 && (staff || (!exists(path) && existsAfter(path)))) ||
           (after == before - 1 && (staff || (exists(path) && !existsAfter(path))));
       }
-      allow update: if isSignedIn() && membersCountStepOk(communityId) && (
+      allow update: if isSignedIn() && membersCountStepOk(communityId) &&
+        (request.resource.data.get('icon', '') == resource.data.get('icon', '') || request.resource.data.get('icon', '') == '') && (
         (resource.data.ownerId == request.auth.uid && notSuspended()) ||
         (request.auth.uid in resource.data.admins &&
           onlyChanged(['description', 'coverImage', 'icon', 'tags', 'rules', 'admins', 'moderators']) && notSuspended()) ||
         onlyChanged(['membersCount'])
       );
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      // communities/{communityId}/photoReview/status — review status of the
+      // community's / club's profile picture (photoReview.js; server-written).
+      // Readable by its owner/admins (authorized from the path, so a not-yet-
+      // existing status reads as empty instead of being denied).
+      match /photoReview/{docId} {
+        allow read: if isSignedIn() && (
+          get(/databases/$(database)/documents/communities/$(communityId)).data.ownerId == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/communities/$(communityId)).data.get('admins', []));
+        allow write: if false;
+      }
 
       // communities/{communityId}/channels/{channelId} — real per-
       // community documents (createCommunity writes the 4 defaults;
@@ -1999,6 +2027,7 @@ service cloud.firestore {
       allow read: if isSignedIn() && (statusId == request.auth.uid + '_photo' || statusId == request.auth.uid + '_campusAvatar');
       allow write: if false;
     }
+
     match /hiddenProducts/{productId} {
       allow read, write: if false;
     }

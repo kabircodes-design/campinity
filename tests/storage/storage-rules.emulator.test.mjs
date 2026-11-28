@@ -220,6 +220,17 @@ describe('upload limits: size caps and no web-active file types', () => {
     await allowed(uploadBytes(ref(as('bob'), 'communities/c1/cover-3.jpg'), BYTES, { contentType: 'image/jpeg' }))
     await denied(deleteObject(ref(as('cy'), 'communities/c1/cover-1.jpg')))
   })
+  test('profile pictures go through review: no direct icon upload; communityIcons/ is server-only', async () => {
+    // even the owner can't publish an unreviewed square picture any more
+    await denied(uploadBytes(ref(as('alice'), 'communities/c1/icon-1.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('alice'), 'communityIcons/c1/1.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('bob'), 'communityIcons/c1/1.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    // the server-published picture: readable by signed-in users (like the other community images), never anonymously
+    await put('communityIcons/c1/approved.jpg')
+    await allowed(read('cy', 'communityIcons/c1/approved.jpg'))
+    await denied(read(null, 'communityIcons/c1/approved.jpg'))
+    await denied(deleteObject(ref(as('alice'), 'communityIcons/c1/approved.jpg')))
+  })
 })
 
 describe('Marketplace: listing photos, brand logos, private brand evidence', () => {

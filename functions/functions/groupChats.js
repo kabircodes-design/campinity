@@ -77,8 +77,10 @@ function makeGroupChats({ db, FieldValue, HttpsError, limiter = makeRateLimiter(
     const groupName = typeof data.groupName === 'string' ? data.groupName.trim() : ''
     if (!groupName) throw fail('invalid-argument', 'Give your group a name.')
     if (groupName.length > MAX_NAME) throw fail('invalid-argument', `Keep the group name under ${MAX_NAME} characters.`)
-    const groupAvatar = typeof data.groupAvatar === 'string' ? data.groupAvatar : ''
-    if (groupAvatar && (groupAvatar.length > 2000 || !/^https:\/\//.test(groupAvatar))) throw fail('invalid-argument', 'Invalid group photo.')
+    // A new group always starts with the default avatar. A group photo is set
+    // only through manual Admin review (photoReview.js, target 'groupAvatar'):
+    // any https URL passed here used to be stored as the group photo.
+    const groupAvatar = ''
     const members = cleanUids(data.memberUids, uid)
     if (members.length + 1 > MAX_GROUP_SIZE) throw fail('invalid-argument', `A group can have at most ${MAX_GROUP_SIZE} members.`)
     // Phase 4A (WS10, audit P1-9 / Phase 2 R-H): throttled per user.
