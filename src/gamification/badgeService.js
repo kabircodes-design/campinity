@@ -43,9 +43,16 @@ async function isBadgeEarned(uid, badgeId) {
   return snap.exists()
 }
 
+// Phase 4A (server-authoritative gamification): badges — including
+// verified_campus — are awarded ONLY by the server (functions/functions/
+// gamification.js); firestore.rules refuses client creation. The client never
+// attempts it (callers already treat `false` as "nothing new").
+const CLIENT_AWARDABLE_BADGES = []
+
 async function awardBadge(uid, badgeId) {
   const badge = BADGES[badgeId]
   if (!badge) return false
+  if (!CLIENT_AWARDABLE_BADGES.includes(badgeId)) return false
   const ref = doc(db, 'userBadges', uid, 'earned', badgeId)
   const existing = await getDoc(ref)
   if (existing.exists()) return false // already earned — idempotent no-op, not a re-award

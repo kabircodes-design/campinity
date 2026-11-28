@@ -8,6 +8,8 @@ import { getAvatarColor, getInitials } from '../firebase/postService.js'
 import { getUserProfile, searchUsersForShare } from '../firebase/profileService.js'
 import { getProfileIdentityImage } from '../avatar/profileIdentity.js'
 import { PrivateMedia } from '../media/privateMedia.jsx'
+import { friendlyError } from '../utils/friendlyError.js'
+import { useImageCropper } from '../media/useImageCropper.jsx'
 import {
   getChat,
   addGroupMembers,
@@ -28,6 +30,8 @@ import {
  * attempting the write, per "server-side, not just hidden UI buttons."
  */
 export default function GroupInfoPage() {
+  // Shared fixed-frame cropper (media/useImageCropper.jsx).
+  const [cropperUI, cropImage] = useImageCropper()
   const { chatId } = useParams()
   const navigate = useNavigate()
   const currentUid = auth.currentUser?.uid
@@ -85,7 +89,7 @@ export default function GroupInfoPage() {
       setAddingMembers(false)
       await loadChat()
     } catch (err) {
-      setError(err?.message || 'Could not add member.')
+      setError(friendlyError(err, 'Could not add member.'))
     }
   }
 
@@ -95,7 +99,7 @@ export default function GroupInfoPage() {
       await removeGroupMember(chatId, currentUid, memberUid)
       await loadChat()
     } catch (err) {
-      setError(err?.message || 'Could not remove member.')
+      setError(friendlyError(err, 'Could not remove member.'))
     }
   }
 
@@ -106,7 +110,7 @@ export default function GroupInfoPage() {
       await leaveGroup(chatId, currentUid)
       navigate('/messages')
     } catch (err) {
-      setError(err?.message || 'Could not leave this group.')
+      setError(friendlyError(err, 'Could not leave this group.'))
       setLeaving(false)
     }
   }
@@ -118,16 +122,18 @@ export default function GroupInfoPage() {
       await demoteGroupAdmin(chatId, currentUid, memberUid)
       await loadChat()
     } catch (err) {
-      setError(err?.message || 'Could not demote this admin.')
+      setError(friendlyError(err, 'Could not demote this admin.'))
     } finally {
       setPromotingUid(null)
     }
   }
 
   const handleAvatarChange = async (event) => {
-    const file = event.target.files?.[0]
+    const raw = event.target.files?.[0]
     event.target.value = ''
-    if (!file || !isAdmin) return
+    if (!raw || !isAdmin) return
+    const file = await cropImage(raw, 'avatar', { title: 'Adjust the group photo' })
+    if (!file) return
     setError('')
     setUploadingAvatar(true)
     try {
@@ -135,7 +141,7 @@ export default function GroupInfoPage() {
       await updateGroupInfo(chatId, currentUid, { groupAvatar: url })
       await loadChat()
     } catch (err) {
-      setError(err?.message || 'Could not update the group photo.')
+      setError(friendlyError(err, 'Could not update the group photo.'))
     } finally {
       setUploadingAvatar(false)
     }
@@ -159,7 +165,7 @@ export default function GroupInfoPage() {
       setEditingName(false)
       await loadChat()
     } catch (err) {
-      setError(err?.message || 'Could not rename this group.')
+      setError(friendlyError(err, 'Could not rename this group.'))
     } finally {
       setSavingName(false)
     }
@@ -172,7 +178,7 @@ export default function GroupInfoPage() {
       await promoteToGroupAdmin(chatId, currentUid, memberUid)
       await loadChat()
     } catch (err) {
-      setError(err?.message || 'Could not promote this member.')
+      setError(friendlyError(err, 'Could not promote this member.'))
     } finally {
       setPromotingUid(null)
     }
@@ -196,6 +202,7 @@ export default function GroupInfoPage() {
 
   return (
     <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-gray-50">
+      {cropperUI}
       <div className="mx-auto max-w-[480px] lg:max-w-[520px] bg-white min-h-screen lg:shadow-sm pb-10">
         <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-gray-100">
           <div className="h-14 flex items-center gap-2 px-3">

@@ -1,4 +1,5 @@
 import { Bookmark, Flag, Heart, MessageCircle, Share } from 'lucide-react'
+import PopBurst from '../../motion/PopBurst.jsx'
 
 /**
  * The one definition of a post action's look — icon, size, stroke,
@@ -22,6 +23,9 @@ const ACTIVE_CLASS = {
   save: 'text-blue-600 dark:text-blue-400'
 }
 
+// Phase 4B: confirmation burst tint per action (PopBurst).
+const BURST_COLOR = { like: '#f43f5e', save: '#1d5dfa' }
+
 export default function PostActionButton({
   action,
   active = false,
@@ -32,6 +36,7 @@ export default function PostActionButton({
   className = '',
   iconClassName = '',
   ariaLabel,
+  popKey = 0,
   children,
   ...rest
 }) {
@@ -52,7 +57,10 @@ export default function PostActionButton({
       className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl text-[13px] font-medium active:scale-95 transition-all duration-200 ${tone} ${className}`}
       {...rest}
     >
-      <Icon className={`w-5 h-5 ${iconClassName}`} strokeWidth={1.9} fill={filled ? 'currentColor' : 'none'} />
+      {/* Phase 4B: bump `popKey` (usePop) to replay the shared pop + burst. */}
+      <PopBurst popKey={popKey} color={BURST_COLOR[action]}>
+        <Icon className={`w-5 h-5 ${iconClassName}`} strokeWidth={1.9} fill={filled ? 'currentColor' : 'none'} />
+      </PopBurst>
       {showLabel && label}
       {count !== undefined && count !== null && <span>{count}</span>}
       {children}

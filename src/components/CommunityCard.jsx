@@ -7,6 +7,8 @@ import { getInitials } from '../firebase/postService.js'
 import { useMyVerification } from '../access/useMyVerification.js'
 import VerificationGate from '../access/VerificationGate.jsx'
 import { FEATURES } from '../access/permissions.js'
+import PopBurst from '../motion/PopBurst.jsx'
+import { usePop, hapticTick } from '../motion/motionHooks.js'
 
 const typeLabels = {
   official_club: 'Official Club',
@@ -51,6 +53,7 @@ export default function CommunityCard({ community, membershipState = null, onSta
   const isNew = community.createdAt?.toMillis && Date.now() - community.createdAt.toMillis() < NEW_WINDOW_MS
   const isPrivate = community.privacy === 'private'
 
+  const [joinPop, popJoin] = usePop()
   const handleAction = async (event) => {
     event.stopPropagation()
     const uid = auth.currentUser?.uid
@@ -70,6 +73,8 @@ export default function CommunityCard({ community, membershipState = null, onSta
       } else {
         await joinCommunity(community.id, uid)
         setLocalState('member')
+        popJoin() // Phase 4B: celebrate only after the join really succeeded
+        hapticTick()
         setHasOverride(true)
         onStateChange?.(community.id, 'member')
       }
@@ -148,7 +153,7 @@ export default function CommunityCard({ community, membershipState = null, onSta
           {busy ? (
             <span className="w-3.5 h-3.5 rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true" />
           ) : (
-            buttonConfig.icon
+            <PopBurst popKey={joinPop} color="#10b981">{buttonConfig.icon}</PopBurst>
           )}
           {buttonConfig.label}
         </button>

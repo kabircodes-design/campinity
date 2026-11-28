@@ -132,6 +132,7 @@ export default function SavedLibraryPage() {
   const nothingSaved = (
     <EmptyState
       icon={Bookmark}
+      mood="curious"
       title="Nothing saved yet"
       body="Tap the bookmark on any post, note or event to keep it here."
       action={<button type="button" onClick={() => navigate('/home')} className={primaryPill}>Explore your feed</button>}
@@ -251,7 +252,7 @@ export default function SavedLibraryPage() {
               (allLoading ? (
                 gridSkeleton
               ) : allError ? (
-                <EmptyState icon={AlertCircle} title="Couldn't load your library" body={allError} action={retry} />
+                <EmptyState icon={AlertCircle} mood="oops" title="Couldn't load your library" body={allError} action={retry} />
               ) : allItems.length === 0 ? (
                 nothingSaved
               ) : (
@@ -265,7 +266,7 @@ export default function SavedLibraryPage() {
                           return typeFilter === 'notes' ? looksLikeNote : !looksLikeNote
                         })
                   return filtered.length === 0 ? (
-                    <EmptyState icon={SearchX} title="Nothing in this filter" body="Try a different filter." action={<button type="button" onClick={() => setTypeFilter('all')} className={secondaryPill}>Show all</button>} />
+                    <EmptyState icon={SearchX} mood="thinking" title="Nothing in this filter" body="Try a different filter." action={<button type="button" onClick={() => setTypeFilter('all')} className={secondaryPill}>Show all</button>} />
                   ) : (
                     <div className="grid grid-cols-3 gap-2">
                       {filtered.map((item) => <SavedItemCard key={item.id} item={item} currentUid={currentUid} />)}
@@ -278,7 +279,7 @@ export default function SavedLibraryPage() {
               (recentLoading ? (
                 gridSkeleton
               ) : recentError ? (
-                <EmptyState icon={AlertCircle} title="Couldn't load recent saves" body={recentError} action={retry} />
+                <EmptyState icon={AlertCircle} mood="oops" title="Couldn't load recent saves" body={recentError} action={retry} />
               ) : recentItems.length === 0 ? (
                 nothingSaved
               ) : (
@@ -293,11 +294,12 @@ export default function SavedLibraryPage() {
                   {Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-36 rounded-3xl bg-gray-100 dark:bg-white/[0.06] animate-pulse" />)}
                 </div>
               ) : collectionsError ? (
-                <EmptyState icon={AlertCircle} title="Couldn't load collections" body={collectionsError} action={retry} />
+                <EmptyState icon={AlertCircle} mood="oops" title="Couldn't load collections" body={collectionsError} action={retry} />
               ) : filteredCollections.length === 0 ? (
                 creatingNew ? null : (
                   <EmptyState
                     icon={FolderPlus}
+                    mood="encourage"
                     title={searchTerm ? 'No collections match' : 'No collections yet'}
                     body={searchTerm ? 'Try a different search.' : 'Group saved posts and notes — e.g. one per subject.'}
                     action={!searchTerm && <button type="button" onClick={() => setCreatingNew(true)} className={primaryPill}>New collection</button>}

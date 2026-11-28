@@ -59,7 +59,7 @@ export const DOCS = {
       ['How we use information', [
         'To run Campinity and its features.',
         'To verify that you are a student at your campus.',
-        'To keep Campinity safe: reviewing reports, moderating content, restricting or suspending accounts that break the Community guidelines, and automatically checking profile photos of not-yet-verified users for unsafe content.',
+        'To keep Campinity safe: reviewing reports, moderating content, restricting or suspending accounts that break the Community guidelines, and reviewing every new profile photo and campus avatar by hand: a Campinity Admin approves or rejects it before it appears on your profile.',
         'To send service emails (email verification and password reset).',
         'To fix problems and protect the service.'
       ]],
@@ -77,14 +77,13 @@ export const DOCS = {
         'Google Firebase / Google Cloud: accounts, database (stored in Mumbai, India), file storage, server functions (run in the USA), push notifications and logs.',
         'Vercel: hosts the website.',
         'Google Fonts: serves the website’s fonts.',
-        'OpenAI: automated safety check of profile photos uploaded by users who are not yet campus-verified (the photo is sent for checking).',
         'We may disclose information if the law requires it, or to protect people’s safety.'
       ]],
       ['How long we keep information', [
         'Account and profile: while your account exists.',
         'Stories: shown for 24 hours, deleted with their likes, views and media 7 days later.',
         'Radar location: deleted 1 hour after your last update.',
-        'Photos that fail the automatic safety check: deleted after 7 days.',
+        'Profile photos sent for review: an upload that is never submitted is deleted after 7 days; a rejected or withdrawn photo is deleted when that decision is made.',
         'Content removed by moderators: a private copy is kept for 180 days as evidence for appeals, safety and legal requests, then deleted automatically, unless a legal hold applies.',
         'Notifications: until you delete them or your account.',
         'Service logs: Google Cloud’s standard log retention.',

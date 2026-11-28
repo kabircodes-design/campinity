@@ -30,7 +30,7 @@ export default function SavedListingsPage() {
       <div className="mt-4"><MarketplaceTabs /></div>
       <div className="mt-6">
         {state.status === 'loading' ? <GridSkeleton count={4} /> : state.status === 'error' ? (
-          <EmptyState title="Couldn’t load your saved listings" body="Check your connection and try again." />
+          <EmptyState mood="oops" title="Couldn’t load your saved listings" body="Check your connection and try again." />
         ) : visible.length === 0 ? (
           <EmptyState icon={Heart} title="Nothing saved yet" body="Tap the heart on any listing to keep it here." action={<Link to="/marketplace" className="inline-flex items-center rounded-full bg-gray-900 px-4 py-2 text-[13.5px] font-semibold text-white dark:bg-white dark:text-gray-900">Browse the Marketplace</Link>} />
         ) : (

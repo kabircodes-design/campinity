@@ -345,8 +345,29 @@ export async function leaveCommunity(communityId, uid) {
   })
 }
 
+/**
+ * The signed-in user's OWN join request for a community, or null. Rules let
+ * a requester read their own request (communityRequests read: uid == auth).
+ * Device testing found the community page never loaded this, so a pending
+ * requester saw "Request to Join" again after reopening the page.
+ */
+export async function getMyJoinRequest(communityId, uid) {
+  if (!uid) return null
+  try {
+    const snap = await getDoc(requestDocRef(communityId, uid))
+    return snap.exists() ? snap.data() : null
+  } catch {
+    return null
+  }
+}
+
 export async function requestToJoin(communityId, uid) {
   if (!uid) throw new Error('You need to be signed in to request to join.')
+  // Idempotent: requests are create-only in the rules (update: false), so
+  // re-sending over an existing pending request used to fail with
+  // PERMISSION_DENIED. An existing pending request already means "sent".
+  const existing = await getMyJoinRequest(communityId, uid)
+  if (existing?.status === 'pending') return
   await setDoc(requestDocRef(communityId, uid), {
     communityId,
     uid,
@@ -778,9 +799,24 @@ export async function getOwnedCommunities(uid) {
  * error includes a direct console link the first time this runs for
  * real with a channelId filter).
  */
+// Phase 4A (decision D3): which post visibilities this user may read in a
+// community — members and staff also get the private community's
+// 'members' posts; everyone else only public ones. firestore.rules enforces
+// the same; queries must carry the filter (rules aren't result filters —
+// without it the previous query was refused outright).
+async function readableVisibilities(communityId, uid) {
+  if (!uid) return ['public']
+  const [c, m] = await Promise.all([getDoc(communityDocRef(communityId)).catch(() => null), getDoc(memberDocRef(communityId, uid)).catch(() => null)])
+  const d = c?.exists() ? c.data() : {}
+  const staff = d.ownerId === uid || (d.admins || []).includes(uid) || (d.moderators || []).includes(uid)
+  return m?.exists() || staff ? ['public', 'members'] : ['public']
+}
+const visibilityFilter = (vis) => (vis.length === 1 ? where('visibility', '==', vis[0]) : where('visibility', 'in', vis))
+
 export async function getCommunityFeedPosts(communityId, currentUid, { pageSize = 20, cursor = null, channelId = null } = {}) {
   const constraints = [where('communityId', '==', communityId)]
   if (channelId) constraints.push(where('channelId', '==', channelId))
+  constraints.push(visibilityFilter(await readableVisibilities(communityId, currentUid)))
   constraints.push(orderBy('createdAt', 'desc'), limit(pageSize))
   if (cursor) constraints.push(startAfter(cursor))
   const snap = await getDocs(query(collection(db, 'posts'), ...constraints))
@@ -816,19 +852,30 @@ export function subscribeToCommunity(communityId, callback) {
  * that surface was never asked to behave like live chat.
  */
 export function subscribeToCommunityFeedPosts(communityId, currentUid, onData, { pageSize = 50 } = {}) {
-  const postsQuery = query(
-    collection(db, 'posts'),
-    where('communityId', '==', communityId),
-    orderBy('createdAt', 'desc'),
-    limit(pageSize)
-  )
   let sequence = 0
-  return onSnapshot(postsQuery, (snap) => {
-    const thisSequence = ++sequence
-    const rawPosts = snap.docs.map((d) => mapPostDoc(d, currentUid))
-    enrichMappedPosts(rawPosts).then((enriched) => {
-      if (sequence !== thisSequence) return
-      onData(enriched.slice().reverse()) // oldest-first — a discussion reads top-to-bottom, newest at the bottom, like a conversation
+  let stopped = false
+  let unsubscribe = () => {}
+  // Phase 4A (D3): the visibility filter depends on membership (read first).
+  readableVisibilities(communityId, currentUid).then((vis) => {
+    if (stopped) return
+    const postsQuery = query(
+      collection(db, 'posts'),
+      where('communityId', '==', communityId),
+      visibilityFilter(vis),
+      orderBy('createdAt', 'desc'),
+      limit(pageSize)
+    )
+    unsubscribe = onSnapshot(postsQuery, (snap) => {
+      const thisSequence = ++sequence
+      const rawPosts = snap.docs.map((d) => mapPostDoc(d, currentUid))
+      enrichMappedPosts(rawPosts).then((enriched) => {
+        if (sequence !== thisSequence) return
+        onData(enriched.slice().reverse()) // oldest-first — a discussion reads top-to-bottom, newest at the bottom, like a conversation
+      })
     })
   })
+  return () => {
+    stopped = true
+    unsubscribe()
+  }
 }

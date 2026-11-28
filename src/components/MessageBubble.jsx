@@ -80,8 +80,9 @@ let currentlyPlayingAudioEl = null
  */
 function VoiceMessagePlayer({ url: source, isMine, durationSec }) {
   // Private media: the message stores a Storage path (or a legacy link);
-  // play through a short-lived, server-authorised URL.
-  const { url } = usePrivateMediaUrl(source)
+  // play through a short-lived, server-authorised URL (privateOnly: never an
+  // arbitrary stored URL — Phase 4A, WS1).
+  const { url } = usePrivateMediaUrl(source, { privateOnly: true })
   const audioRef = useRef(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -226,8 +227,11 @@ export default function MessageBubble({
   const [imageLoaded, setImageLoaded] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   // Private media → short-lived URLs (see src/media/privateMedia.jsx).
-  const image = usePrivateMediaUrl(type === 'image' ? message.imageUrl : null)
-  const file = usePrivateMediaUrl(type === 'file' ? message.fileUrl : null)
+  // Phase 4A (WS1): privateOnly — an attachment that isn't this app's private
+  // storage (e.g. a javascript: or external link stored before the rules
+  // tightening) is never rendered or linked.
+  const image = usePrivateMediaUrl(type === 'image' ? message.imageUrl : null, { privateOnly: true })
+  const file = usePrivateMediaUrl(type === 'file' ? message.fileUrl : null, { privateOnly: true })
   const [menuOpen, setMenuOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(message.text || '')

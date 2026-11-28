@@ -68,14 +68,18 @@ describe('mapPostDoc (Profile posts, community feeds, search)', () => {
 })
 
 describe('Radar visibility', () => {
-  test('people who chose Hidden, and people you blocked, never appear; absent preference = visible', async () => {
+  // Phase 4A (D5): Radar is opt-in. An absent preference now means OFF (it was "visible").
+  test('people who chose Hidden, people you blocked, and people who never opted in never appear', async () => {
+    const V = { collegeId: 'c1', verifiedCampus: true }
     radarMocks.profiles = {
-      visible: { displayName: 'Visible', collegeId: 'c1', radarVisible: true },
-      hidden: { displayName: 'Hidden', collegeId: 'c1', radarVisible: false },
-      blocked: { displayName: 'Blocked', collegeId: 'c1' },
-      legacy: { displayName: 'Never set', collegeId: 'c1' }
+      visible: { displayName: 'Visible', ...V, radarVisible: true },
+      hidden: { displayName: 'Hidden', ...V, radarVisible: false },
+      blocked: { displayName: 'Blocked', ...V, radarVisible: true },
+      legacy: { displayName: 'Never set', ...V },
+      unverified: { displayName: 'Unverified', collegeId: 'c1', radarVisible: true },
+      restricted: { displayName: 'Restricted', ...V, radarVisible: true, moderationStatus: 'restricted' }
     }
     const results = await getRadarResults('me', { collegeId: 'c1' }, null)
-    expect(results.map((r) => r.displayName).sort()).toEqual(['Never set', 'Visible'])
+    expect(results.map((r) => r.displayName).sort()).toEqual(['Visible'])
   })
 })

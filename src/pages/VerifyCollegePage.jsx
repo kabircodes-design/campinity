@@ -85,6 +85,7 @@ export default function VerifyCollegePage() {
       ) : alreadyVerified ? (
         <EmptyState
           icon={BadgeCheck}
+          mood="happy"
           title="You're already verified"
           body="Your account has the Verified Campus Member badge."
           action={<button type="button" onClick={() => navigate('/profile')} className={primaryPill}>View my profile</button>}
@@ -92,6 +93,7 @@ export default function VerifyCollegePage() {
       ) : submitted ? (
         <EmptyState
           icon={Check}
+          mood="celebrate"
           title="Submitted for review"
           body="A Campinity admin will review your document by hand. You'll see the badge on your profile once it's approved."
           action={<button type="button" onClick={() => navigate(-1)} className={primaryPill}>Done</button>}

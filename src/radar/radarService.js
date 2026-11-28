@@ -4,6 +4,7 @@ import { getBlockedUsers } from '../firebase/blockService.js'
 import { collection, getDocs, limit, query, where } from 'firebase/firestore'
 import { db } from '../firebase/firebase.js'
 import { fetchSecureNearby, findNearbyUserLocations, SECURE_RADAR } from './radarLocationService.js'
+import { isRadarEligible, isRadarOptedIn } from './radarEligibility.js'
 
 /**
  * ROOT CAUSE (this pass, confirmed by reading the prior version
@@ -58,10 +59,10 @@ const SCORE_WEIGHTS = {
 async function computeCompatibility(currentProfile, currentUid, candidateUid, currentCommunityIds, currentInterests) {
   const data = await getUserProfile(candidateUid)
   if (!data) return null
-  // Radar visibility (users/{uid}.radarVisible, set from the Radar
-  // page's Visible/Hidden switch). Absent = visible, so nothing changes
-  // for anyone who never touched it; false = never shown to others.
-  if (data.radarVisible === false) return null
+  // Phase 4A (decision D5): Radar is opt-in. Only people who explicitly
+  // turned it on (radarVisible === true) and are eligible (verified, in good
+  // standing) and of the SAME college appear; absent = off.
+  if (!isRadarOptedIn(data) || !isRadarEligible(data) || data.collegeId !== currentProfile.collegeId) return null
 
   let score = 0
   const reasons = []

@@ -99,7 +99,10 @@ export default function SellerOnboardingPage() {
             <ul className="mt-1 space-y-2 text-[13px] leading-relaxed text-gray-600 list-disc pl-5">
               {SELLER_TERMS.map((t) => <li key={t}>{t}</li>)}
             </ul>
-            <Link to="/legal/guidelines" className="mt-2 inline-block text-[13px] font-semibold text-blue-600">Community guidelines</Link>
+            <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+              <Link to="/legal/terms#marketplace" className="text-[13px] font-semibold text-blue-600">Marketplace terms</Link>
+              <Link to="/legal/guidelines" className="text-[13px] font-semibold text-blue-600">Community guidelines</Link>
+            </p>
             <label className="mt-3 flex items-start gap-2.5 text-[13.5px] text-gray-900">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 w-4 h-4 accent-blue-600" />
               I agree to the seller terms

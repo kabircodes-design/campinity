@@ -100,7 +100,7 @@ export default function BrandStorefrontPage() {
       <main className="max-w-6xl mx-auto px-4 py-6 pb-24">
         {state === 'loading' && <div className="py-16 grid place-items-center"><Loader2 className="w-6 h-6 animate-spin text-gray-400" aria-label="Loading store" /></div>}
         {(state === 'notfound' || state === 'suspended' || state === 'error') && (
-          <EmptyState icon={Store} title={state === 'notfound' ? 'This store doesn’t exist' : state === 'suspended' ? 'This store isn’t available right now' : 'Couldn’t load this store'} body={state === 'error' ? 'Check your connection and try again.' : 'Browse other verified brands instead.'} action={<Link to="/marketplace/brands" className="inline-flex rounded-full bg-gray-900 px-4 py-2 text-[13.5px] font-semibold text-white dark:bg-white dark:text-gray-900">All brand stores</Link>} />
+          <EmptyState icon={Store} mood={state === 'error' ? 'oops' : 'curious'} title={state === 'notfound' ? 'This store doesn’t exist' : state === 'suspended' ? 'This store isn’t available right now' : 'Couldn’t load this store'} body={state === 'error' ? 'Check your connection and try again.' : 'Browse other verified brands instead.'} action={<Link to="/marketplace/brands" className="inline-flex rounded-full bg-gray-900 px-4 py-2 text-[13.5px] font-semibold text-white dark:bg-white dark:text-gray-900">All brand stores</Link>} />
         )}
         {state === 'ready' && brand && (
           <>
@@ -148,7 +148,7 @@ export default function BrandStorefrontPage() {
                   ))}
                 </div>
               )}
-              {products.status === 'loading' ? <GridSkeleton /> : products.status === 'error' ? <EmptyState title="Couldn’t load products" /> : products.items.length === 0 ? (
+              {products.status === 'loading' ? <GridSkeleton /> : products.status === 'error' ? <EmptyState mood="oops" title="Couldn’t load products" /> : products.items.length === 0 ? (
                 <EmptyState icon={Store} title="No products yet" body={isOwner ? 'Add your first product to open your store.' : 'Check back soon.'} />
               ) : (
                 <>

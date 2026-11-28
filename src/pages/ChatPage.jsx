@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useArrivals } from '../motion/motionHooks.js'
 import { MessageCircleOff,
   ArrowLeft,
   Bell,
@@ -359,6 +360,15 @@ export default function ChatPage() {
   const displayName = displayNameOf(otherProfile)
   const isGroup = chat?.type === 'group'
   const currentUid = auth.currentUser?.uid
+  // Phase 4B: new messages "rise" in (never the initial load or older
+  // history). Only optimistic sends and incoming messages are eligible —
+  // the server copy that replaces an optimistic send has a new id, and
+  // animating it too would make the same bubble rise twice.
+  const risingIds = useMemo(
+    () => groupedMessages.filter((g) => g.type === 'message' && (g.message.pending || g.message.senderId !== currentUid)).map((g) => g.id),
+    [groupedMessages, currentUid]
+  )
+  const arrivedIds = useArrivals(risingIds, chatId, { ready: !messagesLoading })
   const initials = getInitials(profile?.displayName || '')
   const myColorClass = getAvatarColor(currentUid || profile?.displayName)
 
@@ -870,7 +880,7 @@ export default function ChatPage() {
                         </span>
                       </div>
                     ) : (
-                      <div key={item.id} className="space-y-1">
+                      <div key={item.id} className={`space-y-1 ${arrivedIds.has(item.id) ? 'cm-rise' : ''}`}>
                       {isGroup &&
                         item.message.senderId !== currentUid &&
                         item.message.type !== 'call' &&

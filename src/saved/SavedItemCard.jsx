@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileText, Heart, ImageOff } from 'lucide-react'
+import { FileText, Heart, ImageOff, ShoppingBag } from 'lucide-react'
 import { getPostById } from '../firebase/postService.js'
 import { getCanonicalUrl } from '../sharing/shareTypes.js'
 import { getDisplayFileName } from '../utils/postFile.js'
@@ -69,7 +69,35 @@ const ENTITY_REGISTRY = {
   event: { fetch: null, render: null, placeholderLabel: 'Event' },
   community: { fetch: null, render: null, placeholderLabel: 'Community' },
   club: { fetch: null, render: null, placeholderLabel: 'Club' },
-  marketplace: { fetch: null, render: null, placeholderLabel: 'Listing' }
+  marketplace: { fetch: null, render: null, placeholderLabel: 'Listing' },
+  // Marketplace saves use entityType 'product' (ProductCard / savedService),
+  // which had no entry here, so saved listings showed "Unsupported item"
+  // in the library (found on a Galaxy A15). Rendered from the preview the
+  // save stored; the listing page itself re-checks availability.
+  product: {
+    fetch: (entityId, _uid, item) => Promise.resolve(item?.preview ? { id: entityId, ...item.preview } : null),
+    render: (product, navigate) => (
+      <button
+        type="button"
+        onClick={() => navigate(`/marketplace/${product.id}`)}
+        aria-label={`${product.name || 'Listing'}${typeof product.price === 'number' ? `, ₹${product.price.toLocaleString('en-IN')}` : ''}`}
+        className="aspect-square rounded-xl overflow-hidden border border-gray-100 relative bg-gray-50 text-left"
+      >
+        {product.imageUrl ? (
+          <img src={product.imageUrl} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <ShoppingBag className="w-6 h-6 text-gray-300" aria-hidden="true" />
+          </div>
+        )}
+        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/65 to-transparent px-2 pt-4 pb-1.5">
+          <p className="text-[10px] font-semibold text-white line-clamp-1">{product.name || 'Listing'}</p>
+          {typeof product.price === 'number' && <p className="text-[10px] text-white/85">₹{product.price.toLocaleString('en-IN')}</p>}
+        </div>
+      </button>
+    ),
+    unavailableMessage: 'Listing unavailable'
+  }
 }
 
 export default function SavedItemCard({ item, currentUid }) {
@@ -87,7 +115,7 @@ export default function SavedItemCard({ item, currentUid }) {
     }
     let cancelled = false
     entry
-      .fetch(item.entityId, currentUid)
+      .fetch(item.entityId, currentUid, item)
       .then((result) => {
         if (cancelled) return
         if (!result) setFailed(true)

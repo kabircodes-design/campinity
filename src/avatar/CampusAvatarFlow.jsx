@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Camera, RotateCcw, Check, Upload, Users } from 'lucide-react'
 import { auth } from '../firebase/firebase.js'
-import { updateUserProfile } from '../firebase/profileService.js'
 import { AVATAR_STYLES, generateCampusAvatar } from './avatarProvider.js'
-import { uploadCampusAvatar } from './avatarStorage.js'
+import { uploadToQuarantine } from './quarantineUpload.js'
+import { PHOTO_TARGETS, photoReviewErrorMessage, submitPhotoForReview } from '../moderation/imageModeration.js'
+import { useImageCropper } from '../media/useImageCropper.jsx'
 import { useSystemBarsOverride } from '../theme/systemBars.js'
 
 /**
@@ -20,7 +21,9 @@ import { useSystemBarsOverride } from '../theme/systemBars.js'
  * genuinely isn't usable — matching "no blank screens, no infinite
  * spinners, every async operation needs loading/success/error/retry."
  */
-export default function CampusAvatarFlow({ open, onClose, onSaved }) {
+export default function CampusAvatarFlow({ open, onClose, onSaved, onSubmitted }) {
+  // Shared fixed-frame cropper (media/useImageCropper.jsx).
+  const [cropperUI, cropImage] = useImageCropper()
   // Always-white full-screen flow (no dark variant): dark system-bar icons.
   useSystemBarsOverride('light', open)
   const [step, setStep] = useState('intro') // intro | camera | confirm | style | processing | preview | error
@@ -152,10 +155,13 @@ export default function CampusAvatarFlow({ open, onClose, onSaved }) {
     ctx.scale(-1, 1)
     ctx.drawImage(video, 0, 0)
     canvas.toBlob(
-      (blob) => {
+      async (blob) => {
         if (!blob) return
-        setCapturedBlob(blob)
-        setCapturedUrl(URL.createObjectURL(blob))
+        // Position the selfie in the same square frame every avatar uses.
+        const cropped = await cropImage(new File([blob], 'selfie.jpg', { type: 'image/jpeg' }), 'avatar', { title: 'Position your selfie' })
+        if (!cropped) return // cancelled: stay on the camera to retake
+        setCapturedBlob(cropped)
+        setCapturedUrl(URL.createObjectURL(cropped))
         setStep('confirm')
       },
       'image/jpeg',
@@ -163,8 +169,11 @@ export default function CampusAvatarFlow({ open, onClose, onSaved }) {
     )
   }
 
-  const handleFileUpload = (event) => {
-    const file = event.target.files?.[0]
+  const handleFileUpload = async (event) => {
+    const raw = event.target.files?.[0]
+    event.target.value = '' // the same photo can be chosen again after Cancel
+    if (!raw) return
+    const file = await cropImage(raw, 'avatar', { title: 'Position your selfie' })
     if (!file) return
     setCapturedBlob(file)
     setCapturedUrl(URL.createObjectURL(file))
@@ -207,16 +216,16 @@ export default function CampusAvatarFlow({ open, onClose, onSaved }) {
     setErrorMessage('')
     try {
       const uid = auth.currentUser?.uid
-      const url = await uploadCampusAvatar(uid, generatedBlob)
-      await updateUserProfile(uid, {
-        campusAvatarUrl: url,
-        avatarMode: 'avatar',
-        campusAvatarUpdatedAt: new Date().toISOString()
-      })
-      onSaved?.(url)
+      // Phase 4A (manual review): the avatar is generated from the user's own
+      // selfie, so an Admin reviews it like any profile photo. It goes to
+      // quarantine and is submitted; on approval the server publishes it and
+      // sets campusAvatarUrl + avatarMode (clients can't write campusAvatars/).
+      const quarantinePath = await uploadToQuarantine(uid, generatedBlob)
+      await submitPhotoForReview({ quarantinePath, target: PHOTO_TARGETS.CAMPUS_AVATAR })
+      onSubmitted?.()
       onClose()
     } catch (err) {
-      setErrorMessage("Avatar created, but we couldn't save it.")
+      setErrorMessage(photoReviewErrorMessage(err))
       setSaving(false)
     }
   }
@@ -226,6 +235,7 @@ export default function CampusAvatarFlow({ open, onClose, onSaved }) {
   return createPortal(
     <AnimatePresence>
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[9999] bg-white flex flex-col pt-[var(--app-safe-top)] pb-[var(--app-safe-bottom)]">
+        {cropperUI}
         <div className="h-14 flex items-center justify-between px-3 flex-shrink-0">
           <span className="text-base font-bold text-gray-900">Campus Avatar</span>
           <button type="button" aria-label="Close" onClick={onClose} className="w-9 h-9 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 transition-all duration-300">

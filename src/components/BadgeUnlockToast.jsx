@@ -3,6 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { collection, onSnapshot, updateDoc } from 'firebase/firestore'
 import { db } from '../firebase/firebase.js'
 import { BADGES } from '../gamification/config.js'
+import CampusBuddy from '../mascot/CampusBuddy.jsx'
+
+// Particle directions for the unlock burst (px from the badge centre).
+const BURST = [[0, -26], [22, -14], [24, 10], [0, 26], [-24, 10], [-22, -14]]
 
 const SEEN_GRACE_MS = 2 * 60 * 1000 // 2 minutes
 
@@ -66,17 +70,26 @@ export default function BadgeUnlockToast({ uid }) {
   }
 
   return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[9998] w-full max-w-[340px] px-4">
-      <div className="rounded-2xl bg-gray-900 text-white p-4 shadow-xl shadow-black/20 [animation:modalIn_250ms_cubic-bezier(0.16,1,0.3,1)]">
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[9998] w-full max-w-[340px] px-4" style={{ top: 'calc(var(--app-safe-top, env(safe-area-inset-top, 0px)) + 16px)' }}>
+      {/* Phase 4B: keyed per badge so each unlock replays the drop-in; the
+          mascot cheers and a one-shot particle burst rings the badge (both
+          decorative, both off under reduced motion). */}
+      <div key={current.id} role="status" aria-live="polite" className="cm-drop-in relative overflow-hidden rounded-2xl bg-gray-900 text-white p-4 shadow-xl shadow-black/20">
         <div className="flex items-center gap-3">
           <span className="relative flex-shrink-0 w-11 h-11 rounded-xl bg-white/10 flex items-center justify-center text-2xl">
             <span className="absolute inset-0 rounded-xl bg-amber-400/20 blur-md" aria-hidden="true" />
-            <span className="relative">{current.badge.emoji}</span>
+            <span className="relative cm-pop">{current.badge.emoji}</span>
+            <span className="cm-burst" aria-hidden="true" style={{ '--cm-burst-color': '#facc15' }}>
+              {BURST.map((b, i) => (
+                <i key={i} style={{ '--dx': `${b[0]}px`, '--dy': `${b[1]}px`, animationDelay: '120ms' }} />
+              ))}
+            </span>
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-bold text-amber-300 uppercase tracking-wide">Achievement Unlocked</p>
             <p className="text-sm font-bold truncate">{current.badge.label}</p>
           </div>
+          <CampusBuddy mood="celebrate" size={40} className="flex-shrink-0 -my-1" />
         </div>
         {current.badge.description && (
           <p className="mt-2 text-xs text-white/60 leading-relaxed">{current.badge.description}</p>

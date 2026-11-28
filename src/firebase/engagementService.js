@@ -642,8 +642,11 @@ export async function getSavedPostIds(uid, { pageSize = 20, cursor = null } = {}
    and doesn't depend on unverified code elsewhere.
    ============================================================ */
 
+// Phase 4A (WS6, decision D9b): shareCount is FROZEN until it is maintained
+// by the server — firestore.rules refuses client writes to it (anyone could
+// set any value before). Kept as a no-op so callers don't change.
 export async function incrementShareCount(postId) {
-  await updateDoc(doc(db, 'posts', postId), { shareCount: increment(1) })
+  void postId
 }
 
 export function subscribeToPostShareCount(postId, callback) {

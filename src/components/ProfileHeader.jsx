@@ -8,6 +8,8 @@ import { getProfileIdentityImage } from '../avatar/profileIdentity.js'
 import { auth } from '../firebase/firebase.js'
 import { blockUser, isBlocking, unblockUser } from '../firebase/blockService.js'
 import NoticeBoard from '../notices/NoticeBoard.jsx'
+import PopBurst from '../motion/PopBurst.jsx'
+import { usePop, hapticTick } from '../motion/motionHooks.js'
 
 /**
  * Complete redesign — built fresh since this is an explicit redesign
@@ -95,6 +97,7 @@ export default function ProfileHeader({
 
   const courseYearLabel = [profile.course, profile.year].filter(Boolean).join(' · ')
 
+  const [followPop, popFollow] = usePop()
   const handleFollowClick = async () => {
     setFollowBusy(true)
     setFollowError('')
@@ -103,6 +106,8 @@ export default function ProfileHeader({
         await onUnfollow?.()
       } else {
         await onFollow?.()
+        popFollow() // Phase 4B: confirm only after the follow really succeeded
+        hapticTick()
       }
     } catch {
       // The follow state only changes after the write succeeds, so the
@@ -293,7 +298,7 @@ export default function ProfileHeader({
                   : 'bg-blue-600 text-white hover:bg-blue-700'
               }`}
             >
-              {followBusy ? '...' : isFollowing ? 'Following' : 'Follow'}
+              <PopBurst popKey={followPop} burst={false}>{followBusy ? '...' : isFollowing ? 'Following' : 'Follow'}</PopBurst>
             </button>
             <button
               type="button"

@@ -42,14 +42,14 @@ function CardSkeleton() {
   return (
     <div className="rounded-2xl border border-gray-100 bg-white p-3.5" aria-hidden="true">
       <div className="flex items-center gap-3">
-        <div className="w-14 h-14 rounded-2xl bg-gray-100 animate-pulse" />
+        <div className="w-14 h-14 rounded-2xl cm-skeleton" />
         <div className="flex-1 space-y-2">
-          <div className="h-3.5 w-2/3 rounded-full bg-gray-100 animate-pulse" />
-          <div className="h-3 w-1/3 rounded-full bg-gray-100 animate-pulse" />
+          <div className="h-3.5 w-2/3 rounded-full cm-skeleton" />
+          <div className="h-3 w-1/3 rounded-full cm-skeleton" />
         </div>
-        <div className="w-16 h-8 rounded-full bg-gray-100 animate-pulse" />
+        <div className="w-16 h-8 rounded-full cm-skeleton" />
       </div>
-      <div className="mt-3 h-3 w-5/6 rounded-full bg-gray-100 animate-pulse" />
+      <div className="mt-3 h-3 w-5/6 rounded-full cm-skeleton" />
     </div>
   )
 }
@@ -328,7 +328,7 @@ export default function DiscoverCommunitiesPage({ clubsOnly = false } = {}) {
           <div className="mt-5">
             {loading ? (
               <div className="space-y-2.5" aria-busy="true" aria-label={`Loading ${noun}`}>
-                <div className="h-4 w-32 rounded-full bg-gray-100 animate-pulse mb-3" />
+                <div className="h-4 w-32 rounded-full cm-skeleton mb-3" />
                 <CardSkeleton />
                 <CardSkeleton />
                 <CardSkeleton />

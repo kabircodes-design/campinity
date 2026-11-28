@@ -4,6 +4,8 @@ import Avatar from './Avatar.jsx'
 import { getAvatarColor, getInitials } from '../firebase/postService.js'
 import { auth } from '../firebase/firebase.js'
 import { saveItem, subscribeToIsItemSaved, unsaveItem } from '../saved/savedService.js'
+import PopBurst from '../motion/PopBurst.jsx'
+import { usePop, hapticTick } from '../motion/motionHooks.js'
 
 function timeAgoFromMs(ms) {
   if (!ms) return ''
@@ -39,6 +41,7 @@ export default function ProductCard({ product, onOpen }) {
     return subscribeToIsItemSaved(uid, 'product', product.id, setSaved)
   }, [uid, product.id])
 
+  const [savePop, popSave] = usePop()
   const handleToggleSave = (e) => {
     e.stopPropagation()
     e.preventDefault()
@@ -46,6 +49,8 @@ export default function ProductCard({ product, onOpen }) {
     if (saved) {
       unsaveItem(uid, 'product', product.id).catch(() => {})
     } else {
+      popSave() // Phase 4B save pop
+      hapticTick()
       saveItem(uid, 'product', product.id, {
         name: product.name,
         price: product.price,
@@ -103,7 +108,9 @@ export default function ProductCard({ product, onOpen }) {
             onClick={handleToggleSave}
             className="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 flex items-center justify-center shadow-sm active:scale-90 transition-all duration-150"
           >
-            <Heart className={`w-4 h-4 ${saved ? 'fill-rose-500 text-rose-500' : 'text-gray-600'}`} />
+            <PopBurst popKey={savePop} color="#f43f5e">
+              <Heart className={`w-4 h-4 ${saved ? 'fill-rose-500 text-rose-500' : 'text-gray-600'}`} />
+            </PopBurst>
           </button>
         )}
       </div>

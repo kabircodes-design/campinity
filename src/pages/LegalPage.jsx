@@ -1,6 +1,7 @@
 import { useParams } from 'react-router-dom'
-import SettingsPageShell, { Notice } from '../components/settings/SettingsPageShell.jsx'
+import SettingsPageShell from '../components/settings/SettingsPageShell.jsx'
 import { DOCS } from '../legal/policies.js'
+import TermsPage from './TermsPage.jsx'
 
 /**
  * Community guidelines, the Privacy Policy, the account-deletion page
@@ -9,6 +10,8 @@ import { DOCS } from '../legal/policies.js'
  */
 export default function LegalPage({ publicView = false }) {
   const { doc: key } = useParams()
+  // Full Terms & Conditions page (src/legal/terms.js); the short summary is its "Key points".
+  if (key === 'terms') return <TermsPage publicView={publicView} />
   const d = DOCS[key] || DOCS.guidelines
   // Public view: back to wherever the visitor came from (login, sign-up,
   // landing), or the landing page when opened directly in a new tab.
@@ -30,7 +33,6 @@ export default function LegalPage({ publicView = false }) {
           </section>
         ))}
       </div>
-      {key === 'terms' && <Notice tone="warn">This is a summary, not the full terms of service. Complete terms have not been published yet.</Notice>}
     </SettingsPageShell>
   )
 }

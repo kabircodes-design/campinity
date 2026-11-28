@@ -143,6 +143,10 @@ export function mapProfileDoc(data) {
     coverPhoto: data.coverPhoto ?? '',
     website: data.website ?? '',
     verifiedCampus: data.verifiedCampus ?? false,
+    // Phase 4A Radar opt-in. Missing from this whitelist, Radar re-opened
+    // as "Off. You're not shared" for a user the server still had VISIBLE
+    // (found on a Galaxy A15). Only an explicit true counts as on.
+    radarVisible: data.radarVisible === true,
     followersCount: data.followersCount ?? 0,
     followingCount: data.followingCount ?? 0,
     skills: Array.isArray(data.skills) ? data.skills : [],

@@ -90,7 +90,8 @@ export default function SettingsPage() {
 
   const avatar = profile ? getProfileIdentityImage(profile) : null
   const messagePrivacy = MESSAGE_PRIVACY_LABELS[profile?.messagePrivacy] || 'Everyone'
-  const radarValue = profile ? (profile.radarVisible === false ? 'Hidden' : 'Visible') : null
+  // Phase 4A (D5): Radar is opt-in; unset = off.
+  const radarValue = profile ? (profile.radarVisible === true ? 'On' : 'Off') : null
 
   return (
     <div className="min-h-screen lg:min-h-0 lg:h-full w-full max-w-[100vw] lg:max-w-none lg:overflow-y-auto lg:min-w-0 overflow-x-hidden bg-gray-50">

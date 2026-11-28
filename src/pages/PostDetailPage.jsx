@@ -39,6 +39,7 @@ import { useOpenDocument } from '../hooks/useOpenDocument.js'
 import VerificationGate from '../access/VerificationGate.jsx'
 import { FEATURES } from '../access/permissions.js'
 import { useBackToClose } from '../navigation/overlayBackStack.js'
+import { usePop, hapticTick } from '../motion/motionHooks.js'
 
 /**
  * Complete replacement of the old flat comment section — no
@@ -81,6 +82,7 @@ function useScrollToCommentAnchor(commentsLoaded) {
 }
 
 export default function PostDetailPage() {
+  const [likePop, popLike] = usePop() // Phase 4B like pop (declared before any early return)
   const { postId } = useParams()
   const navigate = useNavigate()
   const verified = useMyVerification()
@@ -303,6 +305,10 @@ export default function PostDetailPage() {
     const nextLiked = !liked
     setLiked(nextLiked)
     setLikeCount((prev) => (nextLiked ? prev + 1 : prev - 1))
+    if (nextLiked) {
+      popLike() // Phase 4B like pop + burst
+      hapticTick()
+    }
 
     const uid = auth.currentUser?.uid
     if (!uid) return
@@ -627,7 +633,7 @@ export default function PostDetailPage() {
               </span>
             </div>
             <div className="mt-2 mx-2 flex items-center border-y border-gray-100 py-1">
-              <PostActionButton action="like" active={liked} label="Like" ariaLabel={liked ? 'Unlike' : 'Like'} onClick={toggleLike} className="flex-1 h-11" />
+              <PostActionButton action="like" active={liked} label="Like" ariaLabel={liked ? 'Unlike' : 'Like'} onClick={toggleLike} popKey={likePop} className="flex-1 h-11" />
               <PostActionButton
                 action="comment"
                 label="Comment"

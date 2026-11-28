@@ -433,8 +433,8 @@ export default function HomePage() {
               // Home's own render.
               Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="flex flex-col items-center gap-1.5 w-16 flex-shrink-0">
-                  <div className="w-[60px] h-[60px] rounded-full bg-gray-100 dark:bg-white/10 animate-pulse" />
-                  <div className="h-2 w-10 rounded bg-gray-100 dark:bg-white/10 animate-pulse" />
+                  <div className="w-[60px] h-[60px] rounded-full cm-skeleton" />
+                  <div className="h-2 w-10 rounded cm-skeleton" />
                 </div>
               ))
             ) : (

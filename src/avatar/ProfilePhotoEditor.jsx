@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { onAuthStateChanged } from 'firebase/auth'
 import { Camera, Sparkles, Upload, X } from 'lucide-react'
-import ImageCropper from './ImageCropper.jsx'
+import FixedFrameCropper from '../media/FixedFrameCropper.jsx'
 import CampinityAvatarPicker from './CampinityAvatarPicker.jsx'
 import { uploadToQuarantine } from './quarantineUpload.js'
-import { uploadCampusAvatar } from './avatarStorage.js'
-import { moderateImage } from '../moderation/imageModeration.js'
+import { PHOTO_TARGETS, photoReviewErrorMessage, submitPhotoForReview } from '../moderation/imageModeration.js'
 import { updateUserProfile, getUserProfile } from '../firebase/profileService.js'
 import { auth } from '../firebase/firebase.js'
 import { useBackToClose } from '../navigation/overlayBackStack.js'
@@ -49,22 +48,17 @@ function mapStorageError(err) {
  * getProfileIdentityImage already reads) still receives the same kind
  * of value as before.
  *
- * VERIFIED-USER FAST PATH: an already campus-verified user
- * (verifiedCampus === true, passed down from the caller's own already-
- * loaded profile — a value a client can never forge via a direct write,
- * since firestore.rules requires verifiedCampus stay unchanged on any
- * owner update) skips quarantine + moderateProfilePhoto entirely and
- * uploads straight to campusAvatars/{uid}/... via uploadCampusAvatar,
- * the exact same helper CampusAvatarFlow.jsx already uses for its own
- * final upload. This is what actually fixes "Your image is being
- * checked. Please try again shortly." for verified users — that
- * message only ever came from moderateProfilePhoto (an unverified,
- * never-successfully-invoked Cloud Function per its own header
- * comment) being unreachable, not from anything about the photo
- * itself. Unverified users still go through the existing moderation
- * flow, unchanged — this doesn't touch or loosen that path.
+ * Phase 4A (WS9, decision D6b): the former "verified-user fast path"
+ * (verified users uploaded straight to campusAvatars/ with no check) is
+ * REMOVED — every user's new photo is reviewed, and storage.rules no
+ * longer lets clients write campusAvatars/ or profileImages/.
+ * Phase 4A (manual review): the photo is SUBMITTED for Admin review
+ * (submitProfilePhoto); it appears only after an Admin approves it, when
+ * the server publishes it and writes the profile. `onSubmitted` lets the
+ * caller show the pending status; `onSaved` is still called for removal.
+ * `verifiedCampus` is accepted (callers pass it) but doesn't change the flow.
  */
-export default function ProfilePhotoEditor({ open, onClose, currentPhotoUrl, verifiedCampus, onSaved }) {
+export default function ProfilePhotoEditor({ open, onClose, currentPhotoUrl, verifiedCampus, onSaved, onSubmitted }) {
   // Android Back closes this first (see navigation/overlayBackStack.js).
   useBackToClose(open, onClose)
   const [stage, setStage] = useState('sheet') // 'sheet' | 'cropper' | 'error'
@@ -177,21 +171,11 @@ export default function ProfilePhotoEditor({ open, onClose, currentPhotoUrl, ver
 
     let url
 
-    if (verifiedCampus) {
-      // Verified fast path — no quarantine, no moderateProfilePhoto.
-      try {
-        console.log(debugTag, 'VERIFIED DIRECT UPLOAD STARTED')
-        url = await uploadCampusAvatar(authUid, blob)
-        console.log(debugTag, 'VERIFIED DIRECT UPLOAD SUCCESS:', url)
-      } catch (err) {
-        console.error(debugTag, 'VERIFIED DIRECT UPLOAD FAILED', { code: err?.code, message: err?.message })
-        setErrorMessage(mapStorageError(err))
-        setDebugError(err)
-        setStage('error')
-        setSaving(false)
-        return
-      }
-    } else {
+    // Phase 4A (WS9, decision D6b): EVERY new photo is moderated — the old
+    // "verified fast path" (direct upload to campusAvatars/, no check) is
+    // gone, and storage.rules no longer allows it. The server writes the
+    // moderated photo to the profile itself (moderateProfilePhoto).
+    {
       let quarantinePath
       try {
         console.log(debugTag, 'QUARANTINE UPLOAD STARTED')
@@ -206,77 +190,25 @@ export default function ProfilePhotoEditor({ open, onClose, currentPhotoUrl, ver
         return
       }
 
-      let moderationResult
       try {
-        console.log(debugTag, 'MODERATION STARTED')
-        moderationResult = await moderateImage({ quarantinePath })
-        console.log(debugTag, 'MODERATION RESULT:', moderationResult.decision)
+        // Phase 4A (manual review): the photo goes to an Admin; nothing is
+        // published until it is approved. The status banner (PhotoReviewStatus)
+        // shows "waiting for review" / the rejection reason.
+        await submitPhotoForReview({ quarantinePath, target: PHOTO_TARGETS.PHOTO })
       } catch (err) {
-        // Provider/network failure — requirement 12: do NOT publish,
-        // keep quarantined, show the exact retry message specified.
-        // The quarantined file itself is untouched server-side.
-        console.error(debugTag, 'MODERATION UNAVAILABLE', { code: err?.code, message: err?.message })
-        setErrorMessage('Your image is being checked. Please try again shortly.')
+        console.error(debugTag, 'REVIEW SUBMISSION FAILED', { code: err?.code, message: err?.message })
+        setErrorMessage(photoReviewErrorMessage(err))
         setDebugError(err)
         setStage('error')
         setSaving(false)
         return
       }
-
-      if (moderationResult.decision === 'BLOCK') {
-        setErrorMessage("That photo doesn't meet Campinity's guidelines. Please try a different one.")
-        setStage('error')
-        setSaving(false)
-        return
-      }
-
-      if (moderationResult.decision === 'REVIEW') {
-        setErrorMessage("Your photo is under review — we'll update your profile once it's approved.")
-        setStage('error')
-        setSaving(false)
-        return
-      }
-
-      // SAFE — moderationResult.finalUrl is the real, final public URL
-      // the Cloud Function already copied the file to.
-      url = moderationResult.finalUrl
     }
 
-    try {
-      console.log(debugTag, 'Firestore update started')
-      // ROOT CAUSE of "real photo upload doesn't become my DP": this used
-      // to write only { avatar: url }, never touching avatarMode. If the
-      // user had EVER picked a Campinity Avatar before (avatarMode:
-      // 'avatar', set by CampinityAvatarPicker.jsx/CampusAvatarFlow.jsx),
-      // getProfileIdentityImage's own first priority rule
-      // (avatarMode==='avatar' && campusAvatarUrl -> use campusAvatarUrl)
-      // kept winning over the freshly-uploaded `avatar` forever after —
-      // the upload itself always succeeded, but the resolver never
-      // switched back to showing it. Explicitly setting avatarMode:
-      // 'photo' here is what actually makes the new upload the active
-      // identity, exactly mirroring what CampinityAvatarPicker already
-      // does for its own side (write BOTH the image field AND the mode
-      // in the same update) — not a new field, not a new resolver rule.
-      await updateUserProfile(authUid, { avatar: url, avatarMode: 'photo' })
-      console.log(debugTag, 'Firestore update completed. final URL:', url)
-      onSaved?.(url)
-      resetAndClose()
-    } catch (err) {
-      console.error(debugTag, 'FIRESTORE UPDATE FAILED (Storage upload DID succeed — image exists at', url, ')', {
-        code: err?.code,
-        message: err?.message,
-        err
-      })
-      setErrorMessage(
-        err?.code === 'permission-denied'
-          ? "Couldn't save your photo to your profile. Please try again."
-          : "Couldn't update your profile. Please try again."
-      )
-      setDebugError(err)
-      setStage('error')
-    } finally {
-      setSaving(false)
-    }
+    void url
+    onSubmitted?.()
+    resetAndClose()
+    setSaving(false)
   }
 
   const handleRemove = async () => {
@@ -380,7 +312,8 @@ export default function ProfilePhotoEditor({ open, onClose, currentPhotoUrl, ver
         {stage === 'cropper' && (
           <>
             <p className="text-center text-sm font-semibold text-gray-900 mb-4">Adjust your photo</p>
-            <ImageCropper imageUrl={rawImageUrl} onCancel={resetAndClose} onSave={handleCropSave} />
+            {/* Shared fixed-frame cropper: square frame (round guide), image always covers it. */}
+            <FixedFrameCropper source={rawImageUrl} preset="avatar" title="" confirmLabel="Save" onCancel={resetAndClose} onConfirm={handleCropSave} />
           </>
         )}
 

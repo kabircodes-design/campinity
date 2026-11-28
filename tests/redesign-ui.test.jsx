@@ -132,7 +132,8 @@ describe('About', () => {
   test('shows the real version and policy links go to the right documents', async () => {
     renderAt(<AboutSettingsPage />)
     expect(screen.getByText(/Version/).textContent).toContain(__APP_VERSION__)
-    fireEvent.click(screen.getByRole('button', { name: /Terms \(summary\)/ }))
+    // Pre-deployment feature 3: the summary became the full (draft) Terms & Conditions.
+    fireEvent.click(screen.getByRole('button', { name: /Terms & Conditions/ }))
     expect(screen.getByTestId('where').textContent).toBe('/settings/legal/terms')
   })
 })
@@ -160,8 +161,9 @@ describe('Public legal pages', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/delete your account/i)
     expect(screen.getByText(/What is kept/)).toBeTruthy()
   })
-  test('the terms remain clearly marked as a summary', async () => {
+  test('the terms are clearly marked as a draft that is not yet in effect (pre-deployment feature 3)', async () => {
     await renderDoc('terms')
-    expect(screen.getByText(/summary, not the full terms/i)).toBeTruthy()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(screen.getByText(/Draft — not yet in effect/i)).toBeTruthy()
   })
 })

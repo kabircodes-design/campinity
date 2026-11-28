@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
-import ImageCropper from '../avatar/ImageCropper.jsx'
+import FixedFrameCropper from '../media/FixedFrameCropper.jsx'
 import { uploadCommunityAsset, updateCommunityDetails } from '../firebase/communityService.js'
 import { auth } from '../firebase/firebase.js'
 import { useBackToClose } from '../navigation/overlayBackStack.js'
@@ -15,8 +15,8 @@ const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
  * the coverImage/icon fields, and the owner/admin-only Storage rule all
  * predate this work, confirmed by reading communityService.js and
  * storage.rules directly). This is purely the missing UI layer.
- * Reuses ImageCropper.jsx as-is — the same component built and debugged
- * for profile photos — rather than building a second cropper.
+ * Uses the shared fixed-frame cropper (media/FixedFrameCropper.jsx) — the
+ * same one every photo slot uses — with the right frame for cover vs icon.
  */
 export default function CommunityCoverEditor({ open, onClose, communityId, kind, onSaved }) {
   // Android Back closes this first (see navigation/overlayBackStack.js).
@@ -100,7 +100,8 @@ export default function CommunityCoverEditor({ open, onClose, communityId, kind,
         {stage === 'cropper' && (
           <>
             <p className="text-center text-sm font-semibold text-gray-900 mb-4">Adjust your {label}</p>
-            <ImageCropper imageUrl={rawImageUrl} onCancel={resetAndClose} onSave={handleCropSave} />
+            {/* Cover: fixed 4:1 frame (matches the community/club header); icon: square. */}
+            <FixedFrameCropper source={rawImageUrl} preset={kind === 'cover' ? 'cover' : 'avatar'} title="" confirmLabel="Save" onCancel={resetAndClose} onConfirm={handleCropSave} />
           </>
         )}
 

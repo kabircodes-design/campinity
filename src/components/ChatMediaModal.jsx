@@ -5,8 +5,10 @@ import { useBackToClose } from '../navigation/overlayBackStack.js'
 import { usePrivateMediaUrl } from '../media/privateMedia.jsx'
 
 // Private media: each tile resolves its own short-lived URL (batched).
+// Phase 4A (WS1): privateOnly — a stored attachment that isn't this app's
+// private storage is never linked.
 function PrivateLink({ source, children, ...props }) {
-  const { url } = usePrivateMediaUrl(source)
+  const { url } = usePrivateMediaUrl(source, { privateOnly: true })
   return (
     <a href={url || undefined} aria-disabled={!url} target="_blank" rel="noopener noreferrer" {...props}>
       {children(url)}

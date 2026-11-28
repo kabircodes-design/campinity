@@ -393,7 +393,9 @@ export default function CreatePostPage() {
       let imageUrl = null
       if (publishData.imageFile) {
         imageUrl = await uploadPostImage(publishData.uid, publishData.imageFile, {
-          onProgress: (pct) => updatePostingMessage(pct < 100 ? `Uploading photo… ${pct}%` : 'Posting…')
+          onProgress: (pct) => updatePostingMessage(pct < 100 ? `Uploading photo… ${pct}%` : 'Posting…'),
+          // Phase 4A (D3): private-community photos stay private.
+          communityId: publishData.selectedCommunity?.id || null
         })
       }
 

@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
+import CampusBuddy from '../mascot/CampusBuddy.jsx'
 
 /**
  * Premium post-signup success overlay, shown as a sibling of the
@@ -89,17 +90,20 @@ export default function SignupCelebration({
               transition={{ duration: 0.6, ease: 'easeOut' }}
             />
 
+            {/* Phase 4B: the Campinity mascot cheers the new account; the
+                original drawn checkmark stays as a badge on it. */}
             <motion.div
-              className="mx-auto flex items-center justify-center w-16 h-16 rounded-full"
-              style={{
-                background: 'radial-gradient(circle at 40% 35%, #60a5fa, #2563eb 70%)',
-                boxShadow: '0 0 30px rgba(59, 130, 246, 0.6)'
-              }}
+              className="relative mx-auto w-[96px]"
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
               transition={{ duration: 0.45, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
             >
-              <svg viewBox="0 0 24 24" className="w-8 h-8" fill="none">
+              <CampusBuddy mood="celebrate" size={96} />
+              <span
+                className="absolute -right-1 bottom-2 flex items-center justify-center w-8 h-8 rounded-full"
+                style={{ background: 'radial-gradient(circle at 40% 35%, #60a5fa, #2563eb 70%)', boxShadow: '0 0 18px rgba(59, 130, 246, 0.6)' }}
+              >
+              <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
                 <motion.path
                   d="M5 12.5L10 17.5L19 7"
                   stroke="#ffffff"
@@ -111,6 +115,7 @@ export default function SignupCelebration({
                   transition={{ duration: 0.5, delay: 0.4, ease: 'easeOut' }}
                 />
               </svg>
+              </span>
             </motion.div>
 
             <motion.h2

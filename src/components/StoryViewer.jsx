@@ -32,6 +32,7 @@ import { FEATURES } from '../access/permissions.js'
 import { useSystemBarsOverride } from '../theme/systemBars.js'
 import { useBackToClose } from '../navigation/overlayBackStack.js'
 import { PrivateMedia, usePrivateMediaUrl } from '../media/privateMedia.jsx'
+import { hapticTick } from '../motion/motionHooks.js'
 
 const STORY_DURATION_MS = 5000
 
@@ -398,7 +399,10 @@ export default function StoryViewer({ groups, groupIndex, onClose, onChangeGroup
     setReactionBusy(true)
     reactionTouchedRef.current = true
     setMyReaction(removing ? null : emoji)
-    if (!removing) setBurst({ id: Date.now(), emoji })
+    if (!removing) {
+      setBurst({ id: Date.now(), emoji })
+      hapticTick() // Phase 4B: tactile confirmation (skipped under reduced motion)
+    }
     replyInputRef.current?.blur()
     try {
       if (removing) await clearStoryReaction(current.id, currentUid)

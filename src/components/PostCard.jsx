@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useMyVerification } from '../access/useMyVerification.js'
@@ -34,6 +34,8 @@ import { postTypeConfig } from '../data/dummyFeed.js'
 import { auth } from '../firebase/firebase.js'
 import { likePost, unlikePost, subscribeToPostShareCount, deletePost, editPost, pinPost, unpinPost } from '../firebase/engagementService.js'
 import { useBackToClose } from '../navigation/overlayBackStack.js'
+import { usePrivateMediaUrl } from '../media/privateMedia.jsx'
+import { usePop, hapticTick } from '../motion/motionHooks.js'
 
 /**
  * 'general' and 'study' were added for Feature 4B (Create Post) — every
@@ -89,6 +91,21 @@ export default function PostCard({ post, onDeleted = () => {}, canModerate = fal
     if (!uid) return undefined
     return subscribeToIsItemSaved(uid, 'post', post.id, setIsSaved)
   }, [post.id])
+
+  // Phase 4B: pop the bookmark only when the USER just saved (opened the
+  // save sheet and the server-confirmed saved state flipped on) — never
+  // when the saved state first loads.
+  const [savePop, popSave] = usePop()
+  const saveIntentRef = useRef(false)
+  const prevSavedRef = useRef(isSaved)
+  useEffect(() => {
+    if (isSaved && !prevSavedRef.current && saveIntentRef.current) {
+      saveIntentRef.current = false
+      popSave()
+      hapticTick()
+    }
+    prevSavedRef.current = isSaved
+  }, [isSaved, popSave])
   const isOwner = auth.currentUser?.uid && post.userId === auth.currentUser.uid
   const [shareCount, setShareCount] = useState(post.shareCount || 0)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -176,15 +193,16 @@ export default function PostCard({ post, onDeleted = () => {}, canModerate = fal
     }
   }
 
-  const [justLiked, setJustLiked] = useState(false)
+  // Phase 4B: replayable like pop + burst (see PostActionButton popKey).
+  const [likePop, popLike] = usePop()
 
   const toggleLike = async () => {
     const nextLiked = !liked
     setLiked(nextLiked)
     setLikeCount((prev) => (nextLiked ? prev + 1 : prev - 1))
     if (nextLiked) {
-      setJustLiked(true)
-      window.setTimeout(() => setJustLiked(false), 300)
+      popLike()
+      hapticTick()
     }
 
     const uid = auth.currentUser?.uid
@@ -207,15 +225,15 @@ export default function PostCard({ post, onDeleted = () => {}, canModerate = fal
   // reference apps' own behavior (double-tapping an already-liked post
   // just re-plays the heart pop for delight, it never unlikes). Reuses
   // the exact same likePost() + optimistic/rollback pattern as
-  // toggleLike above, and reuses that same justLiked state, so the
+  // toggleLike above, and reuses that same like pop, so the
   // like-button icon pops in sync too, not a second, disconnected
   // animation system.
   const handleDoubleTapLike = async () => {
     if (liked) return
     setLiked(true)
     setLikeCount((prev) => prev + 1)
-    setJustLiked(true)
-    window.setTimeout(() => setJustLiked(false), 300)
+    popLike()
+    hapticTick()
 
     const uid = auth.currentUser?.uid
     if (!uid) return
@@ -545,13 +563,13 @@ export default function PostCard({ post, onDeleted = () => {}, canModerate = fal
           count={likeCount}
           onClick={toggleLike}
           className="px-2"
-          iconClassName={`transition-transform duration-300 ${justLiked ? 'scale-125' : 'scale-100'}`}
+          popKey={likePop}
         />
         <PostActionButton action="comment" showLabel={false} label="Comments" count={post.comments} onClick={goToPost} className="px-2" />
         <PostActionButton action="share" label="Share" onClick={handleShare} className="px-2 ml-auto">
           {isOwner && shareCount > 0 && <span className="text-gray-400 dark:text-gray-500">· {shareCount}</span>}
         </PostActionButton>
-        <PostActionButton action="save" active={isSaved} showLabel={false} label={isSaved ? 'Saved' : 'Save'} onClick={() => setSaveSheetOpen(true)} className="w-10" />
+        <PostActionButton action="save" active={isSaved} showLabel={false} label={isSaved ? 'Saved' : 'Save'} onClick={() => { saveIntentRef.current = true; setSaveSheetOpen(true) }} popKey={savePop} className="w-10" />
       </div>
 
       <ShareBottomSheet
@@ -642,11 +660,14 @@ export default function PostCard({ post, onDeleted = () => {}, canModerate = fal
  * lg:overflow-y-auto center column) — an unbounded image here would
  * otherwise force that column taller than intended.
  */
-function PostImage({ src, onDoubleTapLike }) {
+function PostImage({ src: source, onDoubleTapLike }) {
   const [status, setStatus] = useState('loading') // 'loading' | 'ready' | 'error'
   const [heartPop, setHeartPop] = useState(false)
+  // Phase 4A (D3): a private community's photo is a storage PATH resolved to a
+  // short-lived, membership-checked URL; public photos pass through (https only).
+  const { url: src, failed } = usePrivateMediaUrl(source)
 
-  if (status === 'error') {
+  if (status === 'error' || failed) {
     return (
       <div className="mx-4 lg:mx-6 mt-3 rounded-2xl bg-gray-100 dark:bg-white/10 h-40 flex items-center justify-center">
         <span className="text-xs text-gray-400 dark:text-gray-500">Couldn't load image</span>
@@ -665,7 +686,7 @@ function PostImage({ src, onDoubleTapLike }) {
       onDoubleClick={handleDoubleClick}
       className="mx-4 lg:mx-6 mt-3 rounded-2xl overflow-hidden bg-gray-100 dark:bg-white/10 relative select-none"
     >
-      {status === 'loading' && <div className="absolute inset-0 animate-pulse bg-gray-100 dark:bg-white/10" />}
+      {status === 'loading' && <div className="absolute inset-0 cm-skeleton" />}
       <img
         src={src}
         alt=""

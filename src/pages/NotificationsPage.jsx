@@ -337,6 +337,7 @@ export default function NotificationsPage() {
             ) : error ? (
               <EmptyState
                 icon={AlertCircle}
+                mood="oops"
                 title="Couldn't load notifications"
                 body="Check your connection and try again."
                 action={
@@ -357,6 +358,7 @@ export default function NotificationsPage() {
             ) : visibleGroups.length === 0 ? (
               <EmptyState
                 icon={CheckCheck}
+                mood="happy"
                 title={filter === 'unread' ? 'No unread notifications' : 'Nothing here yet'}
                 body={filter === 'unread' ? "You've seen everything new." : 'Notifications of this kind will show up here.'}
                 action={<button type="button" onClick={() => setFilter('all')} className={secondaryPill}>Show all</button>}
@@ -364,10 +366,12 @@ export default function NotificationsPage() {
             ) : (
               <>
                 {visibleGroups.map(([label, items]) => (
-                  <section key={label} aria-label={label}>
+                  <section key={label} aria-label={label} className="cm-stagger">
                     <h2 className="px-4 lg:px-6 pt-5 pb-2 text-[11.5px] font-bold uppercase tracking-[0.08em] text-gray-400 dark:text-gray-500">{label}</h2>
-                    {items.map((notification) => (
-                      <NotificationCard key={notification.id} notification={notification} onRead={markAsRead} onDelete={handleDeleteNotification} />
+                    {items.map((notification, i) => (
+                      <div key={notification.id} style={{ '--i': i }}>
+                        <NotificationCard notification={notification} onRead={markAsRead} onDelete={handleDeleteNotification} />
+                      </div>
                     ))}
                   </section>
                 ))}

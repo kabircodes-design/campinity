@@ -5,6 +5,7 @@ import { auth } from '../firebase/firebase.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { getBrand, getBrandApplication, saveBrandApplication, uploadBrandEvidence, uploadBrandLogo } from '../firebase/sellerService.js'
 import { CATEGORIES } from './policy.js'
+import { useImageCropper } from '../media/useImageCropper.jsx'
 
 const EMPTY = { brandName: '', category: '', description: '', contactEmail: '', website: '', location: '', logoUrl: '', evidencePaths: [] }
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
@@ -37,6 +38,8 @@ function errorsFor(form, submitting) {
  * the verified store (server-side). Documents stay in private Storage.
  */
 export default function BrandApplyPage() {
+  // Shared fixed-frame cropper (media/useImageCropper.jsx).
+  const [cropperUI, cropImage] = useImageCropper()
   const navigate = useNavigate()
   const uid = auth.currentUser?.uid
   const { profile } = useAuth()
@@ -71,7 +74,10 @@ export default function BrandApplyPage() {
   const show = (k) => touched && errors[k] && <p role="alert" className="mt-1.5 text-[12.5px] text-red-600">{errors[k]}</p>
 
   const upload = async (kind, files) => {
-    const file = files && files[0]
+    const picked = files && files[0]
+    if (!picked) return
+    // Logos go through the shared square cropper; evidence documents are uploaded untouched.
+    const file = kind === 'logo' ? await cropImage(picked, 'avatar', { title: 'Adjust your logo' }) : picked
     if (!file) return
     setUploading(kind)
     setMessage(null)
@@ -112,6 +118,7 @@ export default function BrandApplyPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {cropperUI}
       <header className="sticky top-0 z-10 border-b border-gray-100 bg-white/90 backdrop-blur pt-[var(--app-safe-top,0px)]">
         <div className="max-w-3xl mx-auto flex h-14 items-center gap-2 px-4">
           <button type="button" onClick={() => navigate(-1)} aria-label="Back" className="grid w-10 h-10 place-items-center rounded-full text-gray-600 hover:bg-gray-100"><ArrowLeft className="w-5 h-5" aria-hidden="true" /></button>
@@ -211,6 +218,7 @@ export default function BrandApplyPage() {
                   {status !== 'submitted' && <button type="button" onClick={() => save(false)} disabled={Boolean(saving || uploading)} className="h-12 rounded-full border border-gray-200 bg-white px-6 text-[14.5px] font-semibold text-gray-900 disabled:opacity-50">{saving === 'draft' ? 'Saving…' : 'Save draft'}</button>}
                   <button type="submit" disabled={Boolean(saving || uploading)} className="h-12 rounded-full bg-blue-600 px-7 text-[14.5px] font-semibold text-white disabled:opacity-50">{saving === 'submit' ? 'Submitting…' : status === 'submitted' ? 'Update application' : status === 'rejected' ? 'Resubmit for review' : 'Submit for review'}</button>
                 </div>
+                <p className="text-[12.5px] text-gray-500">By submitting you agree to Campinity’s <Link to="/legal/terms#marketplace" className="font-semibold text-blue-600">Terms & Conditions (Marketplace)</Link>.</p>
               </form>
             )}
           </div>

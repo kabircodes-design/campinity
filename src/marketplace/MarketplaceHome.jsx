@@ -262,8 +262,8 @@ function Results({ filters, collegeId, saved }) {
     }
   }
   if (state.status === 'loading') return <GridSkeleton />
-  if (state.status === 'error') return <EmptyState title="Couldn’t load listings" body="Check your connection and try again." />
-  if (!state.items.length) return <EmptyState icon={Search} title="Nothing matches yet" body="Try another word, a different category or fewer filters." />
+  if (state.status === 'error') return <EmptyState mood="oops" title="Couldn’t load listings" body="Check your connection and try again." />
+  if (!state.items.length) return <EmptyState icon={Search} mood="thinking" title="Nothing matches yet" body="Try another word, a different category or fewer filters." />
   return (
     <>
       <p className="mb-3 text-[12.5px] text-gray-500" role="status">{state.items.length}{state.hasMore ? '+' : ''} listing{state.items.length === 1 ? '' : 's'}</p>

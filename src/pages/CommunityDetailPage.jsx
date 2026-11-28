@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { friendlyError } from '../utils/friendlyError.js'
 import {
   ArrowLeft,
   Calendar,
@@ -33,6 +34,7 @@ import {
   getCommunityMediaPosts,
   getMembers,
   getMembership,
+  getMyJoinRequest,
   getPendingRequests,
   isMemberBanned,
   joinCommunity,
@@ -81,6 +83,9 @@ const roleFilters = ['All', 'Admins', 'Moderators', 'Members']
  * scroll independently — never the page itself, never more than one
  * region at a time).
  */
+// User-facing error text (shared helper; re-exported for existing imports).
+export { friendlyError }
+
 export default function CommunityDetailPage() {
   const { communityId } = useParams()
   const navigate = useNavigate()
@@ -183,11 +188,14 @@ export default function CommunityDetailPage() {
   useEffect(() => {
     let cancelled = false
     setMembershipLoading(true)
-    Promise.all([getMembership(communityId, uid), isMemberBanned(communityId, uid)])
-      .then(([membershipData, banned]) => {
+    // Also load the user's own pending request, so a requester who comes
+    // back sees "Cancel Request" rather than "Request to Join" (device-test fix).
+    Promise.all([getMembership(communityId, uid), isMemberBanned(communityId, uid), getMyJoinRequest(communityId, uid)])
+      .then(([membershipData, banned, myRequest]) => {
         if (cancelled) return
         setMembership(membershipData)
         setIsBanned(banned)
+        setRequestSent(!membershipData && myRequest?.status === 'pending')
       })
       .catch(() => {
         if (!cancelled) setMembership(null)
@@ -345,7 +353,10 @@ export default function CommunityDetailPage() {
         setMembership({ uid, role: 'member' })
       }
     } catch (err) {
-      setJoinError(err?.message || 'Could not complete this action.')
+      // Firebase errors carry a `code` and an internal message (on the device
+      // this showed "PERMISSION_DENIED: evaluation error at L1404…"); never
+      // show that. Our own thrown Errors (no code) are already user-facing.
+      setJoinError(friendlyError(err, community.privacy === 'private' ? "Couldn't send your request. Please try again." : "Couldn't join this community. Please try again."))
     } finally {
       setIsJoining(false)
     }
@@ -359,7 +370,7 @@ export default function CommunityDetailPage() {
       await rejectRequest(communityId, uid)
       setRequestSent(false)
     } catch (err) {
-      setJoinError(err?.message || 'Could not cancel the request.')
+      setJoinError(friendlyError(err, 'Could not cancel the request.'))
     } finally {
       setIsJoining(false)
     }
@@ -375,7 +386,7 @@ export default function CommunityDetailPage() {
       setShowLeaveConfirm(false)
       navigate('/communities')
     } catch (err) {
-      setJoinError(err?.message || 'Could not leave this community.')
+      setJoinError(friendlyError(err, 'Could not leave this community.'))
     } finally {
       setIsJoining(false)
     }
@@ -426,7 +437,7 @@ export default function CommunityDetailPage() {
       await fn(targetUid)
       await loadMembers()
     } catch (err) {
-      setMemberActionError(err?.message || 'Could not complete this action.')
+      setMemberActionError(friendlyError(err, 'Could not complete this action.'))
     } finally {
       setMemberActionId(null)
     }
@@ -466,7 +477,7 @@ export default function CommunityDetailPage() {
       await removeMember(communityId, targetUid)
       setMembers((prev) => prev.filter((m) => m.uid !== targetUid))
     } catch (err) {
-      setMemberActionError(err?.message || 'Could not remove this member.')
+      setMemberActionError(friendlyError(err, 'Could not remove this member.'))
     } finally {
       setMemberActionId(null)
     }
@@ -494,7 +505,7 @@ export default function CommunityDetailPage() {
       await banMember(communityId, uid, targetUid)
       setMembers((prev) => prev.filter((m) => m.uid !== targetUid))
     } catch (err) {
-      setMemberActionError(err?.message || 'Could not ban this member.')
+      setMemberActionError(friendlyError(err, 'Could not ban this member.'))
     } finally {
       setMemberActionId(null)
     }
@@ -519,7 +530,7 @@ export default function CommunityDetailPage() {
       setAnnouncementSent(true)
       window.setTimeout(() => setAnnouncementSent(false), 2500)
     } catch (err) {
-      setAnnouncementError(err?.message || 'Could not send this announcement.')
+      setAnnouncementError(friendlyError(err, 'Could not send this announcement.'))
     } finally {
       setIsSendingAnnouncement(false)
     }
@@ -532,7 +543,7 @@ export default function CommunityDetailPage() {
       await deleteCommunity(communityId, uid)
       navigate('/communities')
     } catch (err) {
-      setDeleteError(err?.message || 'Could not delete this community.')
+      setDeleteError(friendlyError(err, 'Could not delete this community.'))
       setIsDeleting(false)
     }
   }
@@ -591,7 +602,7 @@ export default function CommunityDetailPage() {
     : null
 
   const joinLeaveButton = membershipLoading ? (
-    <div className="h-10 w-full lg:w-40 rounded-full bg-gray-100 animate-pulse" />
+    <div className="h-10 w-full lg:w-40 rounded-full cm-skeleton" />
   ) : isOwner ? (
     <button
       type="button"

@@ -9,6 +9,7 @@ import {
   updateCommunityDetails,
   uploadCommunityAsset
 } from '../firebase/communityService.js'
+import { useImageCropper } from '../media/useImageCropper.jsx'
 
 const typeLabels = {
   official_club: 'Official Club',
@@ -38,6 +39,8 @@ const typeLabels = {
  * the old handle reservation orphaned forever.
  */
 export default function CommunitySettingsPage() {
+  // Shared fixed-frame cropper: cover = 4:1 header frame, logo = square (round guide).
+  const [cropperUI, cropImage] = useImageCropper()
   const { communityId } = useParams()
   const navigate = useNavigate()
   const coverInputRef = useRef(null)
@@ -97,7 +100,9 @@ export default function CommunitySettingsPage() {
     }
   }, [communityId, uid])
 
-  const handleAssetUpload = async (file, kind) => {
+  const handleAssetUpload = async (rawFile, kind) => {
+    const file = await cropImage(rawFile, kind === 'cover' ? 'cover' : 'avatar', { title: kind === 'cover' ? 'Position your cover' : 'Adjust your logo' })
+    if (!file) return // cancelled — nothing uploaded
     const setUploading = kind === 'cover' ? setIsUploadingCover : setIsUploadingIcon
     const setUrl = kind === 'cover' ? setCoverImage : setIcon
     setUploading(true)
@@ -166,6 +171,7 @@ export default function CommunitySettingsPage() {
 
   return (
     <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-gray-50">
+      {cropperUI}
       <div className="mx-auto max-w-[480px] lg:max-w-[520px] bg-white min-h-screen lg:shadow-sm">
         <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-gray-100">
           <div className="h-14 flex items-center gap-2 px-3">
@@ -215,7 +221,7 @@ export default function CommunitySettingsPage() {
               type="file"
               accept="image/*"
               className="sr-only"
-              onChange={(event) => event.target.files?.[0] && handleAssetUpload(event.target.files[0], 'cover')}
+              onChange={(event) => { const f = event.target.files?.[0]; event.target.value = ''; if (f) handleAssetUpload(f, 'cover') }}
             />
           </div>
 
@@ -238,7 +244,7 @@ export default function CommunitySettingsPage() {
               type="file"
               accept="image/*"
               className="sr-only"
-              onChange={(event) => event.target.files?.[0] && handleAssetUpload(event.target.files[0], 'icon')}
+              onChange={(event) => { const f = event.target.files?.[0]; event.target.value = ''; if (f) handleAssetUpload(f, 'icon') }}
             />
           </div>
 

@@ -1,22 +1,23 @@
-import { SearchX } from 'lucide-react'
+import MascotState from '../mascot/MascotState.jsx'
 
-/** Shown when a search genuinely returns zero results across every category. */
+/** Shown when a search genuinely returns zero results across every category (Phase 4B: branded). */
 export default function SearchEmptyState({ query, suggestions = [], onSuggestionClick }) {
   return (
-    <div className="px-6 py-16 text-center">
-      <div className="mx-auto w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center">
-        <SearchX className="w-5 h-5 text-gray-400" />
-      </div>
-      <p className="mt-3 text-sm font-semibold text-gray-900">No results for "{query}"</p>
-      <p className="mt-1 text-sm text-gray-400">Try a username, roll number, college, class, or division.</p>
+    <div>
+      <MascotState
+        mood="thinking"
+        className="pb-2"
+        title={`No results for "${query}"`}
+        body="Try a username, roll number, college, class, or division."
+      />
       {suggestions.length > 0 && (
-        <div className="mt-4 flex items-center justify-center gap-2 flex-wrap">
+        <div className="pb-12 px-6 flex items-center justify-center gap-2 flex-wrap">
           {suggestions.map((name) => (
             <button
               key={name}
               type="button"
               onClick={() => onSuggestionClick?.(name)}
-              className="rounded-full bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 hover:bg-gray-200 transition-all duration-200"
+              className="cm-press rounded-full bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 text-xs font-medium px-3 py-1.5 hover:bg-gray-200 transition-colors duration-200"
             >
               {name}
             </button>

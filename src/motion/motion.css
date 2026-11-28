@@ -1,0 +1,180 @@
+/*
+ * Campinity motion language (Phase 4B).
+ *
+ * One small vocabulary used everywhere, so the app moves like one product:
+ *  - "pop"    — a quick, springy confirmation (like, follow, join, save, send)
+ *  - "rise"   — content arriving from just below (new message, list items)
+ *  - "orbit"  — the brand motif from the mascot artwork (rings of light)
+ *  - "shimmer"— loading placeholders that never shift layout
+ *  - "burst"  — tiny particles for genuinely rewarding moments
+ *
+ * Rules (performance on low-end Android WebViews):
+ *  - animate ONLY transform and opacity (compositor-only, no layout/paint);
+ *  - short durations (120–420 ms); nothing blocks access to content;
+ *  - every effect is disabled under prefers-reduced-motion (bottom of file).
+ */
+:root {
+  --cm-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --cm-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --cm-fast: 160ms;
+  --cm-base: 240ms;
+  --cm-slow: 420ms;
+  /* Brand colours from the logo + mascot (blue -> cyan wave, violet glow). */
+  --cm-brand-blue: #1d5dfa;
+  --cm-brand-cyan: #22d3ee;
+  --cm-brand-violet: #8b5cf6;
+  --cm-skeleton-base: #eef1f6;
+  --cm-skeleton-shine: #f8f9fc;
+}
+html.dark {
+  --cm-skeleton-base: #1a1d27;
+  --cm-skeleton-shine: #232735;
+}
+
+/* ---------------------------------------------------------------- keyframes */
+@keyframes cm-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.28); }
+  65% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+@keyframes cm-rise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes cm-drop-in {
+  from { opacity: 0; transform: translate3d(0, -14px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes cm-shimmer {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(100%, 0, 0); }
+}
+@keyframes cm-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
+}
+@keyframes cm-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+@keyframes cm-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes cm-bounce {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  30% { transform: translate3d(0, -14px, 0) scale(0.96, 1.04); }
+  55% { transform: translate3d(0, 0, 0) scale(1.06, 0.94); }
+  75% { transform: translate3d(0, -4px, 0) scale(1, 1); }
+}
+@keyframes cm-nod {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-6deg); }
+  60% { transform: rotate(4deg); }
+}
+@keyframes cm-burst {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale(0.4); }
+  100% { opacity: 0; transform: translate3d(var(--dx, 0), var(--dy, -18px), 0) scale(1); }
+}
+@keyframes cm-confetti {
+  0% { opacity: 0; transform: translate3d(0, -10px, 0) rotate(0deg); }
+  10% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--dx, 0), 180px, 0) rotate(var(--rot, 280deg)); }
+}
+@keyframes cm-ring {
+  from { opacity: 0.55; transform: scale(0.85); }
+  to { opacity: 0; transform: scale(1.35); }
+}
+@keyframes cm-float-up {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.6); }
+  20% { opacity: 1; transform: translate3d(0, -12px, 0) scale(1.1); }
+  100% { opacity: 0; transform: translate3d(var(--dx, 0), -90px, 0) scale(1); }
+}
+
+/* ---------------------------------------------------------------- utilities */
+.cm-pop { animation: cm-pop var(--cm-slow) var(--cm-ease-spring); }
+.cm-rise { animation: cm-rise var(--cm-base) var(--cm-ease-out) both; }
+.cm-drop-in { animation: cm-drop-in var(--cm-base) var(--cm-ease-out) both; }
+/* Staggered list arrival: set style={{ "--i": index }} on children. Capped at 180ms so content is never held back. */
+.cm-stagger > * { animation: cm-rise var(--cm-base) var(--cm-ease-out) both; animation-delay: calc(min(var(--i, 0), 6) * 30ms); }
+.cm-press { transition: transform var(--cm-fast) var(--cm-ease-out); }
+.cm-press:active { transform: scale(0.95); }
+.cm-float { animation: cm-float 3.6s ease-in-out infinite; }
+
+/* Loading placeholder: fixed-size block with a moving sheen (no layout shift). */
+/* :where() keeps these defaults at zero specificity so Tailwind rounded-* / absolute utilities win. */
+:where(.cm-skeleton) { position: relative; border-radius: 12px; }
+.cm-skeleton {
+  overflow: hidden;
+  background: var(--cm-skeleton-base);
+}
+.cm-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(90deg, transparent, var(--cm-skeleton-shine), transparent);
+  animation: cm-shimmer 1.3s ease-in-out infinite;
+}
+
+/* Particle burst (like / save / reactions): a container of <i> particles. */
+.cm-burst { position: absolute; inset: 0; pointer-events: none; }
+.cm-burst > i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 999px;
+  background: var(--cm-burst-color, #f43f5e);
+  animation: cm-burst 520ms var(--cm-ease-out) both;
+}
+
+/* Celebration confetti (level up / streak): <i> pieces in a fixed layer. */
+.cm-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.cm-confetti > i {
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  animation: cm-confetti 1400ms var(--cm-ease-out) both;
+}
+
+/* Expanding ring (streak flame, XP chip). */
+.cm-ring { position: absolute; inset: 0; border-radius: 999px; border: 2px solid currentColor; animation: cm-ring 900ms var(--cm-ease-out) 2 both; pointer-events: none; }
+
+/* Floating reaction (stories). */
+.cm-float-up { position: absolute; pointer-events: none; animation: cm-float-up 1100ms var(--cm-ease-out) both; }
+
+/* ---------------------------------------------------------------- mascot */
+.cm-buddy { display: inline-block; }
+.cm-buddy[data-mood='welcome'] .cm-buddy-body,
+.cm-buddy[data-mood='happy'] .cm-buddy-body,
+.cm-buddy[data-mood='curious'] .cm-buddy-body,
+.cm-buddy[data-mood='sleepy'] .cm-buddy-body { animation: cm-float 3.6s ease-in-out infinite; transform-origin: 50% 80%; }
+.cm-buddy[data-mood='celebrate'] .cm-buddy-body { animation: cm-bounce 900ms var(--cm-ease-out) 2; transform-origin: 50% 90%; }
+.cm-buddy[data-mood='encourage'] .cm-buddy-body,
+.cm-buddy[data-mood='oops'] .cm-buddy-body { animation: cm-nod 1.2s ease-in-out 1; transform-origin: 50% 90%; }
+.cm-buddy .cm-buddy-eye { transform-box: fill-box; transform-origin: center; animation: cm-blink 4.2s ease-in-out infinite; }
+.cm-buddy[data-mood='celebrate'] .cm-buddy-eye,
+.cm-buddy[data-mood='sleepy'] .cm-buddy-eye { animation: none; }
+.cm-buddy .cm-buddy-orbit { transform-box: view-box; transform-origin: 60px 64px; animation: cm-orbit 14s linear infinite; }
+.cm-buddy[data-mood='thinking'] .cm-buddy-orbit { animation-duration: 2.4s; }
+.cm-buddy .cm-buddy-dot { animation: cm-float 1.1s ease-in-out infinite; }
+.cm-buddy .cm-buddy-dot:nth-child(2) { animation-delay: 150ms; }
+.cm-buddy .cm-buddy-dot:nth-child(3) { animation-delay: 300ms; }
+
+/* ---------------------------------------------------------------- reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .cm-pop, .cm-rise, .cm-drop-in, .cm-stagger > *, .cm-float,
+  .cm-skeleton::after, .cm-burst > i, .cm-confetti > i, .cm-ring, .cm-float-up,
+  .cm-buddy .cm-buddy-body, .cm-buddy .cm-buddy-eye, .cm-buddy .cm-buddy-orbit, .cm-buddy .cm-buddy-dot {
+    animation: none !important;
+  }
+  .cm-press, .cm-press:active { transition: none; transform: none; }
+  /* Purely decorative layers are hidden; meaning is always also in text. */
+  .cm-burst, .cm-confetti, .cm-ring, .cm-float-up { display: none !important; }
+}

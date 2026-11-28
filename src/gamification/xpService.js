@@ -144,119 +144,16 @@ export async function hasReachedDailyCap(uid, activityType, capCount) {
  * same source can never double-award. Every real call site wired in
  * this pass passes one keyed to the specific source id.
  */
-export async function awardXP(uid, activityType, { campusPoints = 0, reputationAwarded = 0, metadata = {}, dedupeKey = null } = {}) {
-  if (!uid) return null
-  const xpAmount = XP_REWARDS[activityType]
-  if (xpAmount === undefined) {
-    throw new Error(`Unknown XP activity type: "${activityType}" — add it to XP_REWARDS in config.js first.`)
-  }
-
-  if (dedupeKey) {
-    const existing = await getDocs(
-      query(collection(db, 'xpLog', uid, 'entries'), where('dedupeKey', '==', dedupeKey), limit(1))
-    )
-    if (!existing.empty) return null // already awarded, no-op
-  }
-
-  const entryRef = doc(collection(db, 'xpLog', uid, 'entries'))
-  const crossUser = Boolean(auth.currentUser?.uid) && auth.currentUser.uid !== uid
-  let streakResult = null
-  let leveledUp = false
-  let newLevelValue = null
-  let newLevelTitle = null
-
-  await runTransaction(db, async (transaction) => {
-    const progressSnap = await transaction.get(progressDoc(uid))
-    const current = progressSnap.exists()
-      ? progressSnap.data()
-      : { xp: 0, level: 1, campusPoints: 0, reputationScore: 0, currentStreak: 0, longestStreak: 0, lastActivityDate: null, contributionsCount: 0 }
-
-    const newXP = (current.xp || 0) + xpAmount
-    const newPoints = (current.campusPoints || 0) + campusPoints
-    const newReputation = (current.reputationScore || 0) + reputationAwarded
-    const newContributions = (current.contributionsCount || 0) + (CONTRIBUTION_ACTIVITY_TYPES.includes(activityType) ? 1 : 0)
-    const previousLevel = current.level || 1
-    const { level, title } = getLevelForXP(newXP)
-    if (level > previousLevel) {
-      leveledUp = true
-      newLevelValue = level
-      newLevelTitle = title
-    }
-
-    // Streak: advances on the first qualifying activity of each
-    // calendar day, from ANY event type — see docstring above for why
-    // this is no longer gated to a single unused event type.
-    const today = todayString()
-    let newStreak = current.currentStreak || 0
-    let newLongest = current.longestStreak || 0
-    if (current.lastActivityDate === today) {
-      // already active today, streak unchanged
-    } else if (current.lastActivityDate === yesterdayString()) {
-      newStreak += 1
-    } else {
-      newStreak = 1 // missed a day, or this is the very first activity ever
-    }
-    newLongest = Math.max(newLongest, newStreak)
-    if (current.lastActivityDate !== today && STREAK_REWARDS[newStreak]) {
-      streakResult = { streak: newStreak, reward: STREAK_REWARDS[newStreak] }
-    }
-
-    // Awarding XP to SOMEONE ELSE (like_received, comment_received,
-    // followed): firestore.rules only lets another user add to the XP-type
-    // fields — level, streak and badge count are the owner's alone, because
-    // the server turns changes to them into notifications. Their level is
-    // recomputed from XP on their own next award (and displays already
-    // derive the level from XP).
-    if (crossUser) {
-      leveledUp = false
-      streakResult = null
-      transaction.set(
-        progressDoc(uid),
-        { xp: newXP, campusPoints: newPoints, reputationScore: newReputation, contributionsCount: newContributions, updatedAt: serverTimestamp() },
-        { merge: true }
-      )
-    } else transaction.set(
-      progressDoc(uid),
-      {
-        xp: newXP,
-        level,
-        campusPoints: newPoints,
-        reputationScore: newReputation,
-        contributionsCount: newContributions,
-        currentStreak: newStreak,
-        longestStreak: newLongest,
-        lastActivityDate: today,
-        updatedAt: serverTimestamp()
-      },
-      { merge: true }
-    )
-
-    transaction.set(entryRef, {
-      activityType,
-      xpAwarded: xpAmount,
-      pointsAwarded: campusPoints,
-      reputationAwarded,
-      dedupeKey,
-      metadata,
-      createdAt: serverTimestamp()
-    })
-  })
-
-  if (leveledUp) {
-    await createLevelUpNotification({ targetUid: uid, newLevel: newLevelValue, levelTitle: newLevelTitle }).catch(() => {})
-  }
-  if (streakResult) {
-    await createStreakNotification({ targetUid: uid, streakDays: streakResult.streak, reward: streakResult.reward }).catch(() => {})
-  }
-
-  return {
-    xpAwarded: xpAmount,
-    pointsAwarded: campusPoints,
-    reputationAwarded,
-    streak: streakResult,
-    leveledUp,
-    newLevel: newLevelValue
-  }
+// Phase 4A (server-authoritative gamification): XP, levels, streaks, points
+// and badges are awarded ONLY by the server from real events
+// (functions/functions/gamification.js); firestore.rules refuses client
+// writes. Kept as a no-op so existing callers (which already ignore a null
+// result) need no change.
+export async function awardXP(uid, activityType, options = {}) {
+  void uid
+  void activityType
+  void options
+  return null
 }
 
 /**

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Logo from './Logo.jsx'
+import CampusBuddy from '../mascot/CampusBuddy.jsx'
 import { prefersReducedMotion } from '../onboarding/campusIntroFlag.js'
 
 /**

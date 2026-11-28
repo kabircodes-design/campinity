@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
-import { AlertTriangle, ArrowLeft, Eye, EyeOff, Info, MapPin, MapPinOff, RefreshCw, Search, ShieldCheck, Users } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Eye, EyeOff, Info, MapPin, MapPinOff, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { auth } from '../firebase/firebase.js'
 import { updateUserProfile } from '../firebase/profileService.js'
 import { useProfile } from '../radar/useProfileOnce.js'
@@ -10,14 +10,20 @@ import RadarScanner from '../radar/RadarScanner.jsx'
 import RadarUserCard from '../radar/RadarUserCard.jsx'
 import RadarProfileSheet from '../radar/RadarProfileSheet.jsx'
 import { getAccuracyTier, ACCURACY_MESSAGES } from '../radar/accuracyPolicy.js'
+import { isRadarEligible } from '../radar/radarEligibility.js'
+import MascotState from '../mascot/MascotState.jsx'
 
 /**
  * Radar — campus discovery, with physical proximity as an optional
  * enhancement (see radarService.getRadarResults / useRadarPresence for
  * the data layer, unchanged here).
  *
- * Visibility is now a saved preference (users/{uid}.radarVisible,
- * absent = visible). Before, the Visible/Hidden switch was page-local
+ * Phase 4A (decision D5): Radar is OFF by default — visibility is an
+ * explicit opt-in (users/{uid}.radarVisible === true, absent = off), turned
+ * on only after a consent step, and only for verified students in good
+ * standing; radarNearby enforces the same on the server.
+ *
+ * Visibility is a saved preference (users/{uid}.radarVisible). Before, the Visible/Hidden switch was page-local
  * state that reset to Visible on every visit, and "Hidden" only removed
  * the location document — the person still appeared in everyone else's
  * campus list. Now Hidden is remembered and radarService skips hidden
@@ -68,8 +74,14 @@ export default function RadarPage() {
   const [selectedMatch, setSelectedMatch] = useState(null)
   const [activeFilters, setActiveFilters] = useState([])
 
+  const [consentOpen, setConsentOpen] = useState(false)
+
+  // Phase 4A (decision D5): Radar is OFF by default — only an explicit opt-in
+  // (radarVisible === true) turns it on — and only verified students in good
+  // standing can use it. The server (radarNearby) enforces the same rules.
+  const eligible = profileLoading ? null : isRadarEligible(myProfile)
   // null while the saved preference loads; then true/false.
-  const radarEnabled = profileLoading ? null : visibilityOverride ?? (myProfile?.radarVisible !== false)
+  const radarEnabled = profileLoading ? null : eligible ? visibilityOverride ?? (myProfile?.radarVisible === true) : false
 
   const { status, currentPosition, locationError, matches, loading, matchesError, retryLocation, retryMatches } = useRadarPresence(
     currentUid,
@@ -77,9 +89,15 @@ export default function RadarPage() {
     radarEnabled
   )
 
-  const toggleVisibility = async () => {
-    if (radarEnabled === null || visibilitySaving || !currentUid) return
+  const toggleVisibility = async ({ confirmed = false } = {}) => {
+    if (radarEnabled === null || visibilitySaving || !currentUid || !eligible) return
     const next = !radarEnabled
+    // Turning Radar on shares an approximate location: ask first.
+    if (next && !confirmed) {
+      setConsentOpen(true)
+      return
+    }
+    setConsentOpen(false)
     setVisibilityOverride(next)
     setVisibilitySaving(true)
     setVisibilityError('')
@@ -162,14 +180,16 @@ export default function RadarPage() {
               <div className="px-4 pb-4 text-center">
                 <p className="text-[15px] font-semibold">
                   {radarEnabled === false
-                    ? 'Radar is paused'
+                    ? 'Radar is off'
                     : showLoading
                       ? 'Scanning your campus…'
                       : `${filteredMatches.length} ${filteredMatches.length === 1 ? 'person' : 'people'} to discover`}
                 </p>
                 <p className="mt-0.5 text-xs text-white/60">
                   {radarEnabled === false
-                    ? 'Turn visibility on to discover and be discovered.'
+                    ? eligible === false
+                      ? 'Radar is for verified students on your campus.'
+                      : 'Turn Radar on to discover students nearby — and be discoverable.'
                     : nearbyCount > 0
                       ? `${nearbyCount} nearby right now · tap a dot to view`
                       : 'Distances appear when people near you share location.'}
@@ -186,7 +206,11 @@ export default function RadarPage() {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-gray-900">Visible on Radar</p>
                   <p className="text-xs text-gray-500 leading-snug">
-                    {radarEnabled === false ? "You're hidden. Others can't find you here." : 'Students on your campus can discover you.'}
+                    {eligible === false
+                      ? 'Verify your campus to use Radar.'
+                      : radarEnabled === false
+                        ? "Off. You're not shared and others can't find you here."
+                        : 'Verified students on your campus who also use Radar can discover you.'}
                   </p>
                 </div>
                 <button
@@ -194,8 +218,8 @@ export default function RadarPage() {
                   role="switch"
                   aria-checked={radarEnabled === true}
                   aria-label="Visible on Radar"
-                  disabled={radarEnabled === null || visibilitySaving}
-                  onClick={toggleVisibility}
+                  disabled={radarEnabled === null || visibilitySaving || eligible === false || consentOpen}
+                  onClick={() => toggleVisibility()}
                   className={`relative flex-shrink-0 w-12 h-7 rounded-full transition-colors duration-200 disabled:opacity-60 ${radarEnabled ? 'bg-blue-600' : 'bg-gray-300'}`}
                 >
                   {/* Inline white: the theme remaps `bg-white` to the dark
@@ -206,6 +230,24 @@ export default function RadarPage() {
                   />
                 </button>
               </div>
+              {consentOpen && (
+                <div role="alertdialog" aria-labelledby="radar-consent-title" className="mt-3 rounded-xl border border-blue-100 bg-blue-50/60 p-3">
+                  <p id="radar-consent-title" className="text-[13px] font-semibold text-gray-900">Turn on Radar?</p>
+                  <ul className="mt-1.5 space-y-1 text-[12px] text-gray-600 leading-snug list-disc pl-4">
+                    <li>While you use Radar, verified students from your college who also turned Radar on can see you and roughly how far away you are (in 50 m steps).</li>
+                    <li>Your exact location is never shown to anyone.</li>
+                    <li>You can turn it off any time; your stored location is then deleted.</li>
+                  </ul>
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" onClick={() => toggleVisibility({ confirmed: true })} className="flex-1 rounded-xl bg-blue-600 px-3 py-2 text-[13px] font-semibold text-white hover:bg-blue-700">
+                      Turn on Radar
+                    </button>
+                    <button type="button" onClick={() => setConsentOpen(false)} className="flex-1 rounded-xl bg-gray-100 px-3 py-2 text-[13px] font-semibold text-gray-700 hover:bg-gray-200">
+                      Not now
+                    </button>
+                  </div>
+                </div>
+              )}
               {visibilityError && <p role="alert" className="mt-2 text-xs text-red-600">{visibilityError}</p>}
               <p className="mt-3 flex items-start gap-1.5 text-[11.5px] text-gray-400 leading-snug">
                 <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
@@ -293,53 +335,43 @@ export default function RadarPage() {
                 <div className="mx-auto w-14 h-14 rounded-2xl bg-gray-100 text-gray-500 flex items-center justify-center">
                   <EyeOff className="w-6 h-6" />
                 </div>
-                <p className="mt-3 text-[15px] font-semibold text-gray-900">You're hidden from Radar</p>
+                <p className="mt-3 text-[15px] font-semibold text-gray-900">Radar is off</p>
                 <p className="mt-1 text-sm text-gray-500 max-w-[280px] mx-auto leading-relaxed">
-                  Your location isn't shared and you don't appear to others. Turn visibility back on whenever you like.
+                  {eligible === false
+                    ? 'Radar is available to verified students in good standing. Verify your campus to use it.'
+                    : "Your location isn't shared and you don't appear to others. Turn Radar on whenever you like."}
                 </p>
               </div>
             ) : showLoading ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3" aria-busy="true" aria-label="Loading people">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="rounded-2xl border border-gray-100 bg-white p-4 animate-pulse">
+                  <div key={i} className="rounded-2xl border border-gray-100 bg-white p-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-gray-100" />
+                      <div className="cm-skeleton w-12 h-12 rounded-full" />
                       <div className="flex-1 space-y-2">
-                        <div className="h-3 w-2/3 rounded bg-gray-100" />
-                        <div className="h-2.5 w-1/2 rounded bg-gray-100" />
+                        <div className="cm-skeleton h-3 w-2/3 rounded" />
+                        <div className="cm-skeleton h-2.5 w-1/2 rounded" />
                       </div>
                     </div>
-                    <div className="mt-4 h-8 rounded-full bg-gray-100" />
+                    <div className="cm-skeleton mt-4 h-8 rounded-full" />
                   </div>
                 ))}
               </div>
             ) : matchesError ? (
-              <div className="py-12 text-center">
-                <p className="text-[15px] font-semibold text-gray-900">Couldn't load Radar</p>
-                <p className="mt-1 text-sm text-gray-500">Check your connection and try again.</p>
-                <button type="button" onClick={retryMatches} className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-gray-200 text-gray-700 text-sm font-semibold px-5 py-2">
-                  <RefreshCw className="w-4 h-4" /> Try again
-                </button>
-              </div>
+              // Phase 4B: branded states (same copy and actions as before).
+              <MascotState kind="error" title="Couldn't load Radar" body="Check your connection and try again." action={{ label: 'Try again', onClick: retryMatches }} />
             ) : filteredMatches.length === 0 && matches.length > 0 ? (
-              <div className="py-12 text-center">
-                <p className="text-[15px] font-semibold text-gray-900">No one matches these filters</p>
-                <button type="button" onClick={() => setActiveFilters([])} className="mt-3 text-sm font-semibold text-blue-600">
-                  Clear filters
-                </button>
-              </div>
+              <MascotState mood="thinking" title="No one matches these filters" action={{ label: 'Clear filters', onClick: () => setActiveFilters([]) }} />
             ) : filteredMatches.length === 0 ? (
-              <div className="py-12 text-center">
-                <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <Users className="w-6 h-6" />
-                </div>
-                <p className="mt-3 text-[15px] font-semibold text-gray-900">No one to discover yet</p>
-                <p className="mt-1 text-sm text-gray-500 max-w-[280px] mx-auto leading-relaxed">
-                  {myProfile?.collegeId
+              <MascotState
+                mood="curious"
+                title="No one to discover yet"
+                body={
+                  myProfile?.collegeId
                     ? 'No other students from your campus are visible right now — check back soon.'
-                    : 'Add your college to your profile to start discovering people on your campus.'}
-                </p>
-              </div>
+                    : 'Add your college to your profile to start discovering people on your campus.'
+                }
+              />
             ) : (
               <>
                 <h2 className="text-[15px] font-bold text-gray-900">{nearbyCount > 0 ? 'Nearby first' : 'On your campus'}</h2>

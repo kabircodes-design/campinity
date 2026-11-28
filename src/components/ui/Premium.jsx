@@ -4,6 +4,7 @@
  * every redesigned page looks and behaves consistently.
  */
 import { ChevronRight } from 'lucide-react'
+import CampusBuddy from '../../mascot/CampusBuddy.jsx'
 
 const TONES = {
   blue: 'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400',
@@ -98,10 +99,14 @@ export function Switch({ checked, onChange, label, disabled = false }) {
   )
 }
 
-export function EmptyState({ icon: Icon, title, body, action, className = '' }) {
+// Phase 4B: pass `mood` (welcome · happy · celebrate · encourage · curious ·
+// thinking · oops · sleepy) to show the Campinity mascot instead of the icon.
+export function EmptyState({ icon: Icon, mood, title, body, action, className = '' }) {
   return (
-    <div className={`py-12 px-6 text-center animate-[fadeIn_220ms_ease] ${className}`}>
-      {Icon && (
+    <div className={`py-12 px-6 text-center cm-rise ${className}`}>
+      {mood ? (
+        <CampusBuddy mood={mood} size={80} className="mx-auto" />
+      ) : Icon && (
         <span className="mx-auto w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center" aria-hidden="true">
           <Icon className="w-6 h-6" strokeWidth={1.8} />
         </span>

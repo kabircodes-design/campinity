@@ -23,6 +23,7 @@ import CollegeSearch from '../components/CollegeSearch.jsx'
 import Loader from '../auth/components/Loader.jsx'
 import CampusAvatarFlow from '../avatar/CampusAvatarFlow.jsx'
 import ProfilePhotoEditor from '../avatar/ProfilePhotoEditor.jsx'
+import PhotoReviewStatus from '../avatar/PhotoReviewStatus.jsx'
 import { deleteCampusAvatarFile } from '../avatar/avatarStorage.js'
 import { getProfileIdentityImage } from '../avatar/profileIdentity.js'
 import { getCollegeById } from '../data/dummyColleges.js'
@@ -508,11 +509,14 @@ export default function EditProfilePage() {
                   {strength.next ? `Next: ${strength.next}` : 'Your profile is complete — nice work!'}
                 </p>
               </div>
+              {/* Phase 4A: new photos are reviewed by an Admin before they appear. */}
+              <PhotoReviewStatus uid={auth.currentUser?.uid} target="photo" className="mt-3 w-full text-left" />
             </div>
           </section>
 
           <Section icon={Sparkles} title="Campus Avatar" hint="An illustrated look made from a selfie — no real photo shown.">
             {avatarActionError && <p role="alert" className="text-[12.5px] text-red-600 dark:text-red-400">{avatarActionError}</p>}
+            <PhotoReviewStatus uid={auth.currentUser?.uid} target="campusAvatar" />
             {campusAvatarUrl ? (
               <div className="flex items-center gap-3">
                 <img src={campusAvatarUrl} alt="Your Campus Avatar" className="w-14 h-14 rounded-2xl object-cover flex-shrink-0 ring-1 ring-gray-200 dark:ring-white/10" />
@@ -617,7 +621,15 @@ export default function EditProfilePage() {
           </Section>
 
           <Section icon={GraduationCap} title="Campus" hint="Used for campus feeds, course-mates and verification.">
-            <CollegeSearch id="edit-college" label="College" value={selectedCollege} onChange={setSelectedCollege} error={errors.college} disabled={isSaving} />
+            {/* Phase 4A (decision D4): the college is locked while campus-verified
+                (firestore.rules enforces it). A real move goes through support:
+                an Admin resets verification, then the student re-verifies. */}
+            <CollegeSearch id="edit-college" label="College" value={selectedCollege} onChange={setSelectedCollege} error={errors.college} disabled={isSaving || (verifiedCampus && Boolean(selectedCollege))} />
+            {verifiedCampus && selectedCollege && (
+              <p data-testid="college-locked-note" className="-mt-2 text-[12px] text-gray-500 dark:text-gray-400">
+                Your college is verified, so it can't be changed here. If you've moved to another college, contact support to reset your verification, then verify again.
+              </p>
+            )}
 
             <Field id="edit-department" label="Department / course">
               <div className="relative">

@@ -37,7 +37,7 @@ export default function AboutSettingsPage() {
         <RowGroup label="Policies">
           <ListRow icon={BookOpen} tone="blue" title="Community guidelines" description="How we keep Campinity kind and safe" onClick={() => navigate('/settings/legal/guidelines')} />
           <ListRow icon={ShieldCheck} tone="emerald" title="Privacy Policy" description="What we collect and why" onClick={() => navigate('/settings/legal/privacy')} />
-          <ListRow icon={FileText} tone="violet" title="Terms (summary)" description="The main rules for using Campinity" onClick={() => navigate('/settings/legal/terms')} />
+          <ListRow icon={FileText} tone="violet" title="Terms & Conditions" description="The rules for using Campinity (draft)" onClick={() => navigate('/settings/legal/terms')} />
         </RowGroup>
 
         <RowGroup label="Support">

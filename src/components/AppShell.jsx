@@ -6,6 +6,7 @@ import BottomNav from './BottomNav.jsx'
 import Logo from './Logo.jsx'
 import BadgeUnlockToast from './BadgeUnlockToast.jsx'
 import VerifiedAchievementUnlockToast from './VerifiedAchievementUnlockToast.jsx'
+import CelebrationCenter from '../motion/CelebrationCenter.jsx'
 import Loader from '../auth/components/Loader.jsx'
 import { auth } from '../firebase/firebase.js'
 import { subscribeToUnreadCount } from '../firebase/notificationService.js'
@@ -217,6 +218,8 @@ export default function AppShell() {
 
       <BadgeUnlockToast uid={auth.currentUser?.uid} />
       <VerifiedAchievementUnlockToast uid={auth.currentUser?.uid} />
+      {/* Phase 4B: XP / level-up / streak celebrations from server progress (read-only). */}
+      <CelebrationCenter uid={auth.currentUser?.uid} />
     </>
   )
 }

@@ -280,19 +280,28 @@ export async function getPostById(postId, currentUid) {
  * URL. Path is namespaced per-user and timestamped so re-uploads never
  * collide.
  */
-export async function uploadPostImage(uid, file, { onProgress } = {}) {
-  const path = `postImages/${uid}/${Date.now()}-${file.name}`
+export async function uploadPostImage(uid, file, { onProgress, communityId = null } = {}) {
+  // Phase 4A (decision D3): a photo for a PRIVATE community's members-only
+  // post goes to communityMedia/{communityId}/{uid}/… and the post stores the
+  // PATH (no permanent link); members get short-lived URLs from
+  // getPrivateMediaUrls, which re-checks membership.
+  let privateCommunity = false
+  if (communityId) {
+    const community = await getDoc(doc(db, 'communities', communityId)).catch(() => null)
+    privateCommunity = Boolean(community?.exists() && community.data().privacy === 'private')
+  }
+  const path = privateCommunity ? `communityMedia/${communityId}/${uid}/${Date.now()}-${file.name}` : `postImages/${uid}/${Date.now()}-${file.name}`
   const fileRef = ref(storage, path)
   if (!onProgress) {
-    await uploadBytes(fileRef, file)
-    return getDownloadURL(fileRef)
+    await uploadBytes(fileRef, file, { contentType: file.type || undefined })
+    return privateCommunity ? path : getDownloadURL(fileRef)
   }
   // Same path and Storage rules as before — only adds progress reporting.
   await new Promise((resolve, reject) => {
     const task = uploadBytesResumable(fileRef, file, { contentType: file.type || undefined })
     task.on('state_changed', (snap) => snap.totalBytes && onProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100)), reject, resolve)
   })
-  return getDownloadURL(fileRef)
+  return privateCommunity ? path : getDownloadURL(fileRef)
 }
 
 /**
@@ -351,6 +360,13 @@ export function computeExpiresAt(expirationType) {
 }
 
 export async function createPost({ uid, text, imageUrl, author, extra = {} }) {
+  // Phase 4A (decision D3): a post in a PRIVATE community is members-only
+  // ('members' — never in public feeds); firestore.rules enforces it.
+  let visibility = 'public'
+  if (extra && typeof extra.communityId === 'string' && extra.communityId) {
+    const community = await getDoc(doc(db, 'communities', extra.communityId)).catch(() => null)
+    if (community?.exists() && community.data().privacy === 'private') visibility = 'members'
+  }
   const payload = {
     userId: uid,
     displayName: author.displayName || '',
@@ -359,12 +375,12 @@ export async function createPost({ uid, text, imageUrl, author, extra = {} }) {
     text: text || '',
     textLower: (text || '').trim().toLowerCase(),
     image: imageUrl || null,
-    visibility: 'public',
     likesCount: 0,
     commentsCount: 0,
     likedBy: [],
     createdAt: serverTimestamp(),
-    ...extra
+    ...extra,
+    visibility
   }
   const docRef = await addDoc(collection(db, COLLECTION), payload)
   return docRef.id
