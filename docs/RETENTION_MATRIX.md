@@ -9,7 +9,7 @@
 - Media files: deleted when their message, post, listing or Lost & Found item is deleted.
 - Account deletion: as described in `functions/functions/accountDeletion.js`.
 
-**Not here on purpose:** verification documents. That period also waits for your decision, see `DATA_RETENTION_AUDIT.md`.
+**Proposed (2026-11-29), pending legal approval; prepared but not scheduled:** photo-review records 90 days after the final decision, and verification documents 180 days after the decision. See `RETENTION_DRAFT_PHOTO_AND_VERIFICATION.md`.
 
 Legal note: India's DPDP Act 2023 (and the GDPR, if EU users are expected) favours keeping personal data only as long as needed for its purpose. Moderation and security records can justify longer periods. Confirm the chosen periods with legal advice before publishing them in the Privacy Policy.
 

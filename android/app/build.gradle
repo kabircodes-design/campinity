@@ -19,6 +19,15 @@ if (releaseKeystorePropsFile.exists()) {
 def campinityVersionCode = (project.findProperty('campinityVersionCode') ?: '1') as Integer
 def campinityVersionName = (project.findProperty('campinityVersionName') ?: '1.0.0') as String
 
+// Firebase Crashlytics — PREPARED, NOT ENABLED (docs/CRASH_REPORTING_PLAN.md).
+//  -PcampinityCrashlytics=true            include the Crashlytics SDK + plugin
+//  -PcampinityCrashlyticsCollection=true  ALSO turn collection on (only after the
+//                                         owner's approval and the Privacy Policy
+//                                         update). Without it the manifest flag
+//                                         keeps collection OFF: nothing is sent.
+def campinityCrashlytics = project.findProperty('campinityCrashlytics') == 'true'
+def campinityCrashlyticsCollection = campinityCrashlytics && project.findProperty('campinityCrashlyticsCollection') == 'true'
+
 android {
     namespace = "com.campinity.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -28,6 +37,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode campinityVersionCode
         versionName campinityVersionName
+        // AndroidManifest.xml: firebase_crashlytics_collection_enabled
+        manifestPlaceholders += [crashlyticsCollectionEnabled: campinityCrashlyticsCollection ? 'true' : 'false']
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -81,6 +92,11 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+    if (campinityCrashlytics) {
+        // Same Firebase line as firebase-messaging 25.x (BOM 34).
+        implementation platform('com.google.firebase:firebase-bom:34.0.0')
+        implementation 'com.google.firebase:firebase-crashlytics'
+    }
 }
 
 apply from: 'capacitor.build.gradle'
@@ -89,6 +105,7 @@ try {
     def servicesJSON = file('google-services.json')
     if (servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
+        if (campinityCrashlytics) apply plugin: 'com.google.firebase.crashlytics'
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")

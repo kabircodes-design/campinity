@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Share2,
+  Flag,
   ShieldCheck,
   Tag,
   Users
@@ -17,6 +18,7 @@ import {
 import Avatar from '../components/Avatar.jsx'
 import PostCard from '../components/PostCard.jsx'
 import CommunityCoverEditor from '../components/CommunityCoverEditor.jsx'
+import ReportModal from '../components/ReportModal.jsx'
 import EntityPhotoSheet from '../components/EntityPhotoSheet.jsx'
 import CommunityMemberRow from '../components/community/CommunityMemberRow.jsx'
 import CommunitySectionNav from '../components/community/CommunitySectionNav.jsx'
@@ -167,6 +169,8 @@ export default function CommunityDetailPage() {
   const [adminMenuOpen, setAdminMenuOpen] = useState(false)
 
   const isOwner = community?.ownerId === uid
+  // Covers aren't pre-approved (launch decision): anyone may report a community.
+  const [reportOpen, setReportOpen] = useState(false)
   const isAdmin = isOwner || (community?.admins || []).includes(uid)
   const isModerator = (community?.moderators || []).includes(uid)
   // Post moderation (pin/remove) is owner/admin/moderator — a strictly
@@ -705,6 +709,16 @@ export default function CommunityDetailPage() {
                 >
                   <Share2 className="w-4 h-4" />
                 </button>
+                {!isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => setReportOpen(true)}
+                    aria-label={community.type === 'official_club' ? 'Report club' : 'Report community'}
+                    className="w-10 h-10 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 transition-all duration-200"
+                  >
+                    <Flag className="w-4 h-4" />
+                  </button>
+                )}
                 {membership && (
                   <div className="relative">
                     <button
@@ -1217,6 +1231,7 @@ export default function CommunityDetailPage() {
         </aside>
       </div>
 
+      <ReportModal open={reportOpen} onClose={() => setReportOpen(false)} targetType="community" targetId={communityId} targetOwnerUid={community?.ownerId || null} />
       {isAdmin && assetEditor === 'icon' && (
         <EntityPhotoSheet
           open

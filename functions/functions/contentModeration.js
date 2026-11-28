@@ -30,7 +30,42 @@ function storagePathOf(value, bucketName) {
 function makeContentModeration({ db, bucket, evidence, now = () => Date.now() }) {
   const pathOf = (v) => storagePathOf(v, bucket.name)
 
-  async function removeReportedContent({ targetType, targetId, parentPostId = null, reportId = null, adminUid = null }) {
+  /**
+   * Community / Club images (launch decision: covers are NOT pre-approved;
+   * reports + takedown are the safeguard). Removes the cover image — and the
+   * profile picture only when asked — after preserving them as evidence.
+   * Name, description, members and posts are untouched; the owner can be
+   * restricted/suspended through the same report action.
+   */
+  const COMMUNITY_IMAGE_FIELDS = ['coverImage', 'icon']
+  async function removeCommunityImages({ communityId, fields = ['coverImage'], reportId = null, adminUid = null }) {
+    const wanted = Array.from(new Set((Array.isArray(fields) ? fields : []).filter((f) => COMMUNITY_IMAGE_FIELDS.includes(f))))
+    if (!wanted.length) throw new Error('No community image selected.')
+    const ref = db.collection('communities').doc(communityId)
+    const snap = await ref.get()
+    if (!snap.exists) return { caseId: null, removed: false }
+    const c = snap.data()
+    const present = wanted.filter((f) => typeof c[f] === 'string' && c[f])
+    if (!present.length) return { caseId: null, removed: false, nothingToRemove: true }
+    const files = present.map((f) => pathOf(c[f])).filter(Boolean)
+    const { caseId } = await evidence.capture({
+      targetType: 'community', targetId: communityId, ownerUid: c.ownerId || null, reportId, adminUid,
+      textSnapshot: `${c.name || ''}\n${c.description || ''}`,
+      snapshot: { type: c.type || null, privacy: c.privacy || null, removedFields: present, ...Object.fromEntries(present.map((f) => [f, c[f]])) },
+      files
+    })
+    const update = Object.fromEntries(present.map((f) => [f, '']))
+    update.imagesRemovedAtMs = now()
+    update.imagesRemovedCaseId = caseId
+    await ref.update(update)
+    // Only this community's own image files (never anything else in the bucket).
+    const own = (p) => p.startsWith(`communities/${communityId}/`) || p.startsWith(`communityIcons/${communityId}/`)
+    await Promise.all(files.filter(own).map((p) => bucket.file(p).delete().catch(() => {})))
+    return { caseId, removed: true, fields: present }
+  }
+
+  async function removeReportedContent({ targetType, targetId, parentPostId = null, reportId = null, adminUid = null, communityImages = null }) {
+    if (targetType === 'community') return removeCommunityImages({ communityId: targetId, fields: communityImages || ['coverImage'], reportId, adminUid })
     if (targetType === 'post') {
       const ref = db.collection('posts').doc(targetId)
       const snap = await ref.get()
@@ -143,7 +178,7 @@ function makeContentModeration({ db, bucket, evidence, now = () => Date.now() })
     return { restored: true }
   }
 
-  return { removeReportedContent, hideProduct, unhideProduct, removeLostFound, restoreLostFound }
+  return { removeCommunityImages, removeReportedContent, hideProduct, unhideProduct, removeLostFound, restoreLostFound }
 }
 
 module.exports = { makeContentModeration, storagePathOf }

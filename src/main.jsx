@@ -9,6 +9,8 @@ import { CallProvider } from './context/CallContext.jsx'
 import { AuthProvider } from './context/AuthContext.jsx'
 import { getThemeById } from './theme/themes.js'
 import { installSplashSafetyNet } from './native/splashSafetyNet.js'
+import AppErrorBoundary from './components/AppErrorBoundary.jsx'
+import { initCrashReporting } from './diagnostics/crashReporting.js'
 import './index.css'
 import './theme/theme-tokens.css'
 // Phase 4B: Campinity motion language (see src/motion/motion.css).
@@ -48,8 +50,14 @@ try {
   // Storage unavailable — defaults to system preference for this load.
 }
 
+// Crash reporting: a no-op unless the build sets VITE_CRASH_REPORTING=on
+// (only after activation is approved — docs/CRASH_REPORTING_PLAN.md).
+initCrashReporting()
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
+    {/* A render error shows a recovery screen instead of a blank app. */}
+    <AppErrorBoundary>
     {/* reducedMotion="user" — the one global switch that makes every
         existing framer-motion component (sheets, modals, story viewer,
         radar cards, etc.) automatically honor OS-level "reduce motion",
@@ -73,6 +81,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         </ThemeProvider>
       </BrowserRouter>
     </MotionConfig>
+    </AppErrorBoundary>
   </React.StrictMode>
 )
 

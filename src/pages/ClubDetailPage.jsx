@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { CommunityAvatar } from '../components/EntityAvatar.jsx'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, Clock, Lock, MoreHorizontal, Send, Users } from 'lucide-react'
+import { ArrowLeft, Check, Clock, Flag, Lock, MoreHorizontal, Send, Users } from 'lucide-react'
+import ReportModal from '../components/ReportModal.jsx'
 import Avatar from '../components/Avatar.jsx'
 import Loader from '../auth/components/Loader.jsx'
 import { auth } from '../firebase/firebase.js'
@@ -114,6 +115,7 @@ export default function ClubDetailPage() {
 
   const isMember = membership?.role === 'member' || membership?.role === 'admin' || membership?.role === 'owner'
   const isOwnerOrAdmin = membership?.role === 'owner' || membership?.role === 'admin'
+  const [reportOpen, setReportOpen] = useState(false)
   const isPrivate = club?.privacy === 'private'
 
   const handleJoin = async () => {
@@ -259,6 +261,18 @@ export default function ClubDetailPage() {
             {isPrivate ? 'Request to Join' : 'Join'}
           </button>
         )}
+
+        {membership?.role !== 'owner' && club?.ownerId !== uid && (
+          <button
+            type="button"
+            aria-label="Report club"
+            onClick={() => setReportOpen(true)}
+            className="w-8 h-8 flex-shrink-0 rounded-full flex items-center justify-center text-gray-500 hover:bg-white/70 transition-all duration-200"
+          >
+            <Flag className="w-4 h-4" />
+          </button>
+        )}
+        <ReportModal open={reportOpen} onClose={() => setReportOpen(false)} targetType="community" targetId={communityId} targetOwnerUid={club?.ownerId || null} />
 
         {isOwnerOrAdmin && (
           <button

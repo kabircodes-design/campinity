@@ -22,6 +22,13 @@ const STATUS_TABS = ['pending', 'resolved', 'dismissed']
  * serves (adminListReports) — this is a richer action panel on the
  * same real data, not a second report system.
  */
+// Community / Club reports: covers are not pre-approved (launch decision), so
+// takedown must be precise. The evidence copy is kept privately for 180 days.
+const CONFIRM_TEXT = {
+  community_cover: "Remove this community's cover image? A private evidence copy is kept for 180 days; the name, description, members and posts stay.",
+  community_images: 'Remove the cover image AND the approved profile picture? A private evidence copy of both is kept for 180 days.'
+}
+
 export default function AdminModerationPage() {
   const { sessionToken } = useAdminSession()
   const [statusTab, setStatusTab] = useState('pending')
@@ -44,7 +51,7 @@ export default function AdminModerationPage() {
 
   useEffect(load, [statusTab])
 
-  const handleAction = async (moderationAction) => {
+  const handleAction = async (moderationAction, extra = {}) => {
     if (!selected || actioning) return
     setActioning(true)
     try {
@@ -54,7 +61,8 @@ export default function AdminModerationPage() {
         moderationAction,
         targetType: selected.targetType,
         targetId: selected.targetId,
-        targetOwnerUid: selected.targetOwnerUid || null
+        targetOwnerUid: selected.targetOwnerUid || null,
+        ...extra
       })
       setReports((prev) => prev.filter((r) => r.id !== selected.id))
       setSelected(null)
@@ -146,14 +154,18 @@ export default function AdminModerationPage() {
 
             {confirmingAction ? (
               <div className="mt-4 rounded-xl bg-red-50 border border-red-200 p-3.5">
-                <p className="text-sm text-red-700">Are you sure?</p>
+                <p className="text-sm text-red-700">{CONFIRM_TEXT[confirmingAction] || 'Are you sure?'}</p>
                 <div className="mt-2.5 flex gap-2">
                   <button type="button" onClick={() => setConfirmingAction(null)} className="flex-1 rounded-full border border-gray-200 text-sm font-semibold py-2">
                     Cancel
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleAction(confirmingAction)}
+                    onClick={() => (confirmingAction === 'community_cover'
+                      ? handleAction('content_removed', { communityImages: ['coverImage'] })
+                      : confirmingAction === 'community_images'
+                        ? handleAction('content_removed', { communityImages: ['coverImage', 'icon'] })
+                        : handleAction(confirmingAction))}
                     disabled={actioning}
                     className="flex-1 rounded-full bg-red-600 text-white text-sm font-semibold py-2 disabled:opacity-50"
                   >
@@ -169,9 +181,20 @@ export default function AdminModerationPage() {
                 <button type="button" onClick={() => handleAction('dismissed')} disabled={actioning} className="w-full flex items-center justify-center gap-1.5 rounded-full border border-gray-200 text-gray-600 text-sm font-semibold py-2.5 disabled:opacity-50">
                   <X className="w-4 h-4" /> Dismiss report
                 </button>
-                <button type="button" onClick={() => setConfirmingAction('content_removed')} className="w-full rounded-full border border-red-200 text-red-600 text-sm font-semibold py-2.5">
-                  Remove content
-                </button>
+                {selected.targetType === 'community' ? (
+                  <>
+                    <button type="button" onClick={() => setConfirmingAction('community_cover')} className="w-full rounded-full border border-red-200 text-red-600 text-sm font-semibold py-2.5">
+                      Remove cover image
+                    </button>
+                    <button type="button" onClick={() => setConfirmingAction('community_images')} className="w-full rounded-full border border-red-200 text-red-600 text-sm font-semibold py-2.5">
+                      Remove cover image and profile picture
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setConfirmingAction('content_removed')} className="w-full rounded-full border border-red-200 text-red-600 text-sm font-semibold py-2.5">
+                    Remove content
+                  </button>
+                )}
                 <button type="button" onClick={() => setConfirmingAction('restricted')} className="w-full rounded-full border border-gray-200 text-gray-700 text-sm font-semibold py-2.5">
                   Restrict user
                 </button>

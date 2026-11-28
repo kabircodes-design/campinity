@@ -48,7 +48,7 @@ const RETENTION = ['scheduledRetentionCleanup']
 // Privacy: server-maintained story like count + media cleanup on delete (not deployed).
 const PRIVACY_TRIGGERS = ['onStoryLikeWritten', 'onMessageDeletedCleanup', 'onPostDeletedCleanup', 'onProductDeletedCleanup', 'onLostFoundDeletedCleanup']
 // Private media: short-lived access + proxy + token stripping (not deployed).
-const PRIVATE_MEDIA = ['getPrivateMediaUrls', 'mediaProxy', 'onPrivateMediaFinalized']
+const PRIVATE_MEDIA = ['getPrivateMediaUrls', 'mediaProxy', 'onPrivateMediaFinalized', 'reportClientError'] // + launch prep: scrubbed client crash reports (not deployed)
 // Moderation evidence + story-delete cleanup (not deployed).
 const EVIDENCE = ['adminListEvidence', 'adminGetEvidence', 'adminSetEvidenceHold', 'onStoryDeletedCleanup']
 // Notifications engine: replaces sendPushForNotification, createCallPushNotification
@@ -125,11 +125,11 @@ describe('Functions codebase loads and is unchanged in shape', () => {
       expect(ep.region, name).toEqual(['us-central1'])
     }
   })
-  test('trigger mix: 76 callable + 2 HTTPS + 43 event triggers (42 Firestore, 1 Storage) + 1 scheduled', () => {
+  test('trigger mix: 77 callable + 2 HTTPS + 43 event triggers (42 Firestore, 1 Storage) + 1 scheduled', () => {
     const callable = names.filter((n) => mod[n].__endpoint.callableTrigger).length
     const events = names.filter((n) => mod[n].__endpoint.eventTrigger).length
     const scheduled = names.filter((n) => mod[n].__endpoint.scheduleTrigger).length
     const https = names.filter((n) => mod[n].__endpoint.httpsTrigger).length
-    expect({ callable, https, events, scheduled }).toEqual({ callable: 76, https: 2, events: 43, scheduled: 1 })
+    expect({ callable, https, events, scheduled }).toEqual({ callable: 77, https: 2, events: 43, scheduled: 1 })
   })
 })

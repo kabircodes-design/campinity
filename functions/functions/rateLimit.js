@@ -16,7 +16,9 @@ const LIMITS = Object.freeze({
   // Adding people to groups (counted per person added).
   groupAddMembers: { max: 60, windowMs: 60 * 60 * 1000, message: "You're adding people too quickly. Please try again later." },
   // Profile-photo moderation calls (each one is a paid provider request).
-  photoModeration: { max: 10, windowMs: 60 * 60 * 1000, message: "You've changed your photo too many times. Please try again later." }
+  photoModeration: { max: 10, windowMs: 60 * 60 * 1000, message: "You've changed your photo too many times. Please try again later." },
+  // Client crash reports (clientErrors.js): bounds log volume and cost.
+  clientError: { max: 30, windowMs: 60 * 60 * 1000, message: 'Too many reports.' }
 })
 
 function makeRateLimiter({ db, HttpsError, now = () => Date.now() }) {

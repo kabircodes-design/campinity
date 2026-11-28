@@ -367,6 +367,12 @@ function makeAdminControlHandlers({ db, admin, requireValidAdminSession, HttpsEr
           hidden = p.exists
         }
         if (p.exists) target = { type: 'product', id: p.id, exists: true, hidden, text: clip(`${p.data().name || ''} — ${p.data().description || ''}`, 1000), imageUrl: hidden ? null : p.data().imageUrl || null, authorUid: p.data().sellerId || null, createdAtMs: toMs(p.data().createdAt) }
+      } else if (r.targetType === 'community') {
+        const c = await d.collection('communities').doc(r.targetId).get()
+        if (c.exists) {
+          const cd = c.data()
+          target = { type: 'community', id: c.id, exists: true, communityKind: cd.type === 'official_club' ? 'club' : 'community', privacy: cd.privacy || 'public', text: clip(`${cd.name || ''} — ${cd.description || ''}`, 1000), imageUrl: cd.coverImage || null, iconUrl: cd.icon || null, authorUid: cd.ownerId || null }
+        }
       } else if (r.targetType === 'user' || r.targetType === 'profile') {
         target = { type: 'user', id: r.targetId, exists: true, authorUid: r.targetId }
       }

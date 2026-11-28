@@ -1394,9 +1394,15 @@ exports.adminSetUserVerification = onAdminCall({ region: 'us-central1' }, async 
  * =====================================================================
  */
 exports.adminModerateContent = onAdminCall({ region: 'us-central1' }, async (request) => {
-  const { sessionToken, reportId, moderationAction, targetType, targetId, targetOwnerUid, parentPostId } = request.data || {}
+  const { sessionToken, reportId, moderationAction, targetType, targetId, targetOwnerUid, parentPostId, communityImages } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
   const VALID_ACTIONS = ['resolved', 'dismissed', 'content_removed', 'restricted', 'suspended']
+  // Community / Club report: which images "content_removed" takes down
+  // (default: the cover only; the reviewed profile picture only on request).
+  const imageFields = Array.isArray(communityImages) ? communityImages.filter((f) => f === 'coverImage' || f === 'icon') : ['coverImage']
+  if (targetType === 'community' && moderationAction === 'content_removed' && !imageFields.length) {
+    throw new HttpsError('invalid-argument', 'Choose which image to remove.')
+  }
   if (!reportId || !VALID_ACTIONS.includes(moderationAction)) {
     throw new HttpsError('invalid-argument', 'Missing reportId or invalid action.')
   }
@@ -1413,9 +1419,9 @@ exports.adminModerateContent = onAdminCall({ region: 'us-central1' }, async (req
     if (moderationAction === 'content_removed') {
       // Evidence FIRST (private copy, 180 days); if that fails, the content
       // is NOT removed and the admin sees an error to retry.
-      if (['post', 'comment', 'story'].includes(targetType) && targetId) {
+      if (['post', 'comment', 'story', 'community'].includes(targetType) && targetId) {
         try {
-          const res = await contentModeration().removeReportedContent({ targetType, targetId, parentPostId: parentPostId || null, reportId, adminUid: session.createdByUid })
+          const res = await contentModeration().removeReportedContent({ targetType, targetId, parentPostId: parentPostId || null, reportId, adminUid: session.createdByUid, communityImages: targetType === 'community' ? imageFields : null })
           evidenceCaseId = res && res.caseId
         } catch (err) {
           console.error('[adminModerateContent] evidence capture failed; content not removed', { reportId, message: err?.message })
@@ -2758,6 +2764,22 @@ function privateMedia() {
   }
   return privateMediaInstance
 }
+// ---------------------------------------------------------------------
+// reportClientError — scrubbed client crash reports → Cloud Error Reporting
+// (clientErrors.js). PREPARED FOR LAUNCH: the app sends reports only when
+// built with VITE_CRASH_REPORTING=on; deploying this function and that build
+// both need explicit approval (docs/CRASH_REPORTING_PLAN.md).
+// ---------------------------------------------------------------------
+let clientErrorReporter = null
+exports.reportClientError = onCall({ region: 'us-central1' }, (request) => {
+  if (!clientErrorReporter) {
+    const { makeClientErrorReporter } = require('./clientErrors.js')
+    const { makeRateLimiter, LIMITS } = require('./rateLimit.js')
+    clientErrorReporter = makeClientErrorReporter({ HttpsError, limiter: makeRateLimiter({ db: db(), HttpsError }), limits: LIMITS, logger: require('firebase-functions/logger') })
+  }
+  return clientErrorReporter.handle(request)
+})
+
 exports.getPrivateMediaUrls = onCall({ region: 'us-central1' }, (request) => {
   const { proxyBaseFor } = require('./privateMedia.js')
   return privateMedia().handle(request, { proxyBase: proxyBaseFor(request, PROJECT_ID) })

@@ -50,9 +50,10 @@ It does not cover:
 | **Progress and rewards** | Points (XP), streaks, levels and badges calculated from your activity. |
 | **Story views** | When you view a story, a record that you viewed it. |
 | **Service logs** | Our servers (Google Cloud Functions) keep technical logs for errors and security. These can include your user ID and the action performed. |
+| **Crash and error reports** **[PENDING ACTIVATION — not active today; publish only once switched on, see `CRASH_REPORTING_PLAN.md`]** | When the app or website hits an unexpected error, it can send a crash report to help us fix it: the type of error, a technical description with personal details removed, where in the code it happened, the kind of screen (for example "a chat", never which chat), the app version and whether you use the Android app or the website. On Android, a crash of the app itself can also be reported through Google Firebase Crashlytics (device model, Android version, app version and the technical crash details). Crash reports do **not** include your name, user ID, email address, messages, photos, documents, passwords or sign-in tokens. |
 | **On your device** | The app stores some data only on your device: post drafts, recent searches, display preferences and dismissed tips. This is cleared when you sign out or switch accounts. |
 
-We do **not** use advertising, advertising IDs or third-party analytics, and we do not sell your information. **[DECISION: confirm this stays true. The code has an ads prototype that is switched off.]**
+We do **not** use advertising, advertising IDs or third-party analytics, and we do not sell your information. Crash reports (once active) are processed by Google Cloud / Firebase, which already runs Campinity, and are used only to find and fix errors. **[DECISION: confirm this stays true. The code has an ads prototype that is switched off.]**
 
 ### 3.3 Calls
 
@@ -67,7 +68,7 @@ Call audio and video do not pass through or get stored on Campinity's servers.
 - To run Campinity: your account, profile, feed, messages, calls, Marketplace, Lost & Found, communities, Radar, Notice Board and notifications.
 - To verify that you are a student at your campus (campus verification).
 - To keep Campinity safe:
-  - reviewing reports;
+  - reviewing reports — including reports about communities and clubs. Community, club and group **cover images are not reviewed before they appear**; anyone can report one, and the Campinity team can remove it (a private copy is kept as moderation evidence, see section 6). **[PENDING DEPLOYMENT: the report button and cover removal are prepared but not yet live]** Profile pictures of people, communities, clubs and groups are reviewed before they appear;
   - moderating content;
   - suspending accounts that break the Community Guidelines;
   - reviewing every new profile photo and campus avatar, and every new community, club and group picture, by hand — a Campinity Admin approves or rejects it before it appears. No outside service is used for this.
@@ -121,13 +122,13 @@ We may also disclose information if the law requires it, or to protect people's 
 - **Account and profile data:** kept while your account exists.
 - **Stories:** shown for 24 hours, then deleted (with their likes, views and media) 7 days later.
 - **Radar location:** deleted 1 hour after your last update.
-- **Profile photos and community, club and group pictures sent for review:** an upload that is never submitted for review is deleted after 7 days; a rejected or withdrawn photo is deleted when that decision is made; an approved photo becomes your profile photo. A record of each review decision (including the reason for a rejection) is kept for the Campinity team. **[DECISION: retention period for photo-review records — currently no automatic deletion]**
+- **Profile photos and community, club and group pictures sent for review:** an upload that is never submitted for review is deleted after 7 days; a rejected or withdrawn photo is deleted when that decision is made; an approved photo becomes your profile photo. A record of each review decision (including the reason for a rejection) is kept for the Campinity team. **[DRAFT — PENDING LEGAL APPROVAL; not implemented today, records are currently kept]** Review records (the decision, its date and any rejection reason) are deleted **90 days after the final decision**, unless kept under a recorded legal hold. The Campinity team's audit log of review actions follows its own period.
 - **Deleted posts, messages, listings and Lost & Found items:** their photos and files are deleted with them.
 - **Content removed by moderators:** a private copy (text and files) is kept for **180 days** as evidence for appeals, safety and legal requests, visible only to the Campinity team through an audited tool, then deleted automatically. A copy may be kept longer only when it is placed on a legal hold (for example, for an ongoing legal request); the hold is recorded and removed when no longer needed.
 - **Notifications:** kept until you delete them or your account. **[DECISION: an automatic retention period, e.g. 90 days — see `RETENTION_MATRIX.md`]**
-- **Verification documents:** currently kept after review, with no automatic deletion. **[DECISION: retention period, e.g. delete N days after a decision. Requires a code change.]**
-- **Service logs:** kept for Google Cloud Logging's default retention period. **[CHECK: confirm the project's log retention setting]**
-- **Backups:** we do not currently keep database backups (point-in-time recovery is off). Deleted data cannot be restored. **[If backups are enabled per `BACKUP_RECOVERY_PLAN.md`: "Deleted data can remain in encrypted backups for up to N days."]**
+- **Verification documents:** **[DRAFT — PENDING LEGAL APPROVAL; not implemented today, documents are currently kept]** the ID document or file you uploaded is deleted **180 days after the verification decision**. The decision itself (verified or not, the date and the college) is kept so your verified status remains valid. Documents may be kept longer only under a recorded legal hold (for example an open dispute or a legal request).
+- **Service logs and crash reports:** kept for Google Cloud Logging's retention period (30 days by default) and, for grouped error reports, Google Cloud Error Reporting's 30-day window. **[CHECK: confirm the project's log retention setting before publishing]**
+- **Backups:** we do not currently keep database backups (point-in-time recovery is off). Deleted data cannot be restored. **[PENDING ACTIVATION — replace with this once backups are switched on per `BACKUP_RECOVERY_PLAN.md`: "We keep encrypted backups of our database to recover from mistakes and outages: a rolling 7-day recovery window and daily backups kept for 14 days. Data you delete can therefore remain in these backups for up to 14 days before it is gone for good. Uploaded files that are deleted can be recovered for up to 7 days." (adjust the numbers to the configuration actually enabled)]**
 
 ## 7. Deleting your account
 
