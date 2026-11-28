@@ -15,7 +15,9 @@ import {
   verifyEmailVerificationToken
 } from '../../firebase/emailVerificationService.js'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
+import { CONNECTIVITY_MESSAGES, isDeviceOffline } from '../../net/connectivity.js'
 import { announceEmailVerified, onEmailVerifiedElsewhere } from '../verificationSignal.js'
+import CampusBuddy from '../../mascot/CampusBuddy.jsx'
 
 /**
  * /verify-email
@@ -38,7 +40,7 @@ const isNetworkError = (err) =>
   err?.code === 'auth/network-request-failed' ||
   (err?.code === 'functions/unavailable' && !err?.details?.reason) ||
   /network|failed to fetch|offline/i.test(err?.message || '') ||
-  (typeof navigator !== 'undefined' && navigator.onLine === false)
+  isDeviceOffline()
 
 async function routeAfterVerified(navigate) {
   const user = auth.currentUser
@@ -72,8 +74,12 @@ const RESULT_STATES = {
   invalid: { icon: XCircle, badge: 'danger', title: "This link isn't valid", subtitle: 'It may be incomplete, already used, or from an older email. Request a new verification email.' },
   legacy: { icon: Inbox, badge: 'warn', title: 'This link is from an older email', subtitle: 'Verification emails now come from Firebase. Request a new one and use the link in that email.' },
   offline: { icon: WifiOff, badge: 'neutral', title: "You're offline", subtitle: 'Check your internet connection, then try again.' },
+  unavailable: { icon: TriangleAlert, badge: 'neutral', title: 'Campinity is temporarily unavailable', subtitle: 'Your connection is fine, but we could not reach Campinity. Please try again.' },
   'server-error': { icon: TriangleAlert, badge: 'danger', title: "We couldn't verify right now", subtitle: 'Something went wrong. Please try again in a moment.' }
 }
+
+// Phase 4B: mascot mood per outcome (success celebrates, warnings encourage, failures say oops).
+const MOOD_BY_BADGE = { accent: 'thinking', success: 'celebrate', warn: 'encourage', danger: 'oops', neutral: 'sleepy' }
 
 function ResultScreen({ status, onRetry }) {
   const navigate = useNavigate()
@@ -97,8 +103,14 @@ function ResultScreen({ status, onRetry }) {
   return (
     <AuthLayout themeSource="app" eyebrow="Email verification" title={s.title} subtitle={s.subtitle}>
       <div className="flex flex-col items-center text-center" aria-live="polite">
-        <span className={`au-badge au-badge--${s.badge}`}>
-          <Icon className={`w-7 h-7 ${s.spin ? 'animate-spin motion-reduce:animate-none' : ''}`} strokeWidth={1.7} aria-hidden="true" />
+        {/* Phase 4B: the mascot reflects the outcome; the status icon stays as its badge. */}
+        <span className="relative inline-block">
+          <CampusBuddy mood={MOOD_BY_BADGE[s.badge] || 'curious'} size={88} />
+          <span className="absolute -right-3 -bottom-1 origin-bottom-right scale-[0.62]">
+            <span className={`au-badge au-badge--${s.badge}`}>
+              <Icon className={`w-7 h-7 ${s.spin ? 'animate-spin motion-reduce:animate-none' : ''}`} strokeWidth={1.7} aria-hidden="true" />
+            </span>
+          </span>
         </span>
         {status !== 'verifying' && (
           <div className="mt-7 w-full space-y-3">
@@ -118,7 +130,7 @@ function ResultScreen({ status, onRetry }) {
                 {!signedIn && <p className="text-[13px] au-faint">For your security, new links are sent only after you log in.</p>}
               </>
             )}
-            {(status === 'offline' || status === 'server-error') && onRetry && (
+            {(status === 'offline' || status === 'unavailable' || status === 'server-error') && onRetry && (
               <Button icon={<RefreshCw className="w-4 h-4" />} onClick={onRetry}>
                 Try again
               </Button>
@@ -141,7 +153,7 @@ function useStatus(run, deps) {
       .then((s) => !cancelled && setStatus(s))
       .catch((err) => {
         logAuthErrorForDebug('VerifyEmailPage', err)
-        if (!cancelled) setStatus(isNetworkError(err) ? 'offline' : 'server-error')
+        if (!cancelled) setStatus(isNetworkError(err) ? (isDeviceOffline() ? 'offline' : 'unavailable') : 'server-error')
       })
     return () => {
       cancelled = true
@@ -225,7 +237,7 @@ const writeCooldownEnd = (uid, ms) => {
 
 function sendErrorMessage(err) {
   if (err?.code === 'auth/too-many-requests') return 'Too many emails requested for this account. Please wait a few minutes before trying again.'
-  if (isNetworkError(err)) return 'No connection. Check your internet and try again.'
+  if (isNetworkError(err)) return isDeviceOffline() ? CONNECTIVITY_MESSAGES.offline : CONNECTIVITY_MESSAGES.unavailable
   return getAuthErrorMessage(err)
 }
 

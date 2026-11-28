@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { isFormValid } from '../validation/authValidation.js'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
 
@@ -12,6 +12,9 @@ export function useAuthForm({ initialValues, sanitizers = {}, validate }) {
   const [values, setValues] = useState(initialValues)
   const [touched, setTouched] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
+  // Synchronous lock: two taps in the same frame (common on a slow network)
+  // both see isSubmitting === false in their closure; the ref doesn't.
+  const inFlight = useRef(false)
   const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState(false)
 
@@ -55,8 +58,9 @@ export function useAuthForm({ initialValues, sanitizers = {}, validate }) {
       event.preventDefault()
       touchAll()
 
-      if (!valid || isSubmitting) return
+      if (!valid || isSubmitting || inFlight.current) return
 
+      inFlight.current = true
       setIsSubmitting(true)
       setSubmitError('')
       setSubmitSuccess(false)
@@ -68,6 +72,7 @@ export function useAuthForm({ initialValues, sanitizers = {}, validate }) {
         logAuthErrorForDebug('useAuthForm', err)
         setSubmitError(getAuthErrorMessage(err))
       } finally {
+        inFlight.current = false
         setIsSubmitting(false)
       }
     },

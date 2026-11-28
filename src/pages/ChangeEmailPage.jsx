@@ -6,6 +6,7 @@ import { BadgeCheck, MailWarning } from 'lucide-react'
 import SettingsPageShell, { Notice, SectionLabel, fieldCls, primaryBtn } from '../components/settings/SettingsPageShell.jsx'
 import { auth, db } from '../firebase/firebase.js'
 import { logOut } from '../firebase/accountService.js'
+import { CONNECTIVITY_MESSAGES, isDeviceOffline } from '../net/connectivity.js'
 
 /**
  * Change email — Firebase Auth's secure flow:
@@ -53,7 +54,7 @@ export function emailChangeErrorMessage(err) {
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a few minutes and try again.'
     case 'auth/network-request-failed':
-      return 'No connection. Check your internet and try again.'
+      return isDeviceOffline() ? CONNECTIVITY_MESSAGES.offline : CONNECTIVITY_MESSAGES.unavailable
     case 'auth/operation-not-allowed':
       return 'Email changes are not enabled for this app yet.'
     default:

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useImageCropper } from '../../media/useImageCropper.jsx'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Camera, Check, X } from 'lucide-react'
@@ -9,7 +10,8 @@ import Icon from '../../components/Icon.jsx'
 import CollegeSearch from '../../components/CollegeSearch.jsx'
 import { auth } from '../../firebase/firebase.js'
 import { saveUserProfile } from '../utils/userProfile.js'
-import { uploadProfileImage } from '../utils/storage.js'
+import { uploadToQuarantine } from '../../avatar/quarantineUpload.js'
+import { PHOTO_TARGETS, submitPhotoForReview } from '../../moderation/imageModeration.js'
 import { reserveUsername } from '../../firebase/usernameService.js'
 import { useUsernameAvailability } from '../../hooks/useUsernameAvailability.js'
 import { markJustOnboarded } from '../../onboarding/campusIntroFlag.js'
@@ -69,6 +71,8 @@ function TagInput({ label, values, onAdd, onRemove, placeholder }) {
 }
 
 export default function CreateProfilePage() {
+  // Shared fixed-frame cropper (media/useImageCropper.jsx).
+  const [cropperUI, cropImage] = useImageCropper()
   const navigate = useNavigate()
   const fileInputRef = useRef(null)
 
@@ -93,9 +97,12 @@ export default function CreateProfilePage() {
   // nothing to compare against or release — pass '' as currentUsername.
   const usernameCheck = useUsernameAvailability(username, '')
 
-  const handlePhotoChange = (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
+  const handlePhotoChange = async (event) => {
+    const raw = event.target.files?.[0]
+    event.target.value = '' // allow choosing the same photo again after Cancel
+    if (!raw) return
+    const file = await cropImage(raw, 'avatar')
+    if (!file) return // cancelled: keep whatever was there before
     setPhotoFile(file)
     setPhotoPreview(URL.createObjectURL(file))
   }
@@ -166,11 +173,12 @@ export default function CreateProfilePage() {
       // gap for every NEW signup going forward; existing users who only
       // have `photoURL` set keep resolving correctly via that same
       // fallback (unchanged, nothing migrated).
-      let avatarUrl = ''
-      if (photoFile) {
-        avatarUrl = await uploadProfileImage(uid, photoFile)
-      }
-
+      // Phase 4A (WS9, decision D6b): the onboarding photo is moderated like
+      // every other profile photo. It no longer goes straight to the public
+      // profileImages/ folder (storage.rules refuses that now); the profile is
+      // saved first, then the photo is checked and, if SAFE, the server puts it
+      // on the profile. A failed or unavailable check never blocks onboarding:
+      // the student can add a photo later from Edit Profile.
       await saveUserProfile(uid, {
         uid,
         fullName: fullName.trim(),
@@ -192,10 +200,24 @@ export default function CreateProfilePage() {
         rollNumber: normalizeRollNumber(rollNumber),
         bio: bio.trim(),
         interests,
-        avatar: avatarUrl,
         role: 'student',
         profileCompleted: true
       })
+
+      if (photoFile) {
+        try {
+          // Phase 4A (manual review): sent to an Admin; it appears on the
+          // profile only after approval (status shown in Edit Profile).
+          const quarantinePath = await uploadToQuarantine(uid, photoFile)
+          await submitPhotoForReview({ quarantinePath, target: PHOTO_TARGETS.PHOTO })
+        } catch (photoErr) {
+          // Never skip the photo silently: say so and let the student decide.
+          console.warn('[onboarding] photo not submitted for review', photoErr?.code || photoErr?.message)
+          setPhotoFile(null)
+          setSubmitError("Your profile is saved, but your photo couldn't be sent for review. Continue without it, or choose the photo again.")
+          return
+        }
+      }
 
       // Brief, satisfying success moment on the button itself before
       // handing off to the full-screen welcome intro — markJustOnboarded()
@@ -228,6 +250,7 @@ export default function CreateProfilePage() {
       brandHeading={<>One last step.</>}
       brandBody="Add a few details so your campus can find and recognize you."
     >
+      {cropperUI}
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div className="flex flex-col items-center pb-1">
           <div className="relative group">
@@ -276,7 +299,7 @@ export default function CreateProfilePage() {
             />
           </div>
           <p className="mt-2.5 text-[12.5px] text-ink-faint dark:text-gray-500">
-            {photoPreview ? 'Looking good' : 'Add a profile photo'}
+            {photoPreview ? 'Looking good — our team reviews new photos before they appear on your profile.' : 'Add a profile photo'}
           </p>
         </div>
 

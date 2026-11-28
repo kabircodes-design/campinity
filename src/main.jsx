@@ -8,8 +8,11 @@ import { PostingStatusProvider } from './context/PostingStatusContext.jsx'
 import { CallProvider } from './context/CallContext.jsx'
 import { AuthProvider } from './context/AuthContext.jsx'
 import { getThemeById } from './theme/themes.js'
+import { installSplashSafetyNet } from './native/splashSafetyNet.js'
 import './index.css'
 import './theme/theme-tokens.css'
+// Phase 4B: Campinity motion language (see src/motion/motion.css).
+import './motion/motion.css'
 
 // Pre-render flash prevention — mirrors ThemeProvider's own initial
 // resolution (mode + theme pack, including the legacy campinity:theme
@@ -72,3 +75,6 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     </MotionConfig>
   </React.StrictMode>
 )
+
+// Never leave a user on the native splash (see src/native/splashSafetyNet.js).
+installSplashSafetyNet()

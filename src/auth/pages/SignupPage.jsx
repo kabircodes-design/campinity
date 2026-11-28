@@ -147,6 +147,7 @@ export default function SignupPage() {
       <SignupCelebration active={submitSuccess} />
 
       <AuthLayout
+        mobileVariant="signup"
         eyebrow="Join your campus"
         title="Create your account"
         subtitle="For verified college students. It takes less than a minute."

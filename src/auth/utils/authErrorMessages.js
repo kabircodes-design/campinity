@@ -1,3 +1,6 @@
+// Never tell an online user to "check your internet" when Campinity is what's unreachable.
+import { connectivityMessage } from '../../net/connectivity.js'
+
 /**
  * Turns a Firebase Auth or Cloud Functions callable error into a
  * message safe to show a user — never a raw error code, stack trace,
@@ -13,7 +16,6 @@ const FIREBASE_AUTH_MESSAGES = {
   'auth/invalid-credential': 'Incorrect email or password.',
   'auth/user-not-found': 'Incorrect email or password.',
   'auth/too-many-requests': 'Too many attempts. Please wait a moment and try again.',
-  'auth/network-request-failed': 'Network error — please check your connection and try again.',
   'auth/popup-closed-by-user': 'Sign-in was cancelled.',
   'auth/cancelled-popup-request': 'Sign-in was cancelled.',
   'auth/api-key-http-referrer-blocked': "This app isn't allowed to sign in from this address yet. Please try again shortly.",
@@ -24,8 +26,12 @@ const FIREBASE_AUTH_MESSAGES = {
 
 const GENERIC_CALLABLE_FALLBACK = 'Something went wrong. Please try again in a moment.'
 
+
 export function getAuthErrorMessage(err) {
   const code = err?.code || ''
+
+  const network = connectivityMessage(err)
+  if (network) return network
 
   if (FIREBASE_AUTH_MESSAGES[code]) {
     return FIREBASE_AUTH_MESSAGES[code]

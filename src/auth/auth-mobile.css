@@ -1,0 +1,81 @@
+/* Login / Sign up on phones (< 768 px) — the dedicated mobile layout rendered
+   by AuthLayout's MobileShell. Everything here is scoped to .au-m AND to the
+   phone breakpoint, so the approved desktop/tablet design (auth.css, >= 768 px)
+   can't be affected. Colours come from the same .au theme tokens. */
+
+@media (max-width: 767px) {
+  .au-m {
+    min-height: 100vh; min-height: 100dvh;
+    display: flex; flex-direction: column;
+    background: var(--au-bg);
+  }
+
+  /* ---- Brand header ----------------------------------------------------- */
+  .au-m-hero {
+    position: relative; isolation: isolate; overflow: hidden;
+    padding: calc(var(--app-safe-top, env(safe-area-inset-top, 0px)) + 14px) 18px 40px;
+    background: var(--au-panel-bg);
+    border-bottom: 1px solid var(--au-panel-line);
+  }
+  .au-m-hero__grid {
+    position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.7;
+    background-image: linear-gradient(var(--au-grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--au-grid-line) 1px, transparent 1px);
+    background-size: 36px 36px;
+    mask-image: radial-gradient(80% 75% at 50% 55%, #000 25%, transparent 80%);
+    -webkit-mask-image: radial-gradient(80% 75% at 50% 55%, #000 25%, transparent 80%);
+  }
+  .au-m-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+  .au-m-hero__body { margin-top: 10px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .au-m-buddy { filter: drop-shadow(0 14px 22px rgba(37, 99, 235, 0.28)); }
+  .au-m-tagline {
+    margin-top: 10px; font-family: 'Inter Tight', 'Inter', sans-serif; font-weight: 800;
+    font-size: 19px; line-height: 1.15; letter-spacing: -0.03em; text-wrap: balance;
+  }
+  .au-m-offline {
+    margin: 14px auto 0; width: fit-content; display: flex; align-items: center; gap: 7px;
+    border-radius: 999px; padding: 6px 12px; font-size: 12.5px; font-weight: 600;
+    background: var(--au-warn-bg); color: var(--au-warn-fg); border: 1px solid var(--au-warn-line);
+  }
+
+  /* ---- Form sheet ------------------------------------------------------- */
+  .au-m-sheet {
+    position: relative; flex: 1; margin-top: -24px;
+    border-radius: 28px 28px 0 0;
+    background: var(--au-surface); border-top: 1px solid var(--au-surface-line);
+    box-shadow: 0 -18px 40px -28px rgba(15, 23, 42, 0.35);
+    padding: 26px 20px calc(var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)) + 28px);
+  }
+  .au[data-au-theme='dark'] .au-m-sheet { background: #0a0e18; box-shadow: 0 -24px 50px -30px rgba(0, 0, 0, 0.9); }
+  /* grabber: signals a sheet, purely decorative */
+  .au-m-sheet::before {
+    content: ''; position: absolute; top: 9px; left: 50%; width: 38px; height: 4px; margin-left: -19px;
+    border-radius: 999px; background: var(--au-line);
+  }
+  .au-m-column { width: 100%; max-width: 440px; margin: 0 auto; }
+  .au-m .au-title { margin-top: 8px; font-size: 1.7rem; line-height: 1.08; }
+  .au-m .au-subtitle { margin-top: 8px; font-size: 14.5px; line-height: 1.55; }
+  .au-m-form { margin-top: 22px; }
+
+  /* Thumb-friendly targets on a phone */
+  .au-m .au-btn { height: 54px; }
+  .au-m .au-input { height: 52px; }
+  .au-m .au-check { min-height: 44px; }
+  .au-m .au-footer { margin-top: 24px; }
+  .au-m .au-footer a, .au-m .au-legal a { padding-block: 6px; }
+}
+
+/* Very small phones (e.g. 320–359 px): keep the mascot from crowding the form. */
+@media (max-width: 359px) {
+  .au-m-hero { padding-bottom: 34px; }
+  .au-m-buddy { width: 64px; height: 64px; }
+  .au-m-tagline { font-size: 17px; }
+  .au-m-sheet { padding-left: 16px; padding-right: 16px; }
+}
+
+/* Short screens with the keyboard up, or landscape phones: shrink the header. */
+@media (max-width: 767px) and (max-height: 560px) {
+  .au-m-hero__body { flex-direction: row; justify-content: center; gap: 12px; margin-top: 4px; }
+  .au-m-buddy { width: 48px; height: 48px; }
+  .au-m-tagline { margin-top: 0; font-size: 16px; }
+  .au-m-hero { padding-bottom: 32px; }
+}

@@ -93,6 +93,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+// The device's real network state (navigator.onLine): "offline" copy only when it's false.
+const withDeviceOffline = async (fn) => {
+  Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false })
+  try { await fn() } finally { delete window.navigator.onLine }
+}
+
 describe('waiting tab continues by itself', () => {
   test('another tab finishing verification → this tab re-checks and continues into onboarding', async () => {
     const u = user()
@@ -231,10 +237,15 @@ describe('/auth/action — Campinity page for Firebase email links', () => {
     expect(screen.getByTestId('where').textContent).toBe('/forgot-password')
   })
 
-  test('resetPassword: offline → try again', async () => {
+  test('resetPassword: unreachable while online → "temporarily unavailable"; device offline → offline copy; try again', async () => {
     m.errors.verifyReset = fbErr('auth/network-request-failed')
-    renderAt('/auth/action?mode=resetPassword&oobCode=R3', <AuthActionPage />, '/auth/action')
-    expect(await screen.findByText("You're offline")).toBeTruthy()
+    const first = renderAt('/auth/action?mode=resetPassword&oobCode=R3', <AuthActionPage />, '/auth/action')
+    expect(await screen.findByText('Campinity is temporarily unavailable')).toBeTruthy()
+    first.unmount()
+    await withDeviceOffline(async () => {
+      renderAt('/auth/action?mode=resetPassword&oobCode=R3', <AuthActionPage />, '/auth/action')
+      expect(await screen.findByText("You're offline")).toBeTruthy()
+    })
     m.errors.verifyReset = null
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeTruthy()

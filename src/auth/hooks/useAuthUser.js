@@ -62,6 +62,13 @@ export function useAuthUser() {
   const [profileState, setProfileState] = useState({ uid: null, data: null })
   const [loading, setLoading] = useState(true)
   const [profileSettled, setProfileSettled] = useState(false)
+  // True when the profile could NOT be reached (no server answer before the
+  // safety net, or the listener gave up) — as opposed to the server saying
+  // the document doesn't exist (a genuinely new user). Found on a Galaxy
+  // A15: with the backend unreachable on a cold start, a fully onboarded
+  // student was routed into Campus Verification; routes now show a
+  // "can't reach Campinity" state instead and continue on their own.
+  const [profileUnavailable, setProfileUnavailable] = useState(false)
 
   useEffect(() => {
     let unsubscribeProfile = null
@@ -86,6 +93,7 @@ export function useAuthUser() {
       setUser(firebaseUser)
       // Never carry a profile across accounts.
       setProfileState((prev) => (prev.uid === nextUid ? prev : { uid: nextUid, data: null }))
+      setProfileUnavailable(false)
 
       // Tear down any listener bound to the previous user's document
       // before attaching a new one (or none, on sign-out).
@@ -111,7 +119,11 @@ export function useAuthUser() {
       }
 
       setProfileSettled(false)
-      settleTimeout = window.setTimeout(() => setProfileSettled(true), PROFILE_SETTLE_TIMEOUT_MS)
+      settleTimeout = window.setTimeout(() => {
+        // No server snapshot yet (cleared on the first one): unreachable, not "missing".
+        setProfileUnavailable(true)
+        setProfileSettled(true)
+      }, PROFILE_SETTLE_TIMEOUT_MS)
 
       const generation = ++authGeneration
       const subscribeProfile = (attempt) => {
@@ -127,6 +139,7 @@ export function useAuthUser() {
           setProfileState({ uid: firebaseUser.uid, data })
           setLoading(false)
           if (!snap.metadata.fromCache) {
+            setProfileUnavailable(false)
             setProfileSettled(true)
             if (settleTimeout) {
               window.clearTimeout(settleTimeout)
@@ -164,6 +177,7 @@ export function useAuthUser() {
           }
           setProfileState({ uid: firebaseUser.uid, data: null })
           setLoading(false)
+          setProfileUnavailable(true)
           setProfileSettled(true)
         }
       )
@@ -192,7 +206,11 @@ export function useAuthUser() {
   // user's activity reaches Firestore. Waits for the profile to settle so
   // a user who turned it off never gets one stray write at startup.
   const profile = user && profileState.uid === user.uid ? profileState.data : null
-  const showActivity = profileSettled ? profile?.activityStatusVisible !== false : null
+  // Only once the REAL profile is known: while it is unreachable (offline
+  // cold start) the preference is unknown, so no heartbeat at all — that
+  // write was also the partial users/{uid} doc that re-routed an onboarded
+  // student into Campus Verification on a Galaxy A15.
+  const showActivity = profileSettled && !profileUnavailable ? profile?.activityStatusVisible !== false : null
   useEffect(() => {
     if (!user?.uid || showActivity !== true) return undefined
 
@@ -212,5 +230,7 @@ export function useAuthUser() {
     }
   }, [user?.uid, showActivity])
 
-  return { user, profile, loading, profileSettled }
+  // Unavailable = no server answer yet. A cached/partial doc (e.g. a queued
+  // local write) is not a profile; only a cached COMPLETED profile may proceed.
+  return { user, profile, loading, profileSettled, profileUnavailable: Boolean(user) && profileUnavailable && !profile?.profileCompleted }
 }

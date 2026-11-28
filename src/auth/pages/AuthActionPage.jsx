@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { isDeviceOffline, isNetworkFailure } from '../../net/connectivity.js'
 import { applyActionCode, checkActionCode, confirmPasswordReset, verifyPasswordResetCode } from 'firebase/auth'
 import { CheckCircle2, Clock3, KeyRound, Loader2, MailCheck, ShieldAlert, TriangleAlert, WifiOff, XCircle } from 'lucide-react'
 import AuthLayout from '../components/AuthLayout.jsx'
@@ -33,13 +34,14 @@ const STATES = {
   expired: { icon: Clock3, badge: 'warn', title: 'This link has expired', subtitle: 'Links in Campinity emails only work for a limited time. Request a new one.' },
   invalid: { icon: XCircle, badge: 'danger', title: "This link isn't valid", subtitle: 'It may be incomplete, already used, or replaced by a newer email.' },
   offline: { icon: WifiOff, badge: 'neutral', title: "You're offline", subtitle: 'Check your internet connection, then try again.' },
+  unavailable: { icon: TriangleAlert, badge: 'neutral', title: 'Campinity is temporarily unavailable', subtitle: 'Your connection is fine, but we could not reach Campinity. Please try again.' },
   error: { icon: TriangleAlert, badge: 'danger', title: 'Something went wrong', subtitle: 'Please try again in a moment.' }
 }
 
 function classify(err) {
   if (err?.code === 'auth/expired-action-code') return 'expired'
   if (['auth/invalid-action-code', 'auth/user-disabled', 'auth/user-not-found', 'auth/argument-error'].includes(err?.code)) return 'invalid'
-  if (err?.code === 'auth/network-request-failed' || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 'offline'
+  if (isNetworkFailure(err)) return isDeviceOffline() ? 'offline' : 'unavailable' // online but Campinity didn't answer
   return 'error'
 }
 
@@ -135,7 +137,7 @@ function ResetPasswordAction({ oobCode }) {
     return (
       <StateScreen status={phase} eyebrow="Reset password">
         {(phase === 'expired' || phase === 'invalid') && <Button onClick={() => navigate('/forgot-password', { replace: true })}>Send a new reset link</Button>}
-        {(phase === 'offline' || phase === 'error') && <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}
+        {(phase === 'offline' || phase === 'unavailable' || phase === 'error') && <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}
       </StateScreen>
     )
   }
@@ -232,7 +234,7 @@ function EmailChangeAction({ mode, oobCode }) {
     return (
       <StateScreen status={phase}>
         {(phase === 'expired' || phase === 'invalid') && <Button onClick={() => navigate('/login', { replace: true })}>Go to log in</Button>}
-        {(phase === 'offline' || phase === 'error') && <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}
+        {(phase === 'offline' || phase === 'unavailable' || phase === 'error') && <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}
       </StateScreen>
     )
   }

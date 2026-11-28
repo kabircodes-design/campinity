@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { Navigate, useLocation } from 'react-router-dom'
@@ -6,6 +6,8 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { useIsAdmin } from '../../hooks/useIsAdmin.js'
 import Loader from './Loader.jsx'
 import Logo from '../../components/Logo.jsx'
+import MascotState from '../../mascot/MascotState.jsx'
+import { useDeviceOnline } from '../../net/connectivity.js'
 
 export function FullScreenLoader() {
   return (
@@ -83,6 +85,85 @@ export function AppNavigationLoader() {
   )
 }
 
+/**
+ * Shown instead of onboarding when the signed-in user's profile could not be
+ * REACHED (offline / backend unreachable on a cold start) — not when it
+ * doesn't exist. Device testing (Galaxy A15) found a fully onboarded student
+ * sent to "Verify you're a real student" in that case. The auth listener keeps
+ * retrying, so this screen is replaced automatically once the profile arrives.
+ */
+const reloadPage = () => window.location.reload()
+
+const RETRY_KEY = 'campinity:unavailable-retry'
+const RETRY_DELAYS_MS = [15000, 30000, 60000]
+const RETRY_RESET_MS = 120000
+function readRetry() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(RETRY_KEY) || 'null')
+    return v && Date.now() - v.at < RETRY_RESET_MS ? v.n : 0
+  } catch {
+    return 0
+  }
+}
+function retryDelayMs() {
+  return RETRY_DELAYS_MS[Math.min(readRetry(), RETRY_DELAYS_MS.length - 1)]
+}
+function bumpRetryAttempt() {
+  try {
+    sessionStorage.setItem(RETRY_KEY, JSON.stringify({ n: readRetry() + 1, at: Date.now() }))
+  } catch {}
+}
+
+export function ProfileUnavailable({ onRetry = reloadPage }) {
+  // Kept in a ref so re-renders (the auth context changes on every token
+  // retry) never restart the backoff timer — the first device build did,
+  // and the 15 s retry never fired.
+  const retryRef = useRef(onRetry)
+  retryRef.current = onRetry
+  // Recover on its own: when the device reports it's back online, and on a
+  // gentle backoff (15s → 30s → 60s) for cases with no 'online' event (the
+  // device kept a network but couldn't reach Campinity). Device testing showed
+  // the Firestore client alone could take well over a minute to reconnect.
+  // The attempt count survives the reload a retry performs, so a long outage
+  // backs off (15 s → 30 s → 60 s cap) instead of reloading every 15 s; it
+  // resets after a quiet spell. Never retries while the device is offline —
+  // the 'online' event covers that.
+  useEffect(() => {
+    let timer = null
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return schedule()
+        bumpRetryAttempt()
+        retryRef.current()
+        schedule()
+      }, retryDelayMs())
+    }
+    const onOnline = () => {
+      bumpRetryAttempt()
+      retryRef.current()
+    }
+    window.addEventListener('online', onOnline)
+    schedule()
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.clearTimeout(timer)
+    }
+  }, [])
+  // Truthful copy: "check your internet" only when the DEVICE is offline;
+  // an online device that can't reach Campinity is a service problem.
+  const online = useDeviceOnline()
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-white dark:bg-[#0b0d12] px-6" data-testid="profile-unavailable" data-reason={online ? 'unavailable' : 'offline'}>
+      <MascotState
+        kind="error"
+        title={online ? 'Campinity is temporarily unavailable' : "You're offline"}
+        body={online ? "Please try again. We'll keep trying and pick up where you left off." : "Check your internet connection. We'll pick up where you left off as soon as you're back online."}
+        action={{ label: 'Try again', onClick: () => retryRef.current() }}
+      />
+    </div>
+  )
+}
+
 export function resolveOnboardingRoute(profile) {
   if (profile?.profileCompleted) {
     return '/home'
@@ -148,7 +229,7 @@ export function isCampusVerified(profile) {
  */
 export function RootRoute({ landing }) {
   const isNative = Capacitor.isNativePlatform()
-  const { user, profile, loading, profileSettled } = useAuth()
+  const { user, profile, loading, profileSettled, profileUnavailable } = useAuth()
 
   const stillResolving = loading || (!!user && !profileSettled)
 
@@ -163,6 +244,7 @@ export function RootRoute({ landing }) {
 
   if (!user) return <Navigate to="/login" replace />
   if (!user.emailVerified) return <Navigate to="/verify-email" replace />
+  if (profileUnavailable) return <ProfileUnavailable />
   if (!profile?.profileCompleted) return <Navigate to={resolveOnboardingRoute(profile)} replace />
 
   return <Navigate to="/home" replace />
@@ -177,7 +259,7 @@ export default function ProtectedRoute({ stage, children }) {
   // is why `loading` went back to true and this component's own
   // spinner flashed on every page change. Now `loading` only matters
   // once, at initial app load.
-  const { user, profile, loading, profileSettled } = useAuth()
+  const { user, profile, loading, profileSettled, profileUnavailable } = useAuth()
   // Only actually calls the checkAdminStatus Cloud Function for the
   // stage that reads its result — see useIsAdmin.js's own comment for
   // why this was previously firing on every single protected route.
@@ -222,6 +304,11 @@ export default function ProtectedRoute({ stage, children }) {
   // useAuthUser's safety-net timeout). Completed profiles never wait.
   if (stage !== 'admin-entry' && !profile?.profileCompleted && profileSettled === false) {
     return <FullScreenLoader />
+  }
+
+  // Unknown != missing: never route into onboarding off a profile we couldn't reach.
+  if (stage !== 'admin-entry' && profileUnavailable) {
+    return <ProfileUnavailable />
   }
 
   if (stage === 'onboarding') {

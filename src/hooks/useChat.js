@@ -3,6 +3,7 @@ import { doc, onSnapshot } from 'firebase/firestore'
 import { auth, db } from '../firebase/firebase.js'
 import { subscribeToChat, getOrCreateChat, getChat } from '../firebase/chatService.js'
 import { mapProfileDoc } from '../firebase/profileService.js'
+import { CONNECTIVITY_MESSAGES, isDeviceOffline } from '../net/connectivity.js'
 
 const DEBUG_CHAT_FLOW = import.meta.env.DEV
 
@@ -89,7 +90,7 @@ export function useChat(chatId) {
         if (err?.code === 'permission-denied') {
           setError("You don't have access to this conversation.")
         } else if (err?.code === 'unavailable' || err?.code === 'deadline-exceeded') {
-          setError('Connection issue — check your internet and try again.')
+          setError(isDeviceOffline() ? CONNECTIVITY_MESSAGES.offline : CONNECTIVITY_MESSAGES.unavailable)
         } else {
           setError(err?.message || 'Could not load this conversation.')
         }

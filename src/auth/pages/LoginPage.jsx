@@ -125,6 +125,7 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
+      mobileVariant="login"
       eyebrow="Log in"
       title="Welcome back to Campinity"
       subtitle="Your campus, right where you left it."

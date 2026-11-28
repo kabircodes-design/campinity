@@ -120,6 +120,12 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+// The device's real network state (navigator.onLine): "offline" copy only when it's false.
+const withDeviceOffline = async (fn) => {
+  Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false })
+  try { await fn() } finally { delete window.navigator.onLine }
+}
+
 describe('signup → Firebase verification email', () => {
   async function submit() {
     renderAt('/signup', <SignupPage />, '/signup')
@@ -193,7 +199,15 @@ describe('inbox screen (pending verification)', () => {
     m.send = fbErr('auth/network-request-failed')
     renderAt('/verify-email')
     fireEvent.click(screen.getByRole('button', { name: 'Send verification email' }))
-    expect(await screen.findByText(/No connection/)).toBeTruthy()
+    // device online, Firebase unreachable → "temporarily unavailable", not "no connection"
+    expect(await screen.findByText(/Campinity is temporarily unavailable/)).toBeTruthy()
+    cleanup()
+    sessionStorage.clear()
+    await withDeviceOffline(async () => {
+      renderAt('/verify-email')
+      fireEvent.click(screen.getByRole('button', { name: 'Send verification email' }))
+      expect(await screen.findByText(/Check your internet connection/)).toBeTruthy()
+    })
   })
 
   test('already verified user is never left on the pending screen (checked on open)', async () => {
