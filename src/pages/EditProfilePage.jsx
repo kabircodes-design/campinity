@@ -19,6 +19,7 @@ import {
   XCircle
 } from 'lucide-react'
 import Avatar from '../components/Avatar.jsx'
+import { useBackToClose } from '../navigation/overlayBackStack.js'
 import CollegeSearch from '../components/CollegeSearch.jsx'
 import Loader from '../auth/components/Loader.jsx'
 import CampusAvatarFlow from '../avatar/CampusAvatarFlow.jsx'
@@ -226,6 +227,11 @@ export default function EditProfilePage() {
   const initialSnapshotRef = useRef(null)
   const isDirty = initialSnapshotRef.current !== null && formSnapshot !== initialSnapshotRef.current
   const requestLeave = () => (isDirty ? setConfirmLeave(true) : navigate('/profile'))
+  // Android Back behaves like the on-screen back arrow: with unsaved edits it
+  // asks first (device finding: it used to leave and drop the edits), and
+  // with the "Discard your changes?" dialog open it closes only the dialog.
+  useBackToClose(isDirty && !confirmLeave && !isSaving, () => setConfirmLeave(true))
+  useBackToClose(confirmLeave, () => setConfirmLeave(false))
 
   useEffect(() => {
     let cancelled = false
@@ -725,7 +731,7 @@ export default function EditProfilePage() {
       />
 
       {confirmLeave && (
-        <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center px-4 pb-6 sm:pb-0" role="dialog" aria-modal="true" aria-labelledby="discard-title">
+        <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center px-4 pb-[calc(var(--app-safe-bottom)+1.5rem)] sm:pb-0" role="dialog" aria-modal="true" aria-labelledby="discard-title">
           <button type="button" aria-label="Dismiss" tabIndex={-1} onClick={() => setConfirmLeave(false)} className="absolute inset-0 bg-black/45 animate-[fadeIn_200ms_ease]" />
           <div className="relative w-full max-w-[380px] rounded-3xl bg-white dark:bg-[#161821] p-5 shadow-2xl animate-[modalIn_260ms_cubic-bezier(0.16,1,0.3,1)]">
             <p id="discard-title" className="text-[17px] font-bold text-gray-900 dark:text-gray-50">Discard your changes?</p>

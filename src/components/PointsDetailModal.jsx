@@ -38,7 +38,7 @@ export default function PointsDetailModal({ open, onClose, uid, campusPoints }) 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/40 [animation:fadeIn_200ms_ease-out]" />
-      <div className="relative w-full sm:max-w-[380px] max-h-[85vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-5 pb-8 sm:pb-5 shadow-xl [animation:modalIn_250ms_cubic-bezier(0.16,1,0.3,1)]">
+      <div className="relative w-full sm:max-w-[380px] max-h-[85vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-5 pb-[calc(var(--app-safe-bottom)+2rem)] sm:pb-5 shadow-xl [animation:modalIn_250ms_cubic-bezier(0.16,1,0.3,1)]">
         <div className="flex items-center justify-between">
           <p className="text-base font-bold text-gray-900">Campus Points</p>
           <button type="button" aria-label="Close" onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:bg-gray-100">

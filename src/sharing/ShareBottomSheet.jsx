@@ -246,7 +246,7 @@ export default function ShareBottomSheet({ open, onClose, referenceType, referen
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={{ type: 'spring', stiffness: 420, damping: 40 }}
-        className="relative w-full max-w-[480px] lg:max-w-[520px] bg-white rounded-t-3xl max-h-[85vh] flex flex-col touch-none"
+        className="relative w-full max-w-[480px] lg:max-w-[520px] bg-white rounded-t-3xl max-h-[85vh] flex flex-col touch-none pb-[var(--app-safe-bottom)]"
       >
         <div className="flex justify-center pt-2.5 pb-1 touch-none">
           <div className="w-9 h-1 rounded-full bg-gray-200" />

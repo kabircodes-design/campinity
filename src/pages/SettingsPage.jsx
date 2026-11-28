@@ -173,7 +173,7 @@ export default function SettingsPage() {
 
       {confirmLogout &&
         createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center px-4 pb-6 sm:pb-0" role="dialog" aria-modal="true" aria-labelledby="logout-title">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center px-4 pb-[calc(var(--app-safe-bottom)+1.5rem)] sm:pb-0" role="dialog" aria-modal="true" aria-labelledby="logout-title">
             <button type="button" aria-label="Cancel" onClick={() => !isLoggingOut && setConfirmLogout(false)} className="absolute inset-0 bg-black/40" />
             <div className="relative w-full max-w-[360px] rounded-2xl bg-white p-5 shadow-xl">
               <p id="logout-title" className="text-base font-bold text-gray-900">Log out of Campinity?</p>

@@ -87,7 +87,7 @@ function BoardSheet({ open, onClose, notices, reads, focusId, onMarkRead }) {
   return createPortal(
     <div className="fixed inset-0 z-[950] flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="notice-board-title">
       <button type="button" aria-label="Close notice board" className="absolute inset-0 bg-black/45 animate-[fadeIn_200ms_ease]" onClick={onClose} />
-      <div className="relative w-full sm:max-w-[560px] max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-gray-50 dark:bg-[#0d0e15] shadow-2xl animate-[modalIn_260ms_cubic-bezier(0.16,1,0.3,1)]">
+      <div className="relative w-full sm:max-w-[560px] max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl pb-[var(--app-safe-bottom)] sm:pb-0 bg-gray-50 dark:bg-[#0d0e15] shadow-2xl animate-[modalIn_260ms_cubic-bezier(0.16,1,0.3,1)]">
         <div className="sm:hidden mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-gray-300 dark:bg-white/20" aria-hidden="true" />
         <header className="flex items-center gap-3 px-5 pt-4 pb-3">
           <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-500 via-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/20">

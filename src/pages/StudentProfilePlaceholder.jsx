@@ -348,7 +348,7 @@ export default function StudentProfilePlaceholder() {
         )}
 
         {messageError && (
-          <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[999] w-[calc(100%-2rem)] max-w-[360px]">
+          <div className="fixed bottom-[calc(var(--app-safe-bottom)+5rem)] lg:bottom-6 left-1/2 -translate-x-1/2 z-[999] w-[calc(100%-2rem)] max-w-[360px]">
             <div className="flex items-center gap-2.5 rounded-xl bg-gray-900 text-white text-sm px-4 py-3 shadow-lg">
               <p className="flex-1">{messageError}</p>
               <button type="button" onClick={() => setMessageError('')} className="text-gray-400 hover:text-white text-xs font-semibold">

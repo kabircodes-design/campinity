@@ -75,7 +75,7 @@ export default function ReportModal({ open, onClose, targetType, targetId, targe
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 40, opacity: 0 }}
           transition={{ duration: 0.25 }}
-          className="relative w-full sm:max-w-[400px] bg-white rounded-t-2xl sm:rounded-2xl p-5 max-h-[85vh] overflow-y-auto"
+          className="relative w-full sm:max-w-[400px] bg-white rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(var(--app-safe-bottom)+1.25rem)] sm:pb-5 max-h-[85vh] overflow-y-auto"
         >
           <div className="flex items-center justify-between mb-4">
             <span className="text-base font-bold text-gray-900">

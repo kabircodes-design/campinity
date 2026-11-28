@@ -77,7 +77,7 @@ export default function CommunityCoverEditor({ open, onClose, communityId, kind,
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center">
       <button type="button" aria-label="Close" onClick={resetAndClose} className="absolute inset-0 bg-black/40" />
-      <div className="relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white p-5 pb-8 sm:pb-5 shadow-xl">
+      <div className="relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white p-5 pb-[calc(var(--app-safe-bottom)+2rem)] sm:pb-5 shadow-xl">
         {stage === 'picker' && (
           <>
             <div className="flex items-center justify-between mb-4">

@@ -259,7 +259,7 @@ export default function AdsDiscoveryPage() {
       </div>
 
       {toast && (
-        <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[9999] rounded-full bg-gray-900 text-white text-xs font-semibold px-4 py-2.5 shadow-lg">
+        <div className="fixed bottom-[calc(var(--app-safe-bottom)+5rem)] lg:bottom-6 left-1/2 -translate-x-1/2 z-[9999] rounded-full bg-gray-900 text-white text-xs font-semibold px-4 py-2.5 shadow-lg">
           {toast}
         </div>
       )}

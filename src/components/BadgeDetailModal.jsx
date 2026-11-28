@@ -20,7 +20,7 @@ export default function BadgeDetailModal({ open, onClose, badge, earnedAt, progr
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/40 [animation:fadeIn_200ms_ease-out]" />
-      <div className="relative w-full sm:max-w-[380px] rounded-t-2xl sm:rounded-2xl bg-white p-5 pb-8 sm:pb-5 shadow-xl text-center [animation:modalIn_250ms_cubic-bezier(0.16,1,0.3,1)]">
+      <div className="relative w-full sm:max-w-[380px] rounded-t-2xl sm:rounded-2xl bg-white p-5 pb-[calc(var(--app-safe-bottom)+2rem)] sm:pb-5 shadow-xl text-center [animation:modalIn_250ms_cubic-bezier(0.16,1,0.3,1)]">
         <button type="button" aria-label="Close" onClick={onClose} className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:bg-gray-100">
           <X className="w-4 h-4" />
         </button>

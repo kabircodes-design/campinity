@@ -236,7 +236,7 @@ export default function ProfilePhotoEditor({ open, onClose, currentPhotoUrl, ver
     {createPortal(
     <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center">
       <button type="button" aria-label="Close" onClick={resetAndClose} className="absolute inset-0 bg-black/40" />
-      <div className="relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white p-5 pb-8 sm:pb-5 shadow-xl">
+      <div className="relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white p-5 pb-[calc(var(--app-safe-bottom)+2rem)] sm:pb-5 shadow-xl">
         {authStatus === 'loading' && stage === 'sheet' && (
           <div className="text-center py-6">
             <p className="text-sm text-gray-500">Checking your account…</p>

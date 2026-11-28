@@ -56,7 +56,7 @@ export default function ChatMediaModal({ chatId, onClose }) {
   return (
     <div className="fixed inset-0 z-[9999] bg-black/40 flex items-end sm:items-center justify-center">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0" />
-      <div className="relative w-full sm:max-w-[420px] bg-white rounded-t-2xl sm:rounded-2xl p-5 max-h-[85vh] flex flex-col">
+      <div className="relative w-full sm:max-w-[420px] bg-white rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(var(--app-safe-bottom)+1.25rem)] sm:pb-5 max-h-[85vh] flex flex-col">
         <div className="flex items-center justify-between flex-shrink-0">
           <p className="text-base font-bold text-gray-900">Media &amp; Files</p>
           <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600">

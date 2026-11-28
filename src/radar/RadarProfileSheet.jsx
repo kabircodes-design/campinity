@@ -37,7 +37,7 @@ export default function RadarProfileSheet({ match, onClose }) {
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={{ type: 'spring', stiffness: 420, damping: 40 }}
-        className="relative w-full max-w-[480px] lg:max-w-[520px] bg-white rounded-t-3xl max-h-[80vh] overflow-y-auto"
+        className="relative w-full max-w-[480px] lg:max-w-[520px] bg-white rounded-t-3xl max-h-[80vh] overflow-y-auto pb-[var(--app-safe-bottom)]"
       >
         <div className="flex justify-center pt-2.5 pb-1">
           <div className="w-9 h-1 rounded-full bg-gray-200" />

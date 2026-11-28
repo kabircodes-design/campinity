@@ -325,7 +325,7 @@ export default function LeaderboardPage() {
           currently rendered scope, so they never have to wonder where
           they stand. */}
       {showFloatingRank && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-20 lg:bottom-6 z-50 px-4 w-full max-w-[400px]">
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(var(--app-safe-bottom)+5rem)] lg:bottom-6 z-50 px-4 w-full max-w-[400px]">
           <div className="flex items-center gap-3 rounded-2xl bg-gray-900 text-white px-4 py-3 shadow-xl">
             <Avatar
               initials={getInitials(myProfile?.displayName || '')}

@@ -169,7 +169,7 @@ export default function CallOverlay({ call }) {
   // pointless UI.
   if (minimized && !isEndedState) {
     return (
-      <div className="fixed bottom-24 right-4 lg:bottom-6 lg:right-6 z-[10000] w-56 rounded-2xl bg-gray-900 text-white shadow-2xl px-3 py-2.5 flex items-center gap-2.5 [animation:modalIn_200ms_cubic-bezier(0.16,1,0.3,1)]">
+      <div className="fixed bottom-[calc(var(--app-safe-bottom)+6rem)] right-4 lg:bottom-6 lg:right-6 z-[10000] w-56 rounded-2xl bg-gray-900 text-white shadow-2xl px-3 py-2.5 flex items-center gap-2.5 [animation:modalIn_200ms_cubic-bezier(0.16,1,0.3,1)]">
         <Avatar initials={getInitials(displayName)} colorClass={getAvatarColor(otherUid)} size="sm" src={getProfileIdentityImage(otherProfile) || undefined} />
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold truncate">{displayName}</p>

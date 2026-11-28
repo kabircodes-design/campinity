@@ -139,7 +139,7 @@ function CommunityMembersDrawer({ sessionToken, community, onClose, onToast }) {
   return (
     <div className="fixed inset-0 z-[999] bg-black/40 flex items-end sm:items-center justify-center">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0" />
-      <div className="relative w-full sm:max-w-[440px] bg-white rounded-t-2xl sm:rounded-2xl p-5 max-h-[85vh] flex flex-col">
+      <div className="relative w-full sm:max-w-[440px] bg-white rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(var(--app-safe-bottom)+1.25rem)] sm:pb-5 max-h-[85vh] flex flex-col">
         <div className="flex items-center justify-between flex-shrink-0">
           <div className="min-w-0">
             <p className="text-base font-bold text-gray-900 truncate">{community.name}</p>

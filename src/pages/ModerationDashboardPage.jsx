@@ -175,7 +175,7 @@ export default function ModerationDashboardPage() {
       {selected && (
         <div className="fixed inset-0 z-[9999] bg-black/40 flex items-end sm:items-center justify-center">
           <button type="button" aria-label="Close" onClick={() => !actioning && setSelected(null)} className="absolute inset-0" />
-          <div className="relative w-full sm:max-w-[420px] bg-white rounded-t-2xl sm:rounded-2xl p-5 max-h-[85vh] overflow-y-auto">
+          <div className="relative w-full sm:max-w-[420px] bg-white rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(var(--app-safe-bottom)+1.25rem)] sm:pb-5 max-h-[85vh] overflow-y-auto">
             <p className="text-base font-bold text-gray-900">Report</p>
             <p className="mt-3 text-xs font-semibold text-gray-400 uppercase">Reason</p>
             <p className="text-sm text-gray-900">{selected.reason}</p>

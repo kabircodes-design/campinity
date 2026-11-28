@@ -179,7 +179,7 @@ export default function CreateCampaignPage() {
           )}
         </div>
 
-        <div className="sticky bottom-0 bg-white border-t border-gray-100 p-4">
+        <div className="sticky bottom-0 bg-white border-t border-gray-100 p-4 pb-[calc(var(--app-safe-bottom)+1rem)]">
           <button
             type="button"
             onClick={() => (step === 'preview' ? setPublished(true) : next())}

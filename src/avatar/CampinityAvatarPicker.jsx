@@ -75,7 +75,7 @@ export default function CampinityAvatarPicker({ open, onClose, profile, onSaved 
     <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/40" />
       <div
-        className="relative w-full sm:max-w-2xl max-h-[92vh] sm:max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden"
+        className="relative w-full sm:max-w-2xl max-h-[92vh] sm:max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden pb-[var(--app-safe-bottom)] sm:pb-0"
         style={{ backgroundColor: '#f3f0fb' }}
       >
         <div
