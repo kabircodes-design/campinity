@@ -53,6 +53,12 @@ const { default: AdminLockScreen } = await import(`${SRC}/admin/components/Admin
 
 const b64 = (buf) => Buffer.from(new Uint8Array(buf)).toString('base64')
 
+// The device's real network state (navigator.onLine): "offline" copy only when it's false.
+const withDeviceOffline = async (fn) => {
+  Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false })
+  try { await fn() } finally { delete window.navigator.onLine }
+}
+
 describe('request proof protocol matches the server', () => {
   test('stableStringify is identical to the server implementation', () => {
     const v = { b: 1, a: { d: [3, { z: null, y: 'x' }], c: true }, s: 'é"\\n' }
@@ -170,7 +176,7 @@ describe('lock screen', () => {
     expect(svc.calls.some((c) => c[0] === 'reset')).toBe(true)
   })
 
-  test('rate limit and network errors are shown plainly', async () => {
+  test('rate limit and network errors are shown plainly (and truthfully: offline vs unavailable)', async () => {
     localStorage.setItem('campinity-admin:device', JSON.stringify({ deviceId: 'a'.repeat(32), label: 'Pixel' }))
     svc.login = Object.assign(new Error('Too many failed attempts. Try again in 15 min.'), { code: 'functions/resource-exhausted' })
     renderLock()
@@ -181,7 +187,13 @@ describe('lock screen', () => {
     svc.login = Object.assign(new Error('Failed to fetch'), { code: 'functions/internal' })
     fireEvent.change(screen.getByLabelText('Admin password'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
-    expect(await screen.findByText(/No connection/)).toBeTruthy()
+    // device online, backend unreachable → never "check your internet"
+    expect(await screen.findByText(/Campinity is temporarily unavailable/)).toBeTruthy()
+    await withDeviceOffline(async () => {
+      fireEvent.change(screen.getByLabelText('Admin password'), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
+      expect(await screen.findByText(/Check your internet connection/)).toBeTruthy()
+    })
   })
 
   test('a stored session resumes after restart; an expired one does not', async () => {

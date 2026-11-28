@@ -26,6 +26,19 @@
 
         </activity>
 
+        <!-- Admin push (FCM): notifications shown by the system while the app is in the
+             background/terminated use this channel and monochrome icon. The channel is
+             created by the app (adminPushClient.js) on first registration. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="admin_attention" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_admin" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/admin_notification_color" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

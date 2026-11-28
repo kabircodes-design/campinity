@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Copy, Globe, KeyRound, Plus, ShieldOff, Smartphone } from 'lucide-react'
 import { useAdminSession } from '../hooks/useAdminSession.jsx'
+import { useOptionalAdminWorkspace } from '../hooks/useAdminWorkspace.jsx'
 import { callAdmin } from '../services/adminCallable.js'
 import AdminToast from '../components/AdminToast.jsx'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, PageHeader, Skeleton, fmtDateTime, fmtRelative } from '../components/ui.jsx'
@@ -40,6 +41,7 @@ function CodePanel({ code, expiresAtMs, onDone }) {
 
 export default function AdminDevicesPage() {
   const { sessionToken, logout } = useAdminSession()
+  const pushStatus = useOptionalAdminWorkspace()?.pushStatus
   const [devices, setDevices] = useState(null)
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(null)
@@ -96,6 +98,14 @@ export default function AdminDevicesPage() {
         }
       />
       {code && <CodePanel code={code.code} expiresAtMs={code.expiresAtMs} onDone={() => setCode(null)} />}
+      {pushStatus && pushStatus !== 'unsupported' && (
+        <p className="mb-3 text-[13px] text-gray-600" data-testid="admin-push-status">
+          Push notifications on this device:{' '}
+          <span className="font-semibold">
+            {{ checking: 'checking…', registered: 'on', denied: 'blocked in Android settings', 'not-configured': 'not available in this build (Firebase not set up for the Admin app)', error: "couldn't register — they'll be retried next unlock" }[pushStatus] || pushStatus}
+          </span>
+        </p>
+      )}
 
       <Card padded={false}>
         {error ? (

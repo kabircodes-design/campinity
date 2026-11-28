@@ -16,6 +16,7 @@ const NAV_GROUPS = [
     items: [
       { key: 'reports', label: 'Reports', icon: Flag },
       { key: 'photo-verification', label: 'Photo Verification', icon: Image },
+      { key: 'profile-photos', label: 'Profile photos', icon: Image },
       { key: 'achievement-verification', label: 'Achievement Verification', icon: Award },
       { key: 'user-verification', label: 'User Verification', icon: ShieldCheck },
       { key: 'marketplace', label: 'Marketplace', icon: ShoppingBag },

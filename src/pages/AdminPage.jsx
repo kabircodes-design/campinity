@@ -6,6 +6,7 @@ import AdminOverviewPage from '../admin/pages/AdminOverviewPage.jsx'
 import AdminUsersPage from '../admin/pages/AdminUsersPage.jsx'
 import AdminReportsPage from '../admin/pages/AdminReportsPage.jsx'
 import AdminPhotoVerificationPage from '../admin/pages/AdminPhotoVerificationPage.jsx'
+import AdminProfilePhotosPage from '../admin/pages/AdminProfilePhotosPage.jsx'
 import AdminAchievementVerificationPage from '../admin/pages/AdminAchievementVerificationPage.jsx'
 import AdminCollegeRequestsPage from '../admin/pages/AdminCollegeRequestsPage.jsx'
 import AdminCommunitiesPage from '../admin/pages/AdminCommunitiesPage.jsx'
@@ -33,6 +34,7 @@ const SECTION_COMPONENTS = {
   'user-verification': AdminUsersPage,
   reports: AdminReportsPage,
   'photo-verification': AdminPhotoVerificationPage,
+  'profile-photos': AdminProfilePhotosPage,
   'achievement-verification': AdminAchievementVerificationPage,
   'college-requests': AdminCollegeRequestsPage,
   communities: AdminCommunitiesPage,

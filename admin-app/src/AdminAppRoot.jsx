@@ -6,6 +6,7 @@ import { auth } from '../../src/firebase/firebase.js'
 import { closeTopOverlay } from '../../src/navigation/overlayBackStack.js'
 import AdminPage from '../../src/pages/AdminPage.jsx'
 import { getAdminCapabilities } from '../../src/admin/services/adminAuthService.js'
+import { attachAdminPushListeners, unregisterAdminPush } from '../../src/admin/push/adminPushClient.js'
 
 /**
  * Step 1 of the admin app: Firebase sign-in (email + password — Google
@@ -20,7 +21,7 @@ function authMessage(err) {
   const code = err?.code || ''
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-email') return 'Email or password is incorrect.'
   if (code === 'auth/too-many-requests') return 'Too many attempts. Wait a few minutes and try again.'
-  if (code === 'auth/network-request-failed') return 'No connection. Check your internet and try again.'
+  if (code === 'auth/network-request-failed') return navigator.onLine === false ? 'No connection. Check your internet and try again.' : 'Campinity is temporarily unavailable. Please try again.'
   if (code === 'auth/user-disabled') return 'This account is disabled.'
   return 'Sign-in failed. Please try again.'
 }
@@ -85,10 +86,12 @@ function BackendGate({ state, onRetry }) {
             </div>
           ) : (
             <>
-              <p className="text-sm font-semibold text-gray-900">{state === 'offline' ? "Couldn't reach Campinity" : 'Admin backend not updated yet'}</p>
+              <p className="text-sm font-semibold text-gray-900">{state === 'offline' ? "You're offline" : state === 'unavailable' ? 'Campinity is temporarily unavailable' : 'Admin backend not updated yet'}</p>
               <p className="mt-1 text-sm text-gray-500">
                 {state === 'offline'
                   ? 'Check your internet connection and try again.'
+                  : state === 'unavailable'
+                  ? 'Your connection is fine, but the Campinity servers did not answer. Please try again.'
                   : 'This app needs the device-secured admin Cloud Functions (API v2). Until they are deployed, sign-in stays disabled so nothing runs against the old backend.'}
               </p>
               <button type="button" onClick={onRetry} className="mt-5 w-full rounded-xl bg-blue-600 text-white text-[15px] font-semibold py-3 hover:bg-blue-700">
@@ -110,9 +113,13 @@ export default function AdminAppRoot() {
     setBackend('checking')
     getAdminCapabilities()
       .then(() => setBackend('ok'))
-      .catch((err) => setBackend(!navigator.onLine || err?.code === 'functions/unavailable' || /network|failed to fetch/i.test(err?.message || '') ? 'offline' : 'outdated'))
+      .catch((err) => setBackend(navigator.onLine === false ? 'offline' : err?.code === 'functions/unavailable' || err?.code === 'functions/deadline-exceeded' || /network|failed to fetch/i.test(err?.message || '') ? 'unavailable' : 'outdated'))
   }
   useEffect(checkBackend, [])
+  // Admin push: listen for taps from app start, so a tap that launches the app isn't lost.
+  useEffect(() => {
+    attachAdminPushListeners()
+  }, [])
   useEffect(
     () =>
       onAuthStateChanged(auth, (u) => {
@@ -147,5 +154,14 @@ export default function AdminAppRoot() {
     )
   }
   if (!user) return <FirebaseSignIn />
-  return <AdminPage onSignOut={() => signOut(auth)} accountLabel={user.email || 'Signed in'} />
+  const signOutEverywhere = async () => {
+    // Stop Admin pushes to this phone before leaving the account.
+    let sessionToken = null
+    try {
+      sessionToken = JSON.parse(localStorage.getItem('campinity-admin:session') || 'null')?.sessionToken || null
+    } catch {}
+    await unregisterAdminPush({ sessionToken })
+    await signOut(auth)
+  }
+  return <AdminPage onSignOut={signOutEverywhere} accountLabel={user.email || 'Signed in'} />
 }

@@ -8,6 +8,7 @@ import {
   setAdminPassword
 } from '../services/adminAuthService.js'
 import { useAdminSession } from '../hooks/useAdminSession.jsx'
+import { connectivityMessage } from '../../net/connectivity.js'
 import { devicePlatform, getEnrolledDevice, resetDeviceKey } from '../security/deviceKey.js'
 
 /**
@@ -51,7 +52,8 @@ function Frame({ children, subtitle, onSignOut, accountLabel }) {
 
 const errText = (err, fallback) => {
   if (err?.code === 'functions/resource-exhausted' || err?.code === 'functions/permission-denied' || err?.code === 'functions/deadline-exceeded' || err?.code === 'functions/already-exists' || err?.code === 'functions/invalid-argument') return err.message
-  if (err?.code === 'functions/unavailable' || /network|failed to fetch/i.test(err?.message || '')) return 'No connection. Check your internet and try again.'
+  const network = connectivityMessage(err) // "offline" only when the device really is
+  if (network) return network
   return err?.message || fallback
 }
 

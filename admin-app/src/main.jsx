@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import '../../src/index.css'
 import '../../src/theme/theme-tokens.css'
+import '../../src/motion/motion.css'
 import { ThemeProvider } from '../../src/theme/ThemeProvider.jsx'
 import AdminAppRoot from './AdminAppRoot.jsx'
 

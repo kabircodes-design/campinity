@@ -42,7 +42,8 @@ export const NAV_GROUPS = [
     items: [
       { key: 'reports', label: 'Reports', icon: Flag, countKey: 'pendingReports' },
       { key: 'moderation', label: 'Content Moderation', icon: Gavel },
-      { key: 'photo-verification', label: 'Verification', icon: Image, countKey: 'pendingVerifications' }
+      { key: 'photo-verification', label: 'Verification', icon: Image, countKey: 'pendingVerifications' },
+      { key: 'profile-photos', label: 'Profile photos', icon: Image }
     ]
   },
   {

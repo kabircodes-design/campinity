@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Admin push accent (Campinity brand blue). -->
+    <color name="admin_notification_color">#1D5DFA</color>
+</resources>

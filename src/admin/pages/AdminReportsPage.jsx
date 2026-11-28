@@ -181,7 +181,7 @@ function ReportContext({ reportId, onResolve, onOpenUser, onModerate }) {
 
 export default function AdminReportsPage() {
   const { sessionToken } = useAdminSession()
-  const { navigate } = useAdminWorkspace()
+  const { navigate, params } = useAdminWorkspace()
   const [statusTab, setStatusTab] = useState('pending')
   const [typeFilter, setTypeFilter] = useState('')
   const [text, setText] = useState('')
@@ -190,7 +190,8 @@ export default function AdminReportsPage() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
-  const [openId, setOpenId] = useState(null)
+  // A tapped Admin push opens that report directly (details load via the authorized call).
+  const [openId, setOpenId] = useState(params?.focusId || null)
   const [confirm, setConfirm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState(null)
