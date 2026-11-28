@@ -27,9 +27,11 @@ const URL_TTL_MS = 10 * 60 * 1000
 const MAX_PATHS = 50
 const RATE_WINDOW_MS = 60 * 1000
 const RATE_MAX_PATHS = 600
-const PROXY_PREFIXES = ['chatMedia/', 'stories/', 'moderationEvidence/']
+const PROXY_PREFIXES = ['chatMedia/', 'stories/', 'moderationEvidence/', 'communityMedia/']
 
 const CHAT_RE = /^chatMedia\/([^/]+)\/([^/]+)\/([^/]+)$/
+// Phase 4A (D3): photos of a PRIVATE community's members-only posts.
+const COMMUNITY_RE = /^communityMedia\/([^/]+)\/([^/]+)\/([^/]+)$/
 const STORY_RE = /^stories\/([^/]+)\/([^/]+)\/([^/]+)$/
 const LEGACY_STORY_RE = /^stories\/([^/]+)\/([^/]+)$/
 
@@ -131,6 +133,17 @@ function makePrivateMedia({ db, bucket, HttpsError, now = () => Date.now(), mode
       const chat = await ctx.get(`chats/${chatId}`)
       return chat.exists && Array.isArray(chat.data().participants) && chat.data().participants.includes(ctx.uid)
     }
+    m = path.match(COMMUNITY_RE)
+    if (m) {
+      // Phase 4A (D3): approved members and staff of that community only
+      // (same test as firestore.rules canReadCommunityContent).
+      const [, communityId] = m
+      if ((await ctx.get(`communityMembers/${communityId}_${ctx.uid}`)).exists) return true
+      const c = await ctx.get(`communities/${communityId}`)
+      if (!c.exists) return false
+      const d = c.data()
+      return d.ownerId === ctx.uid || (d.admins || []).includes(ctx.uid) || (d.moderators || []).includes(ctx.uid)
+    }
     m = path.match(STORY_RE)
     if (m) {
       const [, owner, storyId] = m
@@ -202,7 +215,7 @@ function makePrivateMedia({ db, bucket, HttpsError, now = () => Date.now(), mode
     await Promise.all(
       paths.map(async (path) => {
         try {
-          const ownFile = path.startsWith(`chatMedia/`) ? path.split('/')[2] === uid : path.startsWith(`stories/${uid}/`)
+          const ownFile = path.startsWith(`chatMedia/`) || path.startsWith(`communityMedia/`) ? path.split('/')[2] === uid : path.startsWith(`stories/${uid}/`)
           if (suspended && !ownFile) return
           if (!(await authorize(ctx, path))) return
           urls[path] = await mintUrl(path, uid, { proxyBase, download })

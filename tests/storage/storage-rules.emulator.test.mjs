@@ -45,6 +45,9 @@ beforeAll(async () => {
   await adb.doc('stories/mal1').set({ userId: 'mallory', visibility: 'closeFriends' })
   await adb.doc('users/alice/closeFriends/cy').set({ uid: 'cy' })
   await adb.doc('follows/bob_alice').set({ followerId: 'bob', followingId: 'alice' })
+  // Phase 4A (D3): a private community — alice a member, cy the owner, bob an outsider.
+  await adb.doc('communities/priv').set({ name: 'Private', ownerId: 'cy', admins: [], moderators: [], privacy: 'private' })
+  await adb.doc('communityMembers/priv_alice').set({ uid: 'alice', communityId: 'priv', role: 'member' })
   await Promise.all([
     'chatMedia/alice_bob/alice/1-photo.jpg', 'chatMedia/grp/alice/2-voice.webm', 'chatMedia/nochat/alice/3.jpg',
     'stories/alice/pub1/1.jpg', 'stories/alice/cf1/2.jpg', 'stories/alice/fol1/3.jpg', 'stories/alice/legacy-flat.jpg',
@@ -177,13 +180,36 @@ describe('upload limits: size caps and no web-active file types', () => {
     await allowed(uploadBytes(ref(as('alice'), 'chatMedia/alice_bob/alice/voice.webm'), BYTES, { contentType: 'audio/webm' }))
   })
   test('empty files are refused', () => denied(uploadBytes(ref(as('alice'), 'profileImages/alice'), new Uint8Array(0), { contentType: 'image/jpeg' })))
-  test('story videos up to 50 MB; profile photos up to 10 MB', async () => {
+  test('story videos up to 50 MB; profile photos (to quarantine) up to 10 MB', async () => {
     await allowed(uploadBytes(ref(as('alice'), 'stories/alice/s9/v.mp4'), big(30), { contentType: 'video/mp4' }))
     await denied(uploadBytes(ref(as('alice'), 'stories/alice/s9/w.mp4'), big(51), { contentType: 'video/mp4' }))
-    await denied(uploadBytes(ref(as('alice'), 'profileImages/alice'), big(11), { contentType: 'image/jpeg' }))
+    await allowed(uploadBytes(ref(as('alice'), 'quarantine/profilePhotos/alice/1.jpg'), big(9.9), { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('alice'), 'quarantine/profilePhotos/alice/2.jpg'), big(11), { contentType: 'image/jpeg' }))
   })
-  test('deletes still work (no upload to check)', async () => {
-    await allowed(uploadBytes(ref(as('alice'), 'profileImages/alice'), BYTES, { contentType: 'image/jpeg' }))
+  // Phase 4A (WS9, audit P1-8, decision D6b): profile images reach the public
+  // folders only through moderateProfilePhoto (Admin SDK). Before, any user
+  // (verified ones by design) could upload straight to them, skipping the check.
+  test('exploit: direct upload to profileImages/ or campusAvatars/ (moderation bypass) is refused', async () => {
+    await denied(uploadBytes(ref(as('alice'), 'profileImages/alice'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('alice'), 'campusAvatars/alice/1.jpg'), BYTES, { contentType: 'image/jpeg' }))
+  })
+  // Phase 4A (D3): private-community post photos.
+  test('private-community photos: members/staff upload their own; outsiders and non-photos refused; no direct reads by others', async () => {
+    await allowed(uploadBytes(ref(as('alice'), 'communityMedia/priv/alice/1.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await allowed(uploadBytes(ref(as('cy'), 'communityMedia/priv/cy/2.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('bob'), 'communityMedia/priv/bob/3.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('bob'), 'communityMedia/priv/alice/4.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('alice'), 'communityMedia/priv/alice/5.pdf'), BYTES, { contentType: 'application/pdf' }))
+    await denied(getBytes(ref(as('bob'), 'communityMedia/priv/alice/1.jpg')))
+    await denied(getBytes(ref(as('cy'), 'communityMedia/priv/alice/1.jpg'))) // even staff go through getPrivateMediaUrls
+  })
+  test("quarantine is the owner's own, private staging area", async () => {
+    await allowed(uploadBytes(ref(as('alice'), 'quarantine/profilePhotos/alice/3.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(uploadBytes(ref(as('bob'), 'quarantine/profilePhotos/alice/4.jpg'), BYTES, { contentType: 'image/jpeg' }))
+    await denied(getBytes(ref(as('bob'), 'quarantine/profilePhotos/alice/3.jpg')))
+  })
+  test('deletes still work (no upload to check), including an existing profile photo', async () => {
+    await abucket.file('profileImages/alice').save(Buffer.from('x'), { contentType: 'image/jpeg' })
     await allowed(deleteObject(ref(as('alice'), 'profileImages/alice')).then(() => true))
     await allowed(deleteObject(ref(as('alice'), 'stories/alice/s9/v.mp4')).then(() => true))
   })

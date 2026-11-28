@@ -1,48 +1,12 @@
 /**
- * moderateProfilePhoto — HTTPS callable Cloud Function. This is the
- * ONLY place OpenAI is ever called from in this whole feature — never
- * from browser/React code, matching requirement 3 directly. The
- * OPENAI_API_KEY is read server-side only (see openaiProvider.js's
- * own comment) and is never sent to or readable by the client.
+ * Campinity Cloud Functions.
  *
- * UNTESTED, stated plainly: I have no way to deploy or invoke this
- * function from this environment — no Firebase CLI session, no
- * OpenAI key, no live project. This is written correctly to the best
- * of my knowledge of the Firebase Functions v2 + Admin SDK APIs, but
- * has never actually run. Do not treat this as verified working
- * code — deploy and test it for real before relying on it.
- *
- * Flow (matches the brief's architecture exactly):
- *   1. Client uploads the cropped image to a QUARANTINE path (never
- *      the final public avatar path) and calls this function with
- *      that quarantine path.
- *   2. This function verifies the caller is authenticated and owns
- *      the quarantine path (uid embedded in the path must match
- *      context.auth.uid — never trust a client-supplied uid).
- *   3. Generates a short-lived signed URL for the quarantined file
- *      (OpenAI's image_url input needs a URL, not a direct file
- *      upload — the file itself is never made publicly/permanently
- *      accessible for this step).
- *   4. Calls the moderation provider (moderateImage from
- *      openaiProvider.js — swappable per requirement 15).
- *   5. On SAFE: copies the file to the real, existing
- *      campusAvatars/{uid}/{timestamp}.jpg path (the same path
- *      ProfilePhotoEditor.jsx already used before this change — no
- *      new avatar field, no second upload system), deletes the
- *      quarantine copy, returns { decision: 'SAFE', finalUrl }.
- *   6. On REVIEW: leaves the file quarantined, writes a
- *      profilePhotoReviews/{uid} document recording the pending
- *      state, returns { decision: 'REVIEW' } — no finalUrl, caller
- *      must not update the profile.
- *   7. On BLOCK: deletes the quarantined file entirely, returns
- *      { decision: 'BLOCK' } — nothing is kept, nothing is public.
- *   8. On provider failure (thrown error, network failure, missing
- *      API key): the quarantined file is left in place (not deleted,
- *      not published), and the function re-throws as an
- *      HttpsError('unavailable', ...) so the client can show "Your
- *      image is being checked. Please try again shortly." per
- *      requirement 12 — the image is never published on a provider
- *      failure.
+ * Profile photos (Phase 4A): NO automated/external moderation provider and
+ * no API key. Every new profile photo or selfie-based campus avatar is
+ * reviewed by an Admin first — see photoReview.js (student submit/cancel,
+ * Admin list/preview/approve/reject through the device-bound Admin session).
+ * moderateProfilePhoto remains only as a compatibility entry point for older
+ * app versions: it submits the photo for review and answers REVIEW.
  */
 
 const { onCall: baseOnCall, onRequest, HttpsError } = require('firebase-functions/v2/https')
@@ -70,7 +34,6 @@ const admin = require('firebase-admin')
 // (unlike the namespace) defined in the Functions emulator, so every
 // function can be exercised locally.
 const { FieldValue, Timestamp, FieldPath } = require('firebase-admin/firestore')
-const { moderateImage } = require('./moderation/openaiProvider.js')
 const { sendVerificationEmail } = require('./email/mailer.js')
 
 admin.initializeApp()
@@ -79,139 +42,65 @@ setGlobalOptions({ maxInstances: 10 })
 const bucket = () => admin.storage().bucket()
 const db = () => admin.firestore()
 
-const QUARANTINE_PREFIX = 'quarantine/profilePhotos/'
-const FINAL_PREFIX = 'campusAvatars/'
 
-exports.moderateProfilePhoto = onCall({ region: 'us-central1', secrets: ['OPENAI_API_KEY'] }, async (request) => {
-  try {
-    return await handleModerateProfilePhoto(request)
-  } catch (err) {
-    // Re-throw HttpsErrors exactly as thrown — these already carry
-    // their own specific code (unauthenticated/invalid-argument/
-    // permission-denied/not-found/unavailable/internal) and were
-    // already logged at their own throw site where relevant. Only a
-    // genuinely UNEXPECTED exception (e.g. one of the
-    // profilePhotoReviews Firestore writes failing, which had no
-    // error handling at all before this fix) falls through to the
-    // generic branch below — and even that is now logged with its
-    // real message/code before becoming the safe generic error the
-    // client sees, closing the exact "do not swallow errors" gap
-    // this whole debugging pass is about.
-    if (err instanceof HttpsError) throw err
-    console.error('[moderateProfilePhoto] unexpected error', { uid: request.auth?.uid, message: err?.message, code: err?.code })
-    throw new HttpsError('internal', 'Something went wrong. Please try again.')
+// ---------------------------------------------------------------------
+// Profile-photo manual review (Phase 4A, photoReview.js). Students submit;
+// only an Admin (device-bound session) approves or rejects; the server alone
+// publishes the photo and writes the profile.
+// ---------------------------------------------------------------------
+let photoReviewInstance = null
+function photoReview() {
+  if (!photoReviewInstance) {
+    const { makePhotoReview } = require('./photoReview.js')
+    const { makeRateLimiter, LIMITS } = require('./rateLimit.js')
+    photoReviewInstance = makePhotoReview({
+      db: db(),
+      bucket,
+      FieldValue,
+      HttpsError,
+      limiter: makeRateLimiter({ db: db(), HttpsError }),
+      limits: LIMITS,
+      storageHost: process.env.FIREBASE_STORAGE_EMULATOR_HOST ? `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}` : 'https://firebasestorage.googleapis.com'
+    })
   }
+  return photoReviewInstance
+}
+
+exports.submitProfilePhoto = onCall({ region: 'us-central1' }, (request) => photoReview().submit(request))
+exports.cancelProfilePhotoSubmission = onCall({ region: 'us-central1' }, (request) => photoReview().cancel(request))
+// Compatibility for app versions that still call the old moderation entry
+// point: the photo is submitted for Admin review (never published directly).
+exports.moderateProfilePhoto = onCall({ region: 'us-central1' }, async (request) => {
+  const res = await photoReview().submit(request)
+  return { decision: 'REVIEW', submissionId: res.submissionId }
 })
 
-async function handleModerateProfilePhoto(request) {
-  const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
+exports.adminListPhotoSubmissions = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, status, pageSize } = request.data || {}
+  await requireValidAdminSession(sessionToken, request)
+  return photoReview().adminList({ status, pageSize })
+})
 
-  const { quarantinePath } = request.data || {}
-  if (!quarantinePath || typeof quarantinePath !== 'string') {
-    throw new HttpsError('invalid-argument', 'Missing quarantinePath.')
-  }
-  // The path must genuinely belong to this uid — never trust a
-  // client-supplied path pointing at someone else's quarantined file.
-  if (!quarantinePath.startsWith(`${QUARANTINE_PREFIX}${uid}/`)) {
-    throw new HttpsError('permission-denied', "That file doesn't belong to you.")
-  }
+exports.adminGetPhotoSubmissionPreview = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, submissionId } = request.data || {}
+  await requireValidAdminSession(sessionToken, request)
+  return photoReview().adminPreview({ submissionId })
+})
 
-  const file = bucket().file(quarantinePath)
-  const [exists] = await file.exists()
-  if (!exists) {
-    throw new HttpsError('not-found', 'That upload could not be found — please try again.')
-  }
-
-  // The image goes to the moderation provider as a base64 data URL read
-  // with the Admin SDK — NO signed URL. Signing needs the "Service Account
-  // Token Creator" role, which the production Functions service account
-  // doesn't have, so the previous getSignedUrl() here always failed.
-  let signedUrl
-  try {
-    const [meta] = await file.getMetadata()
-    if (Number(meta.size) > 10 * 1024 * 1024) throw new Error('image too large to moderate')
-    const [bytes] = await file.download()
-    signedUrl = `data:${meta.contentType || 'image/jpeg'};base64,${bytes.toString('base64')}`
-  } catch (err) {
-    console.error('[moderateProfilePhoto] reading the quarantined image failed', { uid, message: err?.message, code: err?.code })
-    throw new HttpsError('unavailable', 'Your image is being checked. Please try again shortly.')
-  }
-
-  let result
-  try {
-    result = await moderateImage({ imageUrl: signedUrl })
-  } catch (err) {
-    // Provider failure — requirement 12: do NOT publish, keep
-    // quarantined, tell the client to retry. The file is left exactly
-    // where it is; nothing is deleted, nothing is published. Real
-    // cause now actually logged (message/code, not the full raw
-    // error which could include request/response bodies) — the
-    // previous version only logged { uid }, never the error itself.
-    console.error('[moderateProfilePhoto] provider failure', { uid, message: err?.message, code: err?.code })
-    throw new HttpsError('unavailable', 'Your image is being checked. Please try again shortly.')
-  }
-
-  const moderationRecord = {
-    uid,
-    decision: result.decision,
-    provider: result.provider,
-    providerVersion: result.providerVersion,
-    moderatedAt: FieldValue.serverTimestamp()
-    // Deliberately NOT storing result.categories or any raw provider
-    // payload here — requirement 11, "do not store unnecessary raw
-    // moderation data." The decision itself is the durable record;
-    // which specific categories triggered is not persisted.
-  }
-
-  if (result.decision === 'BLOCK') {
-    await file.delete().catch(() => {}) // best-effort — if delete fails, it's still quarantined and never public
-    await db().collection('profilePhotoReviews').doc(uid).set(moderationRecord, { merge: true })
-    return { decision: 'BLOCK' }
-  }
-
-  if (result.decision === 'REVIEW') {
-    await db().collection('profilePhotoReviews').doc(uid).set(moderationRecord, { merge: true })
-    return { decision: 'REVIEW' }
-  }
-
-  // SAFE — copy to the real, existing final path and clean up quarantine.
-  const finalPath = `${FINAL_PREFIX}${uid}/${Date.now()}.jpg`
-  let finalUrl
-  try {
-    await file.copy(bucket().file(finalPath))
-    await file.delete().catch(() => {})
-
-    // Fixed alongside adding error handling here: '03-01-2500' is an
-    // ambiguous MM-DD-YYYY-shaped string I was not certain the
-    // underlying @google-cloud/storage SDK parses the way intended.
-    // Replaced with an unambiguous, valid ISO date far in the future
-    // — removes that uncertainty entirely rather than leaving it as
-    // an untested guess.
-    // Public-to-signed-in avatar: a normal Firebase download token, like
-    // every client-uploaded profile photo (no signing / IAM needed).
-    const token = require('crypto').randomUUID()
-    await bucket().file(finalPath).setMetadata({ metadata: { firebaseStorageDownloadTokens: token } })
-    const host = process.env.FIREBASE_STORAGE_EMULATOR_HOST ? `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}` : 'https://firebasestorage.googleapis.com'
-    finalUrl = `${host}/v0/b/${bucket().name}/o/${encodeURIComponent(finalPath)}?alt=media&token=${token}`
-  } catch (err) {
-    // This exact block (copy/delete/getSignedUrl) previously had ZERO
-    // error handling — any failure here threw uncaught, which Firebase
-    // Functions converts to a generic 'internal' error with no logged
-    // detail. This is the strongest single candidate for the reported
-    // functions/internal symptom, given the client saw exactly that
-    // generic code. Now logged with the real message/code before
-    // re-throwing a safe client-facing error.
-    console.error('[moderateProfilePhoto] SAFE-path finalize failed', { uid, message: err?.message, code: err?.code })
-    throw new HttpsError('internal', 'Something went wrong finishing your upload. Please try again.')
-  }
-
-  await db().collection('profilePhotoReviews').doc(uid).set(moderationRecord, { merge: true })
-
-  return { decision: 'SAFE', finalUrl }
-}
+exports.adminReviewPhotoSubmission = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, submissionId, decision, reason } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  const result = await photoReview().adminReview({ submissionId, decision, reason })
+  await logAdminAction({
+    adminUid: session.createdByUid,
+    action: result.status === 'approved' ? 'profile_photo_approved' : 'profile_photo_rejected',
+    targetType: 'profilePhotoSubmission',
+    targetId: submissionId,
+    targetUid: result.uid,
+    reason: result.status === 'rejected' ? String(reason || '').trim().slice(0, 300) : null
+  })
+  return { status: result.status }
+})
 
 /**
  * getVerifiedPostDocumentUrl was removed as part of the ground-up
@@ -1096,7 +985,22 @@ exports.adminReviewVerificationRequest = onAdminCall({ region: 'us-central1' }, 
       targetUid = data.uid
 
       if (decision === 'approved') {
-        tx.update(db().collection('users').doc(data.uid), { verifiedCampus: true })
+        // Phase 4A (WS4, decision D4): record WHICH college was verified. The
+        // reviewed request's college wins (the student may have changed their
+        // profile after submitting); older requests without one fall back to
+        // the profile's. If the profile shows another or no college, it is set
+        // to the verified one. firestore.rules then freezes it while verified.
+        const userRef = db().collection('users').doc(data.uid)
+        const userSnap = await tx.get(userRef)
+        const profile = userSnap.exists ? userSnap.data() : {}
+        const verifiedCollegeId = (typeof data.collegeId === 'string' && data.collegeId) || profile.collegeId || null
+        const userUpdate = { verifiedCampus: true, verifiedCollegeId }
+        if (verifiedCollegeId && profile.collegeId !== verifiedCollegeId) {
+          const collegeSnap = await tx.get(db().collection('colleges').doc(verifiedCollegeId))
+          userUpdate.collegeId = verifiedCollegeId
+          if (collegeSnap.exists && collegeSnap.data().name) userUpdate.college = collegeSnap.data().name
+        }
+        tx.update(userRef, userUpdate)
       }
       const update = {
         status: decision,
@@ -1419,7 +1323,15 @@ exports.adminSetUserVerification = onAdminCall({ region: 'us-central1' }, async 
     const userRef = db().collection('users').doc(uid)
     const snap = await userRef.get()
     if (!snap.exists) throw new HttpsError('not-found', 'This user no longer exists.')
-    await userRef.update({ verifiedCampus: verified })
+    // Phase 4A (WS4, decision D4): verifying records the profile's college as
+    // the verified one; resetting clears it, which is how an Admin lets a
+    // student who really moved change college (firestore.rules freezes it
+    // while verified) and then re-verify.
+    await userRef.update(
+      verified
+        ? { verifiedCampus: true, verifiedCollegeId: snap.data().collegeId || null }
+        : { verifiedCampus: false, verifiedCollegeId: FieldValue.delete() }
+    )
 
     if (verified) {
       await applyVerifiedCampusReputationBonus(uid)
@@ -1820,8 +1732,64 @@ exports.onMarketplaceSaveWritten = onDocumentWritten({ document: 'savedItems/{ui
 // "Brand application received" for the applicant.
 exports.notifyOnBrandApplication = onDocumentWritten({ document: 'brandApplications/{uid}', region: 'us-central1', retry: true }, async (event) => {
   const snap = (x) => (x && x.exists ? x.data() : null)
-  return marketplace().onBrandApplicationWritten({ before: snap(event.data && event.data.before), after: snap(event.data && event.data.after), params: event.params })
+  const change = { before: snap(event.data && event.data.before), after: snap(event.data && event.data.after), params: event.params }
+  await marketplace().onBrandApplicationWritten(change)
+  // Admin push (pre-deployment feature 1): a newly submitted application needs review.
+  await adminPush().onBrandApplicationWritten(change)
 })
+
+// ---------------------------------------------------------------------
+// Admin push notifications (adminPush.js). Tokens are registered only through
+// a device-bound admin session; pushes are composed server-side with fixed,
+// non-identifying text and an opaque item id. No real FCM sends under the
+// emulator (dry-run, recorded on adminPushEvents/{eventId}).
+// ---------------------------------------------------------------------
+let adminPushInstance = null
+function adminPush() {
+  if (!adminPushInstance) {
+    const { makeAdminPush } = require('./adminPush.js')
+    const { Timestamp } = require('firebase-admin/firestore')
+    adminPushInstance = makeAdminPush({
+      db,
+      messaging: process.env.FUNCTIONS_EMULATOR === 'true' ? null : admin.messaging(),
+      FieldValue: require('firebase-admin/firestore').FieldValue,
+      Timestamp,
+      log: (m, d) => console.log('[adminPush]', m, d)
+    })
+  }
+  return adminPushInstance
+}
+const ADMIN_PUSH_OPTS = { region: 'us-central1', retry: true }
+const pushCreated = (method) => async (event) => {
+  const after = event.data && event.data.exists !== false && typeof event.data.data === 'function' ? event.data.data() : null
+  return adminPush()[method]({ after, params: event.params })
+}
+exports.adminPushOnPhotoSubmission = onDocumentCreated({ ...ADMIN_PUSH_OPTS, document: 'profilePhotoSubmissions/{submissionId}' }, pushCreated('onPhotoSubmissionCreated'))
+exports.adminPushOnReport = onDocumentCreated({ ...ADMIN_PUSH_OPTS, document: 'reports/{reportId}' }, pushCreated('onReportCreated'))
+exports.adminPushOnVerificationRequest = onDocumentCreated({ ...ADMIN_PUSH_OPTS, document: 'verificationRequests/{requestId}' }, pushCreated('onVerificationRequestCreated'))
+exports.adminPushOnCollegeRequest = onDocumentCreated({ ...ADMIN_PUSH_OPTS, document: 'collegeRequests/{requestId}' }, pushCreated('onCollegeRequestCreated'))
+exports.adminPushOnAchievement = onDocumentCreated({ ...ADMIN_PUSH_OPTS, document: 'users/{uid}/achievementSubmissions/{submissionId}' }, pushCreated('onAchievementCreated'))
+
+const callAdminPush = (fn) => async (request) => {
+  try {
+    return await fn(request)
+  } catch (err) {
+    if (err instanceof HttpsError) throw err
+    const code = ['invalid-argument', 'permission-denied', 'failed-precondition'].includes(err && err.code) ? err.code : 'internal'
+    throw new HttpsError(code, code === 'internal' ? 'Could not update push registration.' : err.message)
+  }
+}
+// Registers THIS enrolled admin device's FCM token (session + device proof required).
+exports.adminRegisterPushDevice = onAdminCall({ region: 'us-central1' }, callAdminPush(async (request) => {
+  const { sessionToken, fcmToken, platform } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  return adminPush().registerDevice(session, { fcmToken, platform })
+}))
+// Stops pushes to THIS device (admin app signs out of Firebase).
+exports.adminUnregisterPushDevice = onAdminCall({ region: 'us-central1' }, callAdminPush(async (request) => {
+  const session = await requireValidAdminSession((request.data || {}).sessionToken, request)
+  return adminPush().unregisterDevice(session, 'signed-out')
+}))
 
 // Push-token ownership (Phase 3, account isolation): when an account registers
 // a phone's FCM token, any OTHER account's enabled record with the same token is
@@ -1836,6 +1804,34 @@ exports.onDeviceTokenWritten = onDocumentWritten({ document: 'users/{uid}/device
   const snap = (x) => (x && x.exists ? x.data() : null)
   return deviceOwnershipInstance.onDeviceWritten({ before: snap(event.data && event.data.before), after: snap(event.data && event.data.after), params: event.params })
 })
+
+// ---------------------------------------------------------------------
+// Server-authoritative gamification (Phase 4A, gamification.js): XP, levels,
+// streaks, badges and counters from real events only — idempotent per event.
+// ---------------------------------------------------------------------
+let gamificationTriggersInstance = null
+function gamificationTriggers() {
+  if (!gamificationTriggersInstance) {
+    const { makeGamification, makeGamificationTriggers } = require('./gamification.js')
+    const FV = require('firebase-admin/firestore').FieldValue
+    const gamification = makeGamification({ db: db(), FieldValue: FV, log: (m, d) => console.warn('[gamification]', m, d) })
+    gamificationTriggersInstance = makeGamificationTriggers({ db: db(), FieldValue: FV, gamification })
+  }
+  return gamificationTriggersInstance
+}
+const GAMIFY_OPTS = { region: 'us-central1', retry: true }
+const gSnap = (x) => (x && x.exists ? x.data() : null)
+const gWritten = (handler) => (event) => gamificationTriggers()[handler]({ before: gSnap(event.data && event.data.before), after: gSnap(event.data && event.data.after), params: event.params })
+const gCreated = (handler) => (event) => gamificationTriggers()[handler]({ data: gSnap(event.data), params: event.params })
+exports.gamifyOnPostWritten = onDocumentWritten({ ...GAMIFY_OPTS, document: 'posts/{postId}' }, gWritten('onPostWritten'))
+exports.gamifyOnCommentWritten = onDocumentWritten({ ...GAMIFY_OPTS, document: 'posts/{postId}/comments/{commentId}' }, gWritten('onCommentWritten'))
+exports.gamifyOnFollowWritten = onDocumentWritten({ ...GAMIFY_OPTS, document: 'follows/{followId}' }, gWritten('onFollowWritten'))
+exports.gamifyOnMemberWritten = onDocumentWritten({ ...GAMIFY_OPTS, document: 'communityMembers/{memberId}' }, gWritten('onMemberWritten'))
+exports.gamifyOnStoryCreated = onDocumentCreated({ ...GAMIFY_OPTS, document: 'stories/{storyId}' }, gCreated('onStoryCreated'))
+exports.gamifyOnSaveCreated = onDocumentCreated({ ...GAMIFY_OPTS, document: 'users/{uid}/savedPosts/{postId}' }, gCreated('onSaveCreated'))
+exports.gamifyOnMessageCreated = onDocumentCreated({ ...GAMIFY_OPTS, document: 'chats/{chatId}/messages/{messageId}' }, gCreated('onMessageCreated'))
+exports.gamifyOnLostFoundWritten = onDocumentWritten({ ...GAMIFY_OPTS, document: 'lostFound/{itemId}' }, gWritten('onLostFoundWritten'))
+exports.gamifyOnUserWritten = onDocumentWritten({ ...GAMIFY_OPTS, document: 'users/{uid}' }, gWritten('onUserWritten'))
 
 /**
  * =====================================================================
@@ -2419,7 +2415,7 @@ async function claimEmailVerificationToken(tokenRef) {
  * SDK lookup, never from client-supplied data.
  *
  * Declares `secrets: ['RESEND_API_KEY']` (same pattern as
- * moderateProfilePhoto's OPENAI_API_KEY) so Secret Manager injects it as
+ * other secret-backed functions) so Secret Manager injects it as
  * process.env.RESEND_API_KEY at runtime. Without the declaration the
  * variable is never populated, even once the secret exists. Deploying
  * requires the secret to exist first:
@@ -2973,7 +2969,12 @@ exports.adminGetCapabilities = onAdminCall({ region: 'us-central1' }, () => devi
 exports.adminEnrollDeviceStart = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().enrollStart(request))
 exports.adminEnrollDeviceFinish = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().enrollFinish(request))
 exports.adminListDevices = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().listDevices(request))
-exports.adminRevokeDevice = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().revokeDevice(request))
+exports.adminRevokeDevice = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const res = await deviceAuth().revokeDevice(request)
+  // A revoked device must stop receiving Admin pushes immediately (also re-checked at send time).
+  await adminPush().disableForDevice((request.data || {}).deviceId, 'device-revoked').catch(() => {})
+  return res
+})
 exports.adminCreateEnrollmentCode = onAdminCall({ region: 'us-central1' }, (request) => deviceAuth().createEnrollmentCode(request))
 
 // ===================================================================

@@ -89,6 +89,9 @@ describe('P0-2 block bypass — direct chats', () => {
   test('control: a chat with yourself is refused', () =>
     denied(setDoc(doc(as('bob'), 'chats/bob_bob'), directChat('bob', 'bob'))))
   test('legit: getOrCreateChat shapes (accepted or pending, either id order) still work', async () => {
+    // Phase 4A (WS2): an ACCEPTED chat now needs a real follow in either
+    // direction (the client already only creates it then); seed one.
+    await adb.doc('follows/alice_bob').set({ followerId: 'alice', followingId: 'bob' })
     await ok(setDoc(doc(as('alice'), 'chats/alice_bob'), directChat('alice', 'bob')))
     await ok(setDoc(doc(as('rohan'), 'chats/alice_rohan'), directChat('rohan', 'alice', { status: 'pending', requestedBy: 'rohan' })))
   })
@@ -260,16 +263,22 @@ describe('P0-3 forged notifications — badges, level-up, streaks', () => {
   })
   test("exploit: incrementing someone else's badge count", () =>
     denied(updateDoc(doc(as('bob'), 'userProgress/alice'), { badgeCount: increment(1) })))
-  test('legit: earning your own badge; marking it seen', async () => {
-    await ok(setDoc(doc(as('alice'), 'userBadges/alice/earned/early_bird'), { badgeId: 'early_bird', earnedAt: serverTimestamp(), seen: false }))
-    await ok(updateDoc(doc(as('alice'), 'userBadges/alice/earned/early_bird'), { seen: true }))
+  // Phase 4A (server-authoritative gamification): badges, XP, levels and
+  // streaks are now awarded ONLY by the server (functions/functions/gamification.js,
+  // tested in phase4a-gamification.emulator.test.mjs). These former client
+  // paths are refused; marking a server-awarded badge seen still works.
+  test('server-only: clients earn no badge themselves; marking a badge seen still works', async () => {
+    await denied(setDoc(doc(as('alice'), 'userBadges/alice/earned/verified_campus'), { badgeId: 'verified_campus', earnedAt: serverTimestamp(), seen: false }))
+    await denied(setDoc(doc(as('alice'), 'userBadges/alice/earned/early_bird'), { badgeId: 'early_bird', earnedAt: serverTimestamp(), seen: false }))
+    await adb.doc('userBadges/alice/earned/rising_star').set({ badgeId: 'rising_star', seen: false })
+    await ok(updateDoc(doc(as('alice'), 'userBadges/alice/earned/rising_star'), { seen: true }))
   })
-  test("legit: cross-user XP award (like_received) adds XP to the owner's progress", async () => {
-    await ok(setDoc(doc(as('bob'), 'userProgress/alice'), { xp: 125, campusPoints: 10, reputationScore: 0, contributionsCount: 1, updatedAt: serverTimestamp() }, { merge: true }))
-    await ok(setDoc(doc(as('bob'), 'userProgress/rohan'), { xp: 5, updatedAt: serverTimestamp() }, { merge: true })) // first-ever award creates it
+  test("server-only: no cross-user XP award from a client", async () => {
+    await denied(setDoc(doc(as('bob'), 'userProgress/alice'), { xp: 125, campusPoints: 10, reputationScore: 0, contributionsCount: 1, updatedAt: serverTimestamp() }, { merge: true }))
+    await denied(setDoc(doc(as('bob'), 'userProgress/rohan'), { xp: 5, updatedAt: serverTimestamp() }, { merge: true }))
   })
-  test('legit: the owner updates their own level and streak (awardXP on their own action)', () =>
-    ok(setDoc(doc(as('alice'), 'userProgress/alice'), { xp: 300, level: 3, currentStreak: 4, longestStreak: 4, lastActivityDate: '2026-11-26', updatedAt: serverTimestamp() }, { merge: true })))
+  test('server-only: the owner cannot set their own XP, level or streak', () =>
+    denied(setDoc(doc(as('alice'), 'userProgress/alice'), { xp: 300, level: 3, currentStreak: 4, longestStreak: 4, lastActivityDate: '2026-11-26', updatedAt: serverTimestamp() }, { merge: true })))
 })
 
 // =============================================================================

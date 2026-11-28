@@ -22,7 +22,9 @@ const MAX_GROUP_SIZE = 256 // same ceiling as groupCalls participantUids in fire
 const MIN_GROUP_SIZE = 3 // creator + at least 2 others (unchanged)
 const MAX_NAME = 100
 
-function makeGroupChats({ db, FieldValue, HttpsError }) {
+const { makeRateLimiter, LIMITS } = require('./rateLimit.js')
+
+function makeGroupChats({ db, FieldValue, HttpsError, limiter = makeRateLimiter({ db, HttpsError }) }) {
   const fail = (code, message) => new HttpsError(code, message)
 
   async function requireActiveCaller(request, { mustBeVerified }) {
@@ -79,6 +81,8 @@ function makeGroupChats({ db, FieldValue, HttpsError }) {
     if (groupAvatar && (groupAvatar.length > 2000 || !/^https:\/\//.test(groupAvatar))) throw fail('invalid-argument', 'Invalid group photo.')
     const members = cleanUids(data.memberUids, uid)
     if (members.length + 1 > MAX_GROUP_SIZE) throw fail('invalid-argument', `A group can have at most ${MAX_GROUP_SIZE} members.`)
+    // Phase 4A (WS10, audit P1-9 / Phase 2 R-H): throttled per user.
+    await limiter.consume(`groupCreate_${uid}`, LIMITS.groupCreate)
     const { allowed, skipped } = await filterInvitees(uid, members)
     const participants = [uid, ...allowed]
     if (participants.length < MIN_GROUP_SIZE) {
@@ -113,6 +117,8 @@ function makeGroupChats({ db, FieldValue, HttpsError }) {
     if (!chatId) throw fail('invalid-argument', 'Missing group.')
     const members = cleanUids(data.memberUids, uid)
     if (!members.length) throw fail('invalid-argument', 'Choose the people to add.')
+    // Phase 4A (WS10): throttled per user, counted per person added.
+    await limiter.consume(`groupAddMembers_${uid}`, LIMITS.groupAddMembers, members.length)
     const ref = db.collection('chats').doc(chatId)
     const snap = await ref.get()
     if (!snap.exists) throw fail('not-found', 'This group no longer exists.')

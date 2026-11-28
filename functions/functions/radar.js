@@ -17,8 +17,11 @@
  *   accuracy) is rejected and NOT stored, so a client can't "teleport"
  *   around a target to triangulate them. radarLocations is server-write-
  *   only in firestore.rules, so the stored previous position can't be faked.
- * - Hidden users (users.radarVisible === false) are never returned, and
- *   a hidden caller gets nothing back and has their location removed.
+ * - Phase 4A (decision D5): Radar is OFF by default. Only users who opted in
+ *   (users.radarVisible === true), are campus-verified and not suspended or
+ *   restricted take part, and they only see such users of the SAME college.
+ *   Anyone else gets nothing back and has their stored location removed;
+ *   ineligible callers are refused.
  * - Blocking is enforced in BOTH directions (the client can only see
  *   its own block list; the server can see both).
  * - Stale locations (> 10 min) are ignored.
@@ -175,6 +178,16 @@ function selectNearby({ callerUid, lat, lng, nowMs, candidates, isExcluded }) {
  * Callable handler factory — takes the Admin Firestore instance and the
  * FieldValue/HttpsError helpers so it can be exercised in tests.
  */
+// Phase 4A (WS5, decision D5): who may take part in Radar at all — campus-
+// verified, not suspended or restricted, and with a college to scope results to.
+const RADAR_BLOCKED_STATUSES = ['suspended', 'restricted']
+function radarEligible(user) {
+  return Boolean(user) &&
+    user.verifiedCampus === true &&
+    !RADAR_BLOCKED_STATUSES.includes(user.moderationStatus) &&
+    typeof user.collegeId === 'string' && user.collegeId.length > 0
+}
+
 function makeRadarNearbyHandler({ db, FieldValue, HttpsError, now = () => Date.now() }) {
   return async (request) => {
     const callerUid = request.auth && request.auth.uid
@@ -192,15 +205,25 @@ function makeRadarNearbyHandler({ db, FieldValue, HttpsError, now = () => Date.n
     if (!caller) throw new HttpsError('failed-precondition', 'Profile not found.')
 
     const locationRef = db.collection('radarLocations').doc(callerUid)
+    // Phase 4A (WS5, decision D5): only verified, unrestricted users with a
+    // college may use Radar at all. Enforced here, so an old app version can't
+    // bypass it. A refused caller's stored position is removed.
+    if (!radarEligible(caller)) {
+      await locationRef.delete().catch(() => {})
+      throw new HttpsError('permission-denied', 'Radar is only available to verified students in good standing.', { reason: 'not-eligible' })
+    }
+    // Radar is OFF by default: only an explicit opt-in (radarVisible === true)
+    // shares a position. Old app versions treat "unset" as visible, so they may
+    // call this anyway; they get nothing and nothing is stored.
+    if (caller.radarVisible !== true) {
+      await locationRef.delete().catch(() => {})
+      return { nearby: [], optedIn: false }
+    }
+
     const previous = await locationRef.get()
     const previousMs = previous.exists && previous.data().updatedAt && previous.data().updatedAt.toMillis ? previous.data().updatedAt.toMillis() : 0
-    if (previousMs && now() - previousMs < MIN_INTERVAL_MS && caller.radarVisible !== false) {
+    if (previousMs && now() - previousMs < MIN_INTERVAL_MS) {
       throw new HttpsError('resource-exhausted', 'Radar is refreshing too often. Try again in a few seconds.')
-    }
-    if (caller.radarVisible === false) {
-      // Hidden: make sure nothing of theirs stays queryable.
-      await locationRef.delete().catch(() => {})
-      return { nearby: [] }
     }
 
     if (previous.exists && previousMs) {
@@ -245,7 +268,9 @@ function makeRadarNearbyHandler({ db, FieldValue, HttpsError, now = () => Date.n
           db.collection('users').doc(callerUid).collection('blockedUsers').doc(uid).get(),
           db.collection('users').doc(uid).collection('blockedUsers').doc(callerUid).get()
         ])
-        if (!profile.exists || profile.data().radarVisible === false || iBlocked.exists || theyBlocked.exists) excluded.add(uid)
+        // Phase 4A (D5): only opted-in, eligible users of the caller's own college.
+        const p = profile.exists ? profile.data() : null
+        if (!p || p.radarVisible !== true || !radarEligible(p) || p.collegeId !== caller.collegeId || iBlocked.exists || theyBlocked.exists) excluded.add(uid)
       })
     )
 
@@ -256,6 +281,7 @@ function makeRadarNearbyHandler({ db, FieldValue, HttpsError, now = () => Date.n
 
 module.exports = {
   makeRadarNearbyHandler,
+  radarEligible,
   selectNearby,
   parsePosition,
   roundDistance,

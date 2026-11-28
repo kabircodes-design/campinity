@@ -71,6 +71,12 @@ const MARKETPLACE = [
 const GROUP_CHATS = ['createGroupChat', 'addGroupMembers']
 // Phase 3 account isolation: server-side push-token ownership (not deployed).
 const ACCOUNT_ISOLATION = ['onDeviceTokenWritten']
+// Phase 4A: manual profile-photo review (moderateProfilePhoto stays, as a compatibility entry point).
+const PHOTO_REVIEW = ['submitProfilePhoto', 'cancelProfilePhotoSubmission', 'adminListPhotoSubmissions', 'adminGetPhotoSubmissionPreview', 'adminReviewPhotoSubmission']
+// Phase 4A: server-authoritative XP, badges and counters (Firestore triggers).
+// Pre-deployment feature 1: Admin push notifications (adminPush.js).
+const ADMIN_PUSH = ['adminRegisterPushDevice', 'adminUnregisterPushDevice', 'adminPushOnPhotoSubmission', 'adminPushOnReport', 'adminPushOnVerificationRequest', 'adminPushOnCollegeRequest', 'adminPushOnAchievement']
+const GAMIFICATION = ['gamifyOnPostWritten', 'gamifyOnCommentWritten', 'gamifyOnFollowWritten', 'gamifyOnMemberWritten', 'gamifyOnStoryCreated', 'gamifyOnSaveCreated', 'gamifyOnMessageCreated', 'gamifyOnLostFoundWritten', 'gamifyOnUserWritten']
 const DEVICE_AUTH = ['adminLoginFinish', 'adminGetCapabilities', 'adminEnrollDeviceStart', 'adminEnrollDeviceFinish', 'adminListDevices', 'adminRevokeDevice', 'adminCreateEnrollmentCode']
 
 describe(`crypto output is identical to Node 20 (running on ${process.version})`, () => {
@@ -108,8 +114,8 @@ describe('Functions codebase loads and is unchanged in shape', () => {
   const mod = require(`${FUNCTIONS_DIR}/index.js`)
   const names = Object.keys(mod).sort()
 
-  test('exports exactly the 36 still-committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion, 1 retention, 5 privacy-trigger, 3 private-media, 4 evidence, 19 notification, 10 Marketplace, 2 group-chat and 1 account-isolation ones', () => {
-    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION, ...PRIVACY_TRIGGERS, ...PRIVATE_MEDIA, ...EVIDENCE, ...NOTIFICATIONS, ...MARKETPLACE, ...GROUP_CHATS, ...ACCOUNT_ISOLATION].sort())
+  test('exports exactly the 36 still-committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion, 1 retention, 5 privacy-trigger, 3 private-media, 4 evidence, 19 notification, 10 Marketplace, 2 group-chat, 1 account-isolation, 5 photo-review and 9 gamification ones', () => {
+    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION, ...PRIVACY_TRIGGERS, ...PRIVATE_MEDIA, ...EVIDENCE, ...NOTIFICATIONS, ...MARKETPLACE, ...GROUP_CHATS, ...ACCOUNT_ISOLATION, ...PHOTO_REVIEW, ...GAMIFICATION, ...ADMIN_PUSH].sort())
   })
   test('every export is a 2nd-gen function in us-central1', () => {
     for (const name of names) {
@@ -119,11 +125,11 @@ describe('Functions codebase loads and is unchanged in shape', () => {
       expect(ep.region, name).toEqual(['us-central1'])
     }
   })
-  test('trigger mix: 69 callable + 2 HTTPS + 29 event triggers (28 Firestore, 1 Storage) + 1 scheduled', () => {
+  test('trigger mix: 76 callable + 2 HTTPS + 43 event triggers (42 Firestore, 1 Storage) + 1 scheduled', () => {
     const callable = names.filter((n) => mod[n].__endpoint.callableTrigger).length
     const events = names.filter((n) => mod[n].__endpoint.eventTrigger).length
     const scheduled = names.filter((n) => mod[n].__endpoint.scheduleTrigger).length
     const https = names.filter((n) => mod[n].__endpoint.httpsTrigger).length
-    expect({ callable, https, events, scheduled }).toEqual({ callable: 69, https: 2, events: 29, scheduled: 1 })
+    expect({ callable, https, events, scheduled }).toEqual({ callable: 76, https: 2, events: 43, scheduled: 1 })
   })
 })

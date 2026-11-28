@@ -13,7 +13,8 @@
  */
 const crypto = require('node:crypto')
 
-const PRIVATE_PREFIXES = ['chatMedia/', 'stories/', 'moderationEvidence/']
+// Phase 4A (D3): + communityMedia/ (private-community post photos).
+const PRIVATE_PREFIXES = ['chatMedia/', 'stories/', 'moderationEvidence/', 'communityMedia/']
 
 async function removeDownloadTokens(file, previousToken = null) {
   await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } })

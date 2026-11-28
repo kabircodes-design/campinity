@@ -119,12 +119,14 @@ describe('radarNearby handler', () => {
   })
 
   function setup(extra = {}) {
+    // Phase 4A (D5): Radar participants are opted-in, verified, same-college users.
+    const ON = { verifiedCampus: true, radarVisible: true, collegeId: 'c1' }
     return fakeDb({
-      'users/me': { displayName: 'Me' },
-      'users/visible': { displayName: 'V' },
-      'users/hidden': { displayName: 'H', radarVisible: false },
-      'users/iblocked': { displayName: 'B1' },
-      'users/blockedme': { displayName: 'B2' },
+      'users/me': { displayName: 'Me', ...ON },
+      'users/visible': { displayName: 'V', ...ON },
+      'users/hidden': { displayName: 'H', ...ON, radarVisible: false },
+      'users/iblocked': { displayName: 'B1', ...ON },
+      'users/blockedme': { displayName: 'B2', ...ON },
       'users/me/blockedUsers/iblocked': { at: 1 },
       'users/blockedme/blockedUsers/me': { at: 1 },
       'radarLocations/visible': locDoc(30),
@@ -162,9 +164,9 @@ describe('radarNearby handler', () => {
   })
 
   test('a hidden caller gets nothing and their location is removed', async () => {
-    const { db, store } = setup({ 'users/me': { displayName: 'Me', radarVisible: false }, 'radarLocations/me': locDoc(0) })
+    const { db, store } = setup({ 'users/me': { displayName: 'Me', verifiedCampus: true, collegeId: 'c1', radarVisible: false }, 'radarLocations/me': locDoc(0) })
     const handler = radar.makeRadarNearbyHandler({ db, FieldValue, HttpsError, now: () => NOW })
-    await expect(handler({ auth: { uid: 'me' }, data: { lat: 19.07, lng: 72.87 } })).resolves.toEqual({ nearby: [] })
+    await expect(handler({ auth: { uid: 'me' }, data: { lat: 19.07, lng: 72.87 } })).resolves.toEqual({ nearby: [], optedIn: false })
     expect(store.has('radarLocations/me')).toBe(false)
   })
 })

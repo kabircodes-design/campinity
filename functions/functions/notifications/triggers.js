@@ -41,6 +41,22 @@ function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null
   }
   const exists = async (path) => (await db.doc(path).get()).exists
 
+  // Phase 4A (D3): a members-only post (private community) — and its comments —
+  // may only notify people who can read it (approved members and staff), so a
+  // mention never sends a private post's text to an outsider.
+  async function canReadPost(post, uid) {
+    if (!post) return false
+    if (post.visibility !== 'members') return true
+    if (typeof post.communityId !== 'string' || !post.communityId) return false
+    if (await exists(`communityMembers/${post.communityId}_${uid}`)) return true
+    const c = await get(`communities/${post.communityId}`)
+    return Boolean(c) && (c.ownerId === uid || (c.admins || []).includes(uid) || (c.moderators || []).includes(uid))
+  }
+  const readersOnly = async (post, uids) => {
+    const keep = await Promise.all(uids.map((u) => canReadPost(post, u)))
+    return uids.filter((_, i) => keep[i])
+  }
+
   // ------------------------------------------------------------ posts
   async function onPostWritten({ before, after, params, eventId }) {
     if (!after || !after.userId) return
@@ -52,7 +68,7 @@ function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null
       tasks.push(engine.notify({ recipientUid: owner, type: 'like', actorUid: uid, data: { postId } }))
     })
     // @mentions in the post itself, once, when it's created or edited to add them.
-    added(before ? before.mentions : [], after.mentions).filter((uid) => uid !== owner).slice(0, MAX_FANOUT_PER_EVENT).forEach((uid) => {
+    ;(await readersOnly(after, added(before ? before.mentions : [], after.mentions).filter((uid) => uid !== owner).slice(0, MAX_FANOUT_PER_EVENT))).forEach((uid) => {
       tasks.push(engine.notify({ recipientUid: uid, type: 'mention', actorUid: owner, data: { postId }, preview: clip(after.text || '', 100), idempotencyKey: `${eventId}:${uid}` }))
     })
     await Promise.all(tasks)
@@ -79,7 +95,7 @@ function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null
         tasks.push(engine.notify({ recipientUid: post.userId, type: 'comment', actorUid: actor, data: { postId, commentId }, preview: clip(after.text, 100) }))
       }
       // Mentions (never twice for someone who just got the comment/reply notice).
-      ;(Array.isArray(after.mentions) ? after.mentions : []).filter((uid) => typeof uid === 'string' && !notified.has(uid)).slice(0, MAX_FANOUT_PER_EVENT).forEach((uid) => {
+      ;(await readersOnly(post, (Array.isArray(after.mentions) ? after.mentions : []).filter((uid) => typeof uid === 'string' && !notified.has(uid)).slice(0, MAX_FANOUT_PER_EVENT))).forEach((uid) => {
         notified.add(uid)
         tasks.push(engine.notify({ recipientUid: uid, type: 'mention', actorUid: actor, data: { postId, commentId }, preview: clip(after.text, 100) }))
       })
@@ -91,7 +107,9 @@ function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null
         const post = await get(`posts/${postId}`)
         if (post && post.userId) tasks.push(engine.notify({ recipientUid: after.userId, type: 'pin', actorUid: post.userId, data: { postId, commentId } }))
       }
-      added(before.mentions, after.mentions).filter((uid) => uid !== actor).slice(0, MAX_FANOUT_PER_EVENT).forEach((uid) => {
+      const editedMentions = added(before.mentions, after.mentions).filter((uid) => uid !== actor).slice(0, MAX_FANOUT_PER_EVENT)
+      const postForEdit = editedMentions.length ? await get(`posts/${postId}`) : null
+      ;(await readersOnly(postForEdit, editedMentions)).forEach((uid) => {
         tasks.push(engine.notify({ recipientUid: uid, type: 'mention', actorUid: actor, data: { postId, commentId }, preview: clip(after.text, 100) }))
       })
     }

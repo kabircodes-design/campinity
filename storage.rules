@@ -50,9 +50,13 @@ service firebase.storage {
     // Not verification-gated: a profile photo is part of the onboarding
     // identity itself, not a "restricted action" in the task's list, and
     // gating it could make onboarding circular for a brand-new user.
+    // Phase 4A (WS9, audit P1-8, decision D6b): no more direct client uploads.
+    // New profile photos go to quarantine/profilePhotos/ and are published by
+    // moderateProfilePhoto (Admin SDK) only if the check says SAFE. Existing
+    // files stay readable; the owner can still delete theirs.
     match /profileImages/{uid} {
       allow read: if isSignedIn();
-      allow create, update: if isOwner(uid) && fileOk(10);
+      allow create, update: if false;
       allow delete: if isOwner(uid);
     }
 
@@ -91,9 +95,12 @@ service firebase.storage {
 
     // campusAvatars/{uid}/{file} — avatarStorage.js. Same reasoning as
     // profileImages: identity-setup content, not gated.
+    // Phase 4A (WS9): server-only writes — moderateProfilePhoto copies a
+    // SAFE quarantined upload here (photos and selfie-based campus avatars
+    // alike). The former "verified fast path" direct upload is gone.
     match /campusAvatars/{uid}/{fileName} {
       allow read: if isSignedIn();
-      allow create, update: if isOwner(uid) && fileOk(10);
+      allow create, update: if false;
       allow delete: if isOwner(uid);
     }
 
@@ -234,6 +241,26 @@ service firebase.storage {
       allow get: if isOwner(uid);
       allow list: if false; // no enumeration of conversation folders
       allow create, update: if isOwner(uid) && isChatParticipant(chatId) && fileOk(15);
+      allow delete: if isOwner(uid);
+    }
+
+    // Phase 4A (decision D3): photos of a PRIVATE community's members-only
+    // posts. Uploaded only by an approved member or staff of that community;
+    // everyone else (other members included) sees them only through
+    // getPrivateMediaUrls, which re-checks membership. No public link: the
+    // download token is stripped on upload (onPrivateMediaFinalized).
+    function isCommunityMemberOrStaff(communityId) {
+      let community = firestore.get(/databases/(default)/documents/communities/$(communityId)).data;
+      return isSignedIn() && (
+        firestore.exists(/databases/(default)/documents/communityMembers/$(communityId + '_' + request.auth.uid)) ||
+        request.auth.uid == community.ownerId ||
+        request.auth.uid in community.get('admins', []) ||
+        request.auth.uid in community.get('moderators', []));
+    }
+    match /communityMedia/{communityId}/{uid}/{fileName} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid) && isCommunityMemberOrStaff(communityId) && fileOk(15) && isPhoto();
       allow delete: if isOwner(uid);
     }
 

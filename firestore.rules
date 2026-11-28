@@ -75,6 +75,13 @@ service cloud.firestore {
       let after = request.resource.data.get(field, 0);
       return after is number && before is number && (after - before) <= maxDelta && (before - after) <= maxDelta;
     }
+    // Phase 4A (WS6, audit P1-4): a client-maintained counter may only stay
+    // the same or move by exactly one per write (the app's increment(±1)).
+    function counterStepOk(field) {
+      let before = resource.data.get(field, 0);
+      let after = request.resource.data.get(field, 0);
+      return after == before || after == before + 1 || after == before - 1;
+    }
 
     // Real server-side mirror of blockService.js's blockedUsers check —
     // a blocked party's own blockedUsers subcollection is unreadable to
@@ -120,6 +127,33 @@ service cloud.firestore {
       return exists(followPath) &&
         get(followPath).data.get('followerId', '') == request.auth.uid &&
         get(followPath).data.get('followingId', '') == ownerUid;
+    }
+
+    // Phase 4A (WS2): the same proof for any pair — `followerUid` really follows
+    // `followingUid` (record exists under the deterministic id AND its fields
+    // name them), so pre-Phase-1 malformed follow records prove nothing.
+    function follows(followerUid, followingUid) {
+      let followPath = /databases/$(database)/documents/follows/$(followerUid + '_' + followingUid);
+      return exists(followPath) &&
+        get(followPath).data.get('followerId', '') == followerUid &&
+        get(followPath).data.get('followingId', '') == followingUid;
+    }
+
+    // Phase 4A (WS2, audit P1-1): the message-request decision, enforced here
+    // instead of only in chatService.getOrCreateChat. A new 1:1 chat starts
+    // 'accepted' only if either person really follows the other; otherwise it
+    // must be a 'pending' request from the caller with nothing counted yet.
+    // A user whose messagePrivacy is 'following' can only be contacted (request
+    // or accepted) by someone they follow.
+    function directChatCreateOk(other) {
+      let d = request.resource.data;
+      let status = d.get('status', 'accepted');
+      return (
+          (status == 'accepted' && (follows(request.auth.uid, other) || follows(other, request.auth.uid))) ||
+          (status == 'pending' && d.get('requestedBy', '') == request.auth.uid && d.get('pendingMessageCount', 0) == 0)
+        ) &&
+        (get(/databases/$(database)/documents/users/$(other)).data.get('messagePrivacy', 'everyone') != 'following' ||
+          follows(other, request.auth.uid));
     }
 
     // Owner, admin, OR moderator of a community — one get() (via `let`
@@ -195,7 +229,13 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == request.auth.uid) &&
         // No email on the public profile, ever (it's readable by every
         // signed-in user); Firebase Auth holds the address.
-        !('email' in request.resource.data);
+        !('email' in request.resource.data) &&
+        // Phase 4A (WS4): written only by the Admin verification functions.
+        !('verifiedCollegeId' in request.resource.data) &&
+        // Phase 4A (WS9): a new account starts without a profile image.
+        request.resource.data.get('avatar', '') == '' &&
+        request.resource.data.get('photoURL', '') == '' &&
+        request.resource.data.get('campusAvatarUrl', '') == '';
       // A CHANGED username must be one this user has reserved in usernames/{name}
       // (reserveUsername() writes both in one transaction, so getAfter sees it).
       // Unchanged / cleared usernames need no extra read.
@@ -211,11 +251,76 @@ service cloud.firestore {
         let next = request.resource.data.get('email', null);
         return next == resource.data.get('email', null) || next == null;
       }
+      // Phase 4A (WS4, audit P1-2, decision D4): while a student is campus-
+      // verified, their college is frozen — an Admin resets verification
+      // (adminSetUserVerification false) for a real move, then the student can
+      // change college and re-verify. Unchanged values (Edit Profile rewrites
+      // them on every save) are fine; the displayed name may also be set to the
+      // college's canonical name (colleges/{id}.name). A verified account with
+      // no college yet (verified before finishing its profile) may set one
+      // once — the verified college when the server recorded it.
+      // Phase 4A (WS9, audit P1-8, decisions D6a/D6b): a new profile image can
+      // only reach the profile through moderateProfilePhoto (which writes
+      // avatar / campusAvatarUrl itself, Admin SDK). The owner may keep the
+      // current value or remove it (''), and pick one of the built-in
+      // illustrated avatars (CampinityAvatarPicker: a small URL-encoded SVG
+      // with no embedded images, links or scripts) — never an arbitrary URL.
+      // Case-insensitive via character classes (the rules engine has no (?i)).
+      // Checked only after the first comma, i.e. inside the SVG markup: no
+      // embedded or linked images/data, styles, scripts, links, animation or
+      // HTML entities. Verified against all 27 built-in presets (all allowed).
+      function presetAvatarOk(v) {
+        return v is string && v.size() <= 1500 &&
+          v.matches('data:image/svg[+]xml,%3Csvg[^<>]*') &&
+          !v.matches('.*,.*([Ii][Mm][Aa][Gg][Ee]|[Bb][Aa][Ss][Ee]64|[Dd][Aa][Tt][Aa]%3[Aa]|[Dd][Aa][Tt][Aa]:|[Ss][Tt][Yy][Ll][Ee]|[Ss][Cc][Rr][Ii][Pp][Tt]|[Ff][Oo][Rr][Ee][Ii][Gg][Nn]|[Hh][Rr][Ee][Ff]|%3[Cc][Aa]%20|[Ii][Ff][Rr][Aa][Mm][Ee]|[Ee][Mm][Bb][Ee][Dd]|[Oo][Bb][Jj][Ee][Cc][Tt]|[Aa][Nn][Ii][Mm][Aa][Tt][Ee]|%3[Cc][Ss][Ee][Tt]|%26%23).*');
+      }
+      function profileImagesOk() {
+        let a = request.resource.data;
+        let b = resource.data;
+        return (a.get('avatar', '') == b.get('avatar', '') || a.get('avatar', '') == '') &&
+          (a.get('photoURL', '') == b.get('photoURL', '') || a.get('photoURL', '') == '') &&
+          (a.get('campusAvatarUrl', '') == b.get('campusAvatarUrl', '') || a.get('campusAvatarUrl', '') == '' ||
+            presetAvatarOk(a.get('campusAvatarUrl', '')));
+      }
+      function followerCountStepOk(uid) {
+        let path = /databases/$(database)/documents/follows/$(request.auth.uid + '_' + uid);
+        let before = resource.data.get('followersCount', 0);
+        let after = request.resource.data.get('followersCount', 0);
+        return (after == before + 1 && !exists(path) && existsAfter(path)) ||
+          (after == before - 1 && exists(path) && !existsAfter(path));
+      }
+      function collegeNameOk(field) {
+        let next = request.resource.data.get(field, null);
+        return next == resource.data.get(field, null) ||
+          next == get(/databases/$(database)/documents/colleges/$(request.resource.data.get('collegeId', ''))).data.get('name', null);
+      }
+      function collegeLockOk() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.get('verifiedCampus', false) != true ||
+          (before.get('collegeId', null) != null &&
+            after.get('collegeId', null) == before.get('collegeId', null) &&
+            collegeNameOk('college') && collegeNameOk('collegeName')) ||
+          (before.get('collegeId', null) == null &&
+            (before.get('verifiedCollegeId', null) == null || after.get('collegeId', null) == before.get('verifiedCollegeId', null)));
+      }
       allow update: if
         (isOwner(uid) && request.resource.data.get('verifiedCampus', false) == resource.data.get('verifiedCampus', false) &&
           request.resource.data.get('moderationStatus', null) == resource.data.get('moderationStatus', null) &&
+          // Phase 4A (WS4): server-only, and the college lock above.
+          request.resource.data.get('verifiedCollegeId', null) == resource.data.get('verifiedCollegeId', null) &&
+          collegeLockOk() &&
+          // Phase 4A (WS6): nobody sets their own follower count; their
+          // following count moves by one (followUser/unfollowUser).
+          request.resource.data.get('followersCount', 0) == resource.data.get('followersCount', 0) &&
+          counterStepOk('followingCount') &&
+          // Phase 4A (WS9): no unmoderated profile image.
+          profileImagesOk() &&
           usernameChangeIsReserved() && emailFieldIsTrusted()) ||
-        (isSignedIn() && onlyChanged(['followersCount', 'followingCount']));
+        // Phase 4A (WS6, audit P1-4): another user may change this user's
+        // followersCount only by +1/-1 in the same write that creates/deletes
+        // THEIR OWN follow record of this user (was: any value, any time).
+        (isSignedIn() && !isOwner(uid) && onlyChanged(['followersCount']) && followerCountStepOk(uid));
       allow delete: if false;
 
       // users/{uid}/notifications/{notificationId} — written ONLY by the
@@ -325,21 +430,61 @@ service cloud.firestore {
     // whoever adds a top-level comment), shareCount (incremented on
     // share), communityDeleted (set by deleteCommunity's cascade when
     // its owner deletes the community).
+    // Phase 4A (decision D3): members-only content of PRIVATE communities.
+    // A community's approved members (communityMembers/{cid}_{uid}) and its
+    // staff (owner / admins / moderators) may read its 'members' posts — and
+    // their comments and poll votes — and a private community's
+    // announcements. Pending applicants, removed users and outsiders may not.
+    function canReadCommunityContent(communityId) {
+      let community = get(/databases/$(database)/documents/communities/$(communityId)).data;
+      return exists(/databases/$(database)/documents/communityMembers/$(communityId + '_' + request.auth.uid)) ||
+        request.auth.uid == community.ownerId ||
+        request.auth.uid in community.get('admins', []) ||
+        request.auth.uid in community.get('moderators', []);
+    }
+    // A post is readable when public, or when members-only and the reader
+    // belongs to its community. Feeds query visibility == 'public' (never
+    // returning members-only posts); community feeds add a visibility filter.
+    function postReadable(post) {
+      return post.visibility == 'public' ||
+        (post.visibility == 'members' && post.get('communityId', null) is string && canReadCommunityContent(post.communityId));
+    }
+    // New posts: in a private community only by members/staff and only as
+    // 'members'; members-only posts only inside a private community.
+    function postAudienceOk() {
+      let d = request.resource.data;
+      let cid = d.get('communityId', null);
+      return (cid == null && d.get('visibility', 'public') == 'public') ||
+        (cid is string && (
+          (get(/databases/$(database)/documents/communities/$(cid)).data.get('privacy', 'public') == 'private' &&
+            d.get('visibility', '') == 'members' && canReadCommunityContent(cid)) ||
+          (get(/databases/$(database)/documents/communities/$(cid)).data.get('privacy', 'public') != 'private' &&
+            d.get('visibility', 'public') == 'public')
+        ));
+    }
     match /posts/{postId} {
-      allow read: if isSignedIn() && resource.data.visibility == 'public';
+      allow read: if isSignedIn() && postReadable(resource.data);
       // Verification-gated (verification-access-control pass): matches
       // FEATURES.CREATE_POST's UI gate in CreatePostPage.jsx/
       // PostComposer.jsx — this is the actual enforcement, those are
       // just the friendly UI in front of it.
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && isVerified() && notSuspended();
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && isVerified() && notSuspended() &&
+        postAudienceOk();
       // Phase 1 (P0-3): likes go through likeToggleOk() only — for the author
       // too — so nobody can put someone else's uid into likedBy.
       allow update: if isSignedIn() && (
-        (resource.data.userId == request.auth.uid && notSuspended() && authorEditOk([])) ||
+        // Phase 4A (WS6): the author's own edits can't touch the counters
+        // or communityDeleted either.
+        (resource.data.userId == request.auth.uid && notSuspended() && authorEditOk(['commentsCount', 'shareCount', 'communityDeleted'])) ||
         likeToggleOk() ||
-        onlyChanged(['commentsCount']) ||
-        onlyChanged(['shareCount']) ||
-        onlyChanged(['communityDeleted']) ||
+        // Phase 4A (WS6, audit P1-4): commentsCount moves by one per write
+        // (addComment / deleteComment); shareCount is FROZEN until it is
+        // server-maintained (decision D9b); communityDeleted is set only by
+        // the post's community's owner (deleteCommunity's cascade).
+        (onlyChanged(['commentsCount']) && counterStepOk('commentsCount')) ||
+        (onlyChanged(['communityDeleted']) && request.resource.data.communityDeleted == true &&
+          resource.data.get('communityId', null) is string &&
+          get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.ownerId == request.auth.uid) ||
         // Pinning: owner/admin/moderator of the post's OWN community may
         // toggle ONLY the pinned field — never text/media/author fields.
         // A post with no communityId (a general Home post) has no
@@ -365,18 +510,23 @@ service cloud.firestore {
       // or the post's own owner (community-admin moderation of others'
       // comments is not covered here — a narrower, deliberate scope
       // decision, not an oversight; see final report).
+      // Phase 4A (D3): comments follow their post — members-only posts'
+      // comments are readable/writable only by that community's members/staff.
       match /comments/{commentId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && notSuspended();
+        allow read: if isSignedIn() && postReadable(get(/databases/$(database)/documents/posts/$(postId)).data);
+        allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && notSuspended() &&
+          postReadable(get(/databases/$(database)/documents/posts/$(postId)).data);
         // Phase 1 (P0-3): own-uid likes only (likeToggleOk), and only the
         // POST's owner pins/unpins a comment (pinComment's own client check,
         // now enforced). Previously any user could set pinned, and the server
         // then told the commenter "<post owner> pinned your comment".
         allow update: if isSignedIn() && (
-          (resource.data.userId == request.auth.uid && notSuspended() && authorEditOk(['pinned'])) ||
+          // Phase 4A (WS6): nor the comment's own replyCount.
+          (resource.data.userId == request.auth.uid && notSuspended() && authorEditOk(['pinned', 'replyCount'])) ||
           likeToggleOk() ||
           (onlyChanged(['pinned']) && get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid) ||
-          onlyChanged(['replyCount'])
+          // Phase 4A (WS6): replyCount moves by one per write.
+          (onlyChanged(['replyCount']) && counterStepOk('replyCount'))
         );
         allow delete: if isSignedIn() && (
           resource.data.userId == request.auth.uid ||
@@ -424,9 +574,10 @@ service cloud.firestore {
       // touch anyone else's vote, and "one active vote per user" still
       // holds structurally: there is exactly one doc per uid no matter
       // how many times they change their mind.
+      // Phase 4A (D3): votes on a members-only poll stay inside the community.
       match /pollVotes/{uid} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn() && request.auth.uid == uid;
+        allow read: if isSignedIn() && postReadable(get(/databases/$(database)/documents/posts/$(postId)).data);
+        allow create: if isSignedIn() && request.auth.uid == uid && postReadable(get(/databases/$(database)/documents/posts/$(postId)).data);
         allow update: if isSignedIn() && request.auth.uid == uid;
         allow delete: if isSignedIn() && request.auth.uid == uid;
       }
@@ -718,7 +869,9 @@ service cloud.firestore {
         (chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1] ||
          chatId == request.resource.data.participants[1] + '_' + request.resource.data.participants[0]) &&
         (request.resource.data.get('status', 'accepted') != 'pending' || request.resource.data.get('requestedBy', '') == request.auth.uid) &&
-        !chatIsBlocked(request.resource.data.participants[0], request.resource.data.participants[1]);
+        !chatIsBlocked(request.resource.data.participants[0], request.resource.data.participants[1]) &&
+        // Phase 4A (WS2): pending/accepted and "who can message me" decided here.
+        directChatCreateOk(request.resource.data.participants[0] == request.auth.uid ? request.resource.data.participants[1] : request.resource.data.participants[0]);
 
       // Message Request system, server-side half of acceptMessageRequest()
       // and the pending-message cap: requestedBy is immutable once set
@@ -827,6 +980,29 @@ service cloud.firestore {
       // rule expressed client-side for a fast, friendly error; this is
       // what actually stops a malicious client from calling addDoc here
       // directly, repeatedly, bypassing that transaction).
+      // Phase 4A (WS1, audit P1-7): a message attachment (imageUrl / fileUrl,
+      // also used by voice messages) must be what this app actually uploads:
+      // the Storage path chatMedia/{chatId}/{senderId}/<file> (current app),
+      // or — for old app versions, which stored a download URL — the Firebase
+      // Storage download URL of exactly that path. Anything else (javascript:,
+      // data:, external pages or tracking images, another chat's or another
+      // sender's file) is refused. MessageBubble/ChatMediaModal additionally
+      // refuse to render anything but these (messages stored before this rule).
+      function chatAttachmentOk(value, chatId) {
+        return value is string && value.size() <= 1500 && (
+          value.matches('chatMedia/' + chatId + '/' + request.auth.uid + '/[^/]+') ||
+          value.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/?#]+/o/chatMedia%2F' + chatId + '%2F' + request.auth.uid + '%2F[^/?#]+[?]alt=media(&token=[A-Za-z0-9-]+)?')
+        );
+      }
+      function messageAttachmentsOk(chatId) {
+        let d = request.resource.data;
+        return (d.get('imageUrl', null) == null || chatAttachmentOk(d.imageUrl, chatId)) &&
+          (d.get('fileUrl', null) == null || chatAttachmentOk(d.fileUrl, chatId)) &&
+          (d.get('fileName', null) == null || (d.fileName is string && d.fileName.size() <= 200)) &&
+          (d.get('mimeType', null) == null || (d.mimeType is string && d.mimeType.size() <= 100)) &&
+          (d.get('fileSize', null) == null || d.fileSize is number);
+      }
+
       match /messages/{messageId} {
         allow read: if isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
         allow create: if isSignedIn() && notSuspended() &&
@@ -855,7 +1031,9 @@ service cloud.firestore {
               request.auth.uid == get(/databases/$(database)/documents/chats/$(chatId)).data.get('requestedBy', '') &&
               get(/databases/$(database)/documents/chats/$(chatId)).data.get('pendingMessageCount', 0) < 1
             )
-          );
+          ) &&
+          // Phase 4A (WS1, audit P1-7): attachments only from this chat and sender.
+          messageAttachmentsOk(chatId);
         // Tightened for the reactions/edit/delete pass — the previous
         // rule let ANY participant update ANY field of ANY message
         // (needed at the time only because read receipts are written by
@@ -1065,7 +1243,19 @@ service cloud.firestore {
       // Verification-gated: matches FEATURES.CREATE_COMMUNITY's existing
       // UI gate (DesktopRightRail.jsx, CreateCommunityPage.jsx).
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid && isVerified() && notSuspended();
-      allow update: if isSignedIn() && (
+      // Phase 4A (WS6, audit P1-4): membersCount moves by exactly one, and a
+      // non-staff caller only together with creating/deleting THEIR OWN
+      // membership (join/leave); the owner can't set it at will either.
+      function membersCountStepOk(communityId) {
+        let before = resource.data.get('membersCount', 0);
+        let after = request.resource.data.get('membersCount', 0);
+        let path = /databases/$(database)/documents/communityMembers/$(communityId + '_' + request.auth.uid);
+        let staff = request.auth.uid == resource.data.ownerId || request.auth.uid in resource.data.get('admins', []);
+        return after == before ||
+          (after == before + 1 && (staff || (!exists(path) && existsAfter(path)))) ||
+          (after == before - 1 && (staff || (exists(path) && !existsAfter(path))));
+      }
+      allow update: if isSignedIn() && membersCountStepOk(communityId) && (
         (resource.data.ownerId == request.auth.uid && notSuspended()) ||
         (request.auth.uid in resource.data.admins &&
           onlyChanged(['description', 'coverImage', 'icon', 'tags', 'rules', 'admins', 'moderators']) && notSuspended()) ||
@@ -1095,8 +1285,11 @@ service cloud.firestore {
       // communities/{communityId}/announcements/{announcementId} — an
       // owner/admin posts one; the server fans it out to members'
       // notifications (notifyOnCommunityAnnouncement). Immutable.
+      // Phase 4A (D3): a PRIVATE community's announcements are members/staff only.
       match /announcements/{announcementId} {
-        allow read: if isSignedIn();
+        allow read: if isSignedIn() && (
+          get(/databases/$(database)/documents/communities/$(communityId)).data.get('privacy', 'public') != 'private' ||
+          canReadCommunityContent(communityId));
         allow create: if isSignedIn() && notSuspended() &&
           request.resource.data.keys().hasOnly(['authorUid', 'text', 'createdAt']) &&
           request.resource.data.authorUid == request.auth.uid &&
@@ -1122,16 +1315,46 @@ service cloud.firestore {
     // community's owner/admin admitting someone else (acceptRequest).
     // Update/delete (role changes, leaving, being removed): the member
     // themselves, or the community's owner/admin.
+    // Phase 4A (WS3, audit P1-5): membership and role integrity. Before, any
+    // user could create their OWN membership for ANY community (private ones
+    // included) with ANY role and under ANY document id, and owners/admins
+    // could add anyone. Now a membership is created only:
+    //  - by the user, as 'member', for a community that isn't private
+    //    (joinCommunity);
+    //  - by the user, as 'owner', in the same write that creates the community
+    //    (createCommunity) — hence getAfter;
+    //  - by the owner/an admin, as 'member', approving a pending join request
+    //    that the same write deletes (acceptRequest).
+    // Always under the id {communityId}_{uid} (the ban check relies on it).
+    function memberCreateOk(memberId) {
+      let d = request.resource.data;
+      let cid = d.get('communityId', '');
+      let community = getAfter(/databases/$(database)/documents/communities/$(cid)).data;
+      let requestPath = /databases/$(database)/documents/communityRequests/$(cid + '_' + d.get('uid', ''));
+      return d.uid is string && memberId == cid + '_' + d.uid &&
+        !exists(/databases/$(database)/documents/communityBans/$(cid + '_' + d.uid)) &&
+        (
+          (d.uid == request.auth.uid && d.role == 'member' && community.get('privacy', 'public') != 'private') ||
+          (d.uid == request.auth.uid && d.role == 'owner' && community.ownerId == request.auth.uid &&
+            !exists(/databases/$(database)/documents/communities/$(cid))) ||
+          (d.role == 'member' && d.uid != request.auth.uid &&
+            (community.ownerId == request.auth.uid || request.auth.uid in community.get('admins', [])) &&
+            exists(requestPath) && !existsAfter(requestPath))
+        );
+    }
+    // Role changes by owner/admin never rewrite who/where, and only the
+    // owner hands out 'owner' (transferOwnership).
+    function memberUpdateShapeOk() {
+      return request.resource.data.uid == resource.data.uid &&
+        request.resource.data.communityId == resource.data.communityId &&
+        request.resource.data.get('role', 'member') in ['member', 'moderator', 'admin', 'owner'] &&
+        (request.resource.data.get('role', 'member') != 'owner' || resource.data.get('role', 'member') == 'owner' ||
+          get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.ownerId == request.auth.uid);
+    }
     match /communityMembers/{memberId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && (
-        !exists(/databases/$(database)/documents/communityBans/$(request.resource.data.communityId + '_' + request.resource.data.uid)) && (
-          get(/databases/$(database)/documents/communities/$(request.resource.data.communityId)).data.ownerId == request.auth.uid ||
-          request.auth.uid in get(/databases/$(database)/documents/communities/$(request.resource.data.communityId)).data.admins ||
-          request.resource.data.uid == request.auth.uid
-        )
-      );
-      allow update: if isSignedIn() && (
+      allow create: if isSignedIn() && memberCreateOk(memberId);
+      allow update: if isSignedIn() && memberUpdateShapeOk() && (
         get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.ownerId == request.auth.uid ||
         request.auth.uid in get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.admins ||
         // Mute Community: a member may flip ONLY their own `muted` flag
@@ -1215,8 +1438,15 @@ service cloud.firestore {
     // request to add a missing college (AddCollegePage.jsx). Reading/
     // reviewing requests is an admin action, intentionally left
     // unavailable for the same reason as colleges/ above.
+    // Phase 4A (WS7, audit P1-9): exactly AddCollegePage's shape — was: any
+    // shape and size from any signed-in user.
     match /collegeRequests/{requestId} {
-      allow create: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.keys().hasOnly(['name', 'location', 'requestedBy', 'status', 'createdAt']) &&
+        request.resource.data.requestedBy == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 200 &&
+        request.resource.data.get('location', '') is string && request.resource.data.get('location', '').size() <= 200;
       allow read, update, delete: if false;
     }
 
@@ -1607,61 +1837,51 @@ service cloud.firestore {
     // Admin-SDK-backed Cloud Functions in functions/functions/index.js
     // (which bypass these rules entirely), so a client can never
     // self-grant the Verified Campus badge's underlying flag.
-    // Phase 1 security fix (P0-3): level, streak and badge count drive the
-    // server's "Level up" / streak / badge notifications (notifyOnProgress-
-    // Updated, notifyOnBadgeEarned), so only the OWNER may change them (their
-    // own awardXP / awardBadge). Another user's action may still award XP to
-    // someone (like_received, comment_received, followed): those writes may
-    // only touch the XP-type fields below, bounded per write as before; the
-    // owner's level catches up on their own next award. Forging XP itself is
-    // a separate, known P1 (server-authoritative gamification).
-    function crossUserProgressFields() {
-      return ['xp', 'campusPoints', 'reputationScore', 'contributionsCount', 'updatedAt'];
+    // Phase 4A (server-authoritative gamification, audit P1-4 / decision D9):
+    // XP, level, streak, points, reputation, contributions, badgeCount, the
+    // xpLog and earned badges are written ONLY by the server
+    // (functions/functions/gamification.js, Admin SDK — idempotent per event,
+    // daily caps and streaks computed server-side). Clients can't award
+    // themselves or anyone else anything. The owner may only:
+    //  - create their empty starting document (all zero; xpService.getUserProgress),
+    //  - set collegeId (must equal their profile's — leaderboard scoping) and
+    //    profileCompletionPct.
+    function progressCollegeOk(uid) {
+      let next = request.resource.data.get('collegeId', null);
+      return next == null ||
+        (resource != null && next == resource.data.get('collegeId', null)) ||
+        next == get(/databases/$(database)/documents/users/$(uid)).data.get('collegeId', null);
     }
-    function crossUserProgressCreateOk() {
+    function emptyProgressOk() {
       let d = request.resource.data;
-      return d.keys().hasOnly(crossUserProgressFields()) &&
-        d.get('xp', 0) is number && d.get('xp', 0) >= 0 && d.get('xp', 0) <= 1000 &&
-        d.get('campusPoints', 0) is number && d.get('campusPoints', 0) >= 0 && d.get('campusPoints', 0) <= 1000 &&
-        d.get('contributionsCount', 0) is number && d.get('contributionsCount', 0) >= 0 && d.get('contributionsCount', 0) <= 5 &&
-        d.get('reputationScore', 0) is number && d.get('reputationScore', 0) >= -200 && d.get('reputationScore', 0) <= 200;
+      return d.keys().hasOnly(['xp', 'level', 'campusPoints', 'currentStreak', 'longestStreak', 'lastActivityDate',
+          'reputationScore', 'profileCompletionPct', 'contributionsCount', 'badgeCount', 'collegeId', 'updatedAt']) &&
+        d.get('xp', 0) == 0 && d.get('level', 1) == 1 && d.get('campusPoints', 0) == 0 &&
+        d.get('currentStreak', 0) == 0 && d.get('longestStreak', 0) == 0 && d.get('lastActivityDate', null) == null &&
+        d.get('reputationScore', 0) == 0 && d.get('contributionsCount', 0) == 0 && d.get('badgeCount', 0) == 0;
     }
     match /userProgress/{uid} {
       allow read: if isSignedIn();
-      allow create: if isOwner(uid) || (isSignedIn() && crossUserProgressCreateOk());
-      allow update: if isSignedIn() &&
-        (
-          (isOwner(uid) && onlyChanged([
-            'xp', 'level', 'campusPoints', 'reputationScore', 'contributionsCount',
-            'currentStreak', 'longestStreak', 'lastActivityDate', 'badgeCount',
-            'collegeId', 'profileCompletionPct', 'updatedAt'
-          ])) ||
-          (!isOwner(uid) && onlyChanged(crossUserProgressFields()))
-        ) &&
-        withinDelta('xp', 1000) &&
-        withinDelta('campusPoints', 1000) &&
-        withinDelta('contributionsCount', 5) &&
-        withinDelta('badgeCount', 5) &&
-        withinDelta('currentStreak', 1000) &&
-        withinDelta('longestStreak', 1000) &&
-        withinMagnitude('reputationScore', 200);
+      allow create: if isOwner(uid) && progressCollegeOk(uid) && emptyProgressOk();
+      allow update: if isOwner(uid) && progressCollegeOk(uid) && onlyChanged(['collegeId', 'profileCompletionPct', 'updatedAt']);
       allow delete: if false;
+      // userProgress/{uid}/daily/{date} (server daily caps): no client access.
     }
     match /userBadges/{uid}/earned/{badgeId} {
       allow read: if isSignedIn();
-      // Phase 1 (P0-3): only the owner earns their own badges (each creation
-      // triggers a "Badge unlocked" notification). badgeService checks and
-      // awards a user's badges on their own actions.
-      allow create: if isOwner(uid);
+      // Server-only (gamification.js); manual badges are Admin-only.
+      allow create: if false;
       // Owner may flip seen:false -> true only (BadgeUnlockToast.jsx's
       // one-time achievement toast) — nothing else on an earned badge
       // is ever client-editable.
       allow update: if isOwner(uid) && onlyChanged(['seen']);
       allow delete: if false;
     }
+    // Server-only (gamification.js) — the deterministic entry id per event is
+    // what makes awards idempotent.
     match /xpLog/{uid}/entries/{entryId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow create: if false;
       allow update, delete: if false;
     }
 
@@ -1669,8 +1889,33 @@ service cloud.firestore {
     // campus-verification step. Only the submitting user may create or
     // read their own request; no listing, no updates, no deletes from
     // the client (reviewed by an admin process later).
+    // Phase 4A (WS7, audit P1-9): exactly the two shapes the app writes —
+    // verificationService.submitVerificationRequest (documentPath under the
+    // caller's own verificationDocuments/{uid}/{requestId}/) and
+    // userProfile.createVerificationRequest (onboarding; idCardUrl = the
+    // caller's own studentIds/{uid} download URL). Always 'pending' with no
+    // reviewer — was: any fields, incl. a pre-"approved" status.
+    function verificationRequestOk(requestId) {
+      let d = request.resource.data;
+      let uid = request.auth.uid;
+      return d.uid == uid &&
+        d.keys().hasOnly(['uid', 'collegeId', 'status', 'documentPath', 'createdAt', 'reviewedAt', 'reviewedBy',
+          'name', 'college', 'idCardUrl', 'verificationMethod', 'submittedAt']) &&
+        d.status == 'pending' &&
+        d.get('reviewedAt', null) == null && d.get('reviewedBy', null) == null &&
+        (d.get('collegeId', null) == null || (d.collegeId is string && d.collegeId.size() <= 128)) &&
+        (d.get('documentPath', null) == null ||
+          (d.documentPath is string && d.documentPath.size() <= 600 &&
+            d.documentPath.matches('verificationDocuments/' + uid + '/' + requestId + '/[^/]+'))) &&
+        (d.get('idCardUrl', null) == null ||
+          (d.idCardUrl is string && d.idCardUrl.size() <= 1500 &&
+            d.idCardUrl.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/?#]+/o/studentIds%2F' + uid + '[?]alt=media(&token=[A-Za-z0-9-]+)?'))) &&
+        (d.get('name', null) == null || (d.name is string && d.name.size() <= 120)) &&
+        (d.get('college', null) == null || (d.college is string && d.college.size() <= 200)) &&
+        (d.get('verificationMethod', null) == null || d.verificationMethod in ['college_email', 'college_id', 'id_document']);
+    }
     match /verificationRequests/{requestId} {
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn() && verificationRequestOk(requestId);
       allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
       allow update, delete: if false;
     }
@@ -1738,6 +1983,22 @@ service cloud.firestore {
     match /moderationEvidence/{caseId} {
       allow read, write: if false;
     }
+
+    // Phase 4A — profile-photo MANUAL review (functions/functions/photoReview.js).
+    // Written only by the server (student submit/cancel callables, Admin
+    // review callables behind the device-bound Admin session). A student may
+    // READ only their own submissions and their own current status (pending /
+    // approved / rejected + reason); never anyone else's, never write — so a
+    // client can't mark its own photo approved or fake a final URL. The images
+    // themselves live in Storage photoReviews/{uid}/… (no client access).
+    match /profilePhotoSubmissions/{submissionId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+    match /profilePhotoStatus/{statusId} {
+      allow read: if isSignedIn() && (statusId == request.auth.uid + '_photo' || statusId == request.auth.uid + '_campusAvatar');
+      allow write: if false;
+    }
     match /hiddenProducts/{productId} {
       allow read, write: if false;
     }
@@ -1745,6 +2006,22 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /rateLimits/{docId} {
+      allow read, write: if false;
+    }
+
+    // Admin push notifications (functions/functions/adminPush.js) — server-only.
+    // Admin FCM tokens are registered only through a device-bound admin session
+    // callable and are never readable by any client (not even the admin app);
+    // events/throttle state are written only by the server triggers. Separate
+    // from users/{uid}/devices (user push tokens). Stated explicitly for
+    // auditability; the catch-all below would deny them anyway.
+    match /adminPushDevices/{deviceId} {
+      allow read, write: if false;
+    }
+    match /adminPushEvents/{eventId} {
+      allow read, write: if false;
+    }
+    match /adminPushState/{kind} {
       allow read, write: if false;
     }
 
