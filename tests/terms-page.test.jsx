@@ -91,7 +91,7 @@ describe('Privacy Policy matches the product: manual photo review (Phase 4A)', (
     const text = JSON.stringify(DOCS.privacy)
     expect(text).not.toMatch(/openai/i)
     expect(text).not.toMatch(/automatic(ally)? (safety )?check/i)
-    expect(text).toMatch(/reviewing every new profile photo and campus avatar by hand/)
+    expect(text).toMatch(/reviewing every new profile photo and campus avatar, and every new community, club and group picture, by hand/)
     const draft = readFileSync(path.join(SRC, '..', 'docs', 'PRIVACY_POLICY_DRAFT.md'), 'utf8')
     expect(draft).not.toMatch(/\*\*OpenAI\*\*/)
     expect(draft).not.toMatch(/automatic safety check/i)

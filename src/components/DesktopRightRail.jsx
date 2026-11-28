@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CommunityAvatar } from './EntityAvatar.jsx'
 import { useNavigate } from 'react-router-dom'
 import { Sparkles, Users } from 'lucide-react'
 import { getAvatarColor, getInitials } from '../firebase/postService.js'
@@ -38,12 +39,7 @@ export default function DesktopRightRail({ communities = [], posts = [], notesCo
                 className="w-full flex items-center gap-2.5 text-left group rounded-xl px-2 py-1.5 -mx-2 hover:bg-gray-50 transition-all duration-200"
               >
                 <span className="text-[11px] font-bold text-gray-300 w-3 flex-shrink-0">{i + 1}</span>
-                <Avatar
-                  initials={getInitials(community.name)}
-                  colorClass={getAvatarColor(community.id)}
-                  size="sm"
-                  src={community.icon || undefined}
-                />
+                <CommunityAvatar src={community.icon} name={community.name} seed={community.id} className="w-9 h-9 flex-shrink-0" rounded="rounded-full" textClassName="text-xs" />
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-gray-900 truncate group-hover:text-blue-600 transition-colors duration-200">
                     {community.name}

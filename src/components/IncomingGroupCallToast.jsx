@@ -1,4 +1,5 @@
 import { Phone, PhoneOff, Users, Video } from 'lucide-react'
+import { GroupAvatar } from './EntityAvatar.jsx'
 import { PrivateMedia } from '../media/privateMedia.jsx'
 
 /**
@@ -18,13 +19,7 @@ export default function IncomingGroupCallToast({ call }) {
       <style>{`@keyframes incomingCallIn { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: translateY(0); } }`}</style>
       <div className="rounded-2xl bg-white border border-gray-100 shadow-[0_12px_32px_rgba(15,23,42,0.14)] p-4">
         <div className="flex items-center gap-3">
-          {incomingGroupCall.groupAvatar ? (
-            <PrivateMedia source={incomingGroupCall.groupAvatar} alt="" className="w-11 h-11 rounded-full object-cover flex-shrink-0" />
-          ) : (
-            <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center flex-shrink-0">
-              <Users className="w-5 h-5 text-white" />
-            </div>
-          )}
+          <GroupAvatar source={incomingGroupCall.groupAvatar} className="w-11 h-11" iconClassName="w-5 h-5" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-bold text-gray-900 truncate">{incomingGroupCall.groupName || 'Group'}</p>
             <p className="flex items-center gap-1 text-xs text-blue-600 font-medium">

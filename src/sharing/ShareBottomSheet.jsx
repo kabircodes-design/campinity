@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { GroupAvatar } from '../components/EntityAvatar.jsx'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Search, Check, Link as LinkIcon, Send, RotateCcw, Users } from 'lucide-react'
@@ -280,13 +281,7 @@ export default function ShareBottomSheet({ open, onClose, referenceType, referen
                 className="flex-shrink-0 flex items-center gap-1.5 rounded-full bg-blue-50 text-blue-700 pl-1.5 pr-2.5 py-1 text-xs font-medium"
               >
                 {item.kind === 'group' ? (
-                  item.avatar ? (
-                    <img src={item.avatar} alt="" className="w-5 h-5 rounded-full object-cover" />
-                  ) : (
-                    <span className="w-5 h-5 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center">
-                      <Users className="w-3 h-3 text-white" />
-                    </span>
-                  )
+                  <GroupAvatar source={item.avatar} className="w-5 h-5" iconClassName="w-3 h-3" />
                 ) : (
                   <Avatar initials={getInitials(item.displayName)} colorClass={getAvatarColor(item.key)} size="sm" src={item.avatar || undefined} />
                 )}
@@ -347,13 +342,7 @@ export default function ShareBottomSheet({ open, onClose, referenceType, referen
                 >
                   <div className="relative">
                     {item.kind === 'group' ? (
-                      item.avatar ? (
-                        <img src={item.avatar} alt="" className="w-9 h-9 rounded-full object-cover" />
-                      ) : (
-                        <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center">
-                          <Users className="w-4 h-4 text-white" />
-                        </div>
-                      )
+                      <GroupAvatar source={item.avatar} className="w-9 h-9" iconClassName="w-4 h-4" />
                     ) : (
                       <Avatar initials={getInitials(item.displayName)} colorClass={getAvatarColor(item.key)} size="md" src={item.avatar || undefined} />
                     )}

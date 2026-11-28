@@ -127,5 +127,21 @@ export function useForYouFeed(uid, preferredCategories = []) {
     }
   }, [loadingMore, hasMore, uid, mergeAndSet])
 
-  return { posts: rankedPosts, loading, error, loadMore, loadingMore, hasMore }
+  /**
+   * Pull-to-refresh: re-reads the newest page from the server and merges it
+   * in (the live listener already delivers new posts; this also refreshes
+   * authors/counts and recovers a failed listener). Pagination progress
+   * (cursor, loaded pages) is kept. Rejects on failure — the caller keeps
+   * what's on screen.
+   */
+  const refresh = useCallback(async () => {
+    const firstPage = query(collection(db, 'posts'), where('visibility', '==', 'public'), orderBy('createdAt', 'desc'), limit(PAGE_SIZE))
+    const { posts: page, lastRawDoc } = await fetchEnrichedPostsPage(firstPage, uid, { fromServer: true })
+    mergeAndSet(page)
+    if (!cursorRef.current && lastRawDoc) cursorRef.current = lastRawDoc
+    setError('')
+    setLoading(false)
+  }, [uid, mergeAndSet])
+
+  return { posts: rankedPosts, loading, error, loadMore, loadingMore, hasMore, refresh }
 }

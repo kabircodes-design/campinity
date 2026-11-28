@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CommunityAvatar } from '../components/EntityAvatar.jsx'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, BarChart3, Check, Search, Sparkles, TrendingUp, Users, X } from 'lucide-react'
 import Avatar from '../components/Avatar.jsx'
@@ -14,6 +15,8 @@ import {
 } from '../firebase/communityService.js'
 import { getAvatarColor, getInitials } from '../firebase/postService.js'
 import { useAuth } from '../context/AuthContext.jsx'
+import PullToRefresh from '../components/PullToRefresh.jsx'
+import { connectivityMessage } from '../net/connectivity.js'
 
 // Real types, taken directly from CommunityCard.jsx's own typeLabels
 // — not invented. "All" is added as the default/unfiltered option.
@@ -102,19 +105,24 @@ export default function DiscoverCommunitiesPage({ clubsOnly = false } = {}) {
   const [categoryLoading, setCategoryLoading] = useState(false)
   const { profile } = useAuth()
 
-  useEffect(() => {
-    let cancelled = false
+  // quiet = pull-to-refresh: keep the list on screen, and reject on failure
+  // (the page shows a notice) instead of replacing it with the error state.
+  const [refreshNotice, setRefreshNotice] = useState('')
+  const loadCommunities = useCallback((isCancelled = () => false, { quiet = false } = {}) => {
     const uid = auth.currentUser?.uid
-    setLoading(true)
-    setLoadError('')
+    if (!quiet) {
+      setLoading(true)
+      setLoadError('')
+    }
 
-    Promise.all([
+    return Promise.all([
       getTrendingCommunities({ pageSize: 40 }),
       uid ? getUserCommunityMemberships(uid).catch(() => []) : Promise.resolve([]),
       uid ? getUserPendingRequests(uid).catch(() => []) : Promise.resolve([])
     ])
       .then(([communitiesData, memberships, pendingRequests]) => {
-        if (cancelled) return
+        if (isCancelled()) return
+        if (quiet) setLoadError('')
         setCommunities(communitiesData)
         const states = new Map()
         memberships.forEach((m) => states.set(m.communityId, m.role === 'owner' ? 'owner' : 'member'))
@@ -125,18 +133,32 @@ export default function DiscoverCommunitiesPage({ clubsOnly = false } = {}) {
         setJoinedAtLoad(new Set(memberships.map((m) => m.communityId)))
       })
       .catch((err) => {
-        if (cancelled) return
+        if (isCancelled()) return
+        if (quiet) throw err
         console.error('Could not load communities:', err)
         setLoadError("Couldn't load communities.")
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!isCancelled() && !quiet) setLoading(false)
       })
+  }, [])
 
+  useEffect(() => {
+    let cancelled = false
+    loadCommunities(() => cancelled)
     return () => {
       cancelled = true
     }
-  }, [reloadKey])
+  }, [reloadKey, loadCommunities])
+
+  const refreshCommunities = useCallback(async () => {
+    setRefreshNotice('')
+    try {
+      await loadCommunities(() => false, { quiet: true })
+    } catch (err) {
+      setRefreshNotice(connectivityMessage(err) || "Couldn't refresh right now. Pull down to try again.")
+    }
+  }, [loadCommunities])
 
   // "For your campus" — real, server-side, college-scoped query. Keyed
   // on profile?.collegeId because the profile loads asynchronously.
@@ -277,7 +299,14 @@ export default function DiscoverCommunitiesPage({ clubsOnly = false } = {}) {
   return (
     <div className="h-full lg:grid lg:gap-3 lg:[grid-template-columns:minmax(0,1fr)_minmax(260px,320px)] lg:overflow-hidden">
       <div className="h-full w-full max-w-[100vw] lg:max-w-none lg:overflow-y-auto lg:min-w-0 overflow-x-hidden">
+        <PullToRefresh onRefresh={refreshCommunities} label="Refreshing communities">
         <div className="mx-auto max-w-[560px] lg:max-w-[820px] px-4 lg:px-6 pt-3 pb-32 lg:pb-8">
+          {refreshNotice && (
+            <div role="status" data-testid="refresh-notice" className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-800">
+              <span className="flex-1">{refreshNotice}</span>
+              <button type="button" onClick={() => setRefreshNotice('')} className="font-semibold underline underline-offset-2">Dismiss</button>
+            </div>
+          )}
           {/* Search */}
           <div className="relative">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
@@ -395,12 +424,8 @@ export default function DiscoverCommunitiesPage({ clubsOnly = false } = {}) {
                           onClick={() => openCommunity(c)}
                           className="w-[76px] flex-shrink-0 flex flex-col items-center text-center active:scale-95 transition-transform duration-150"
                         >
-                          <span className="relative w-16 h-16 rounded-2xl overflow-hidden bg-blue-600 flex items-center justify-center ring-1 ring-black/5">
-                            {c.icon || c.coverImage ? (
-                              <img src={c.icon || c.coverImage} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              <span className="text-white text-lg font-bold">{getInitials(c.name)}</span>
-                            )}
+                          <span className="relative w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center ring-1 ring-black/5">
+                            <CommunityAvatar src={c.icon} name={c.name} seed={c.id} className="w-full h-full" rounded="rounded-2xl" textClassName="text-lg" />
                           </span>
                           <span className="mt-1.5 w-full text-[11px] font-semibold text-gray-900 leading-tight line-clamp-2">{c.name}</span>
                           {membershipStates.get(c.id) === 'owner' && (
@@ -450,6 +475,7 @@ export default function DiscoverCommunitiesPage({ clubsOnly = false } = {}) {
             )}
           </div>
         </div>
+        </PullToRefresh>
       </div>
 
       {/* Right rail (desktop) */}
@@ -485,12 +511,7 @@ export default function DiscoverCommunitiesPage({ clubsOnly = false } = {}) {
                   className="w-full flex items-center gap-2.5 text-left group rounded-xl px-2 py-1.5 -mx-2 hover:bg-gray-50 transition-all duration-200"
                 >
                   <span className="text-[11px] font-bold text-gray-300 w-3 flex-shrink-0">{i + 1}</span>
-                  <Avatar
-                    initials={getInitials(community.name)}
-                    colorClass={getAvatarColor(community.id)}
-                    size="sm"
-                    src={community.icon || undefined}
-                  />
+                  <CommunityAvatar src={community.icon} name={community.name} seed={community.id} className="w-9 h-9 flex-shrink-0" rounded="rounded-full" textClassName="text-xs" />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-gray-900 truncate group-hover:text-blue-600 transition-colors duration-200">
                       {community.name}

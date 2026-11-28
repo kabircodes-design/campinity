@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { GroupAvatar } from './EntityAvatar.jsx'
 import { Mic, MicOff, PhoneOff, RefreshCw, Speaker, Users, Video, VideoOff } from 'lucide-react'
 import Avatar from './Avatar.jsx'
 import { getAvatarColor, getInitials } from '../firebase/postService.js'
@@ -202,13 +203,7 @@ export default function GroupCallOverlay({ call }) {
   return (
     <div className="fixed inset-0 z-[10000] bg-gray-900 flex flex-col text-white">
       <div className="flex-shrink-0 px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-3 flex items-center gap-2.5 bg-black/20">
-        {activeGroupCall?.groupAvatar ? (
-          <PrivateMedia source={activeGroupCall.groupAvatar} alt="" className="w-9 h-9 rounded-full object-cover flex-shrink-0" />
-        ) : (
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center flex-shrink-0">
-            <Users className="w-4 h-4 text-white" />
-          </div>
-        )}
+        <GroupAvatar source={activeGroupCall?.groupAvatar} className="w-9 h-9" iconClassName="w-4 h-4" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold truncate">{activeGroupCall?.groupName || 'Group call'}</p>
           <p className="text-xs text-white/60">{statusLabel}</p>

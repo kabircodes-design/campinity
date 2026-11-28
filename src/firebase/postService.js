@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, serverTimestamp, Timestamp, where } from 'firebase/firestore'
+import { addDoc, collection, doc, getCountFromServer, getDoc, getDocs, getDocsFromServer, limit, orderBy, query, serverTimestamp, Timestamp, where } from 'firebase/firestore'
 import { getDownloadURL, ref, uploadBytes, uploadBytesResumable } from 'firebase/storage'
 import { db, storage } from './firebase.js'
 import { normalizeHashtag } from '../utils/hashtags.js'
@@ -164,14 +164,15 @@ export async function enrichMappedPosts(posts) {
  * `likedByMe` display value — liking itself isn't implemented yet
  * (display only, per current scope).
  */
-export async function getFeedPosts(currentUid, maxResults = 50) {
+export async function getFeedPosts(currentUid, maxResults = 50, { fromServer = false } = {}) {
   const postsQuery = query(
     collection(db, COLLECTION),
     where('visibility', '==', 'public'),
     orderBy('createdAt', 'desc'),
     limit(maxResults)
   )
-  const snap = await getDocs(postsQuery)
+  // fromServer: pull-to-refresh (a cached answer must not count as refreshed)
+  const snap = await (fromServer ? getDocsFromServer(postsQuery) : getDocs(postsQuery))
   // Community posts belong to their own community's feed
   // (getCommunityFeedPosts), not the general Home feed — same
   // exclusion as postFeedShared.js's shared pipeline, applied here too

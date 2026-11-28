@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { GroupAvatar } from './EntityAvatar.jsx'
 import { useNavigate } from 'react-router-dom'
 import { MoreVertical, Pin, Users, VolumeX } from 'lucide-react'
 import Avatar from './Avatar.jsx'
@@ -146,13 +147,7 @@ export default function ChatCard({ chat, profile }) {
       >
         <div className="relative flex-shrink-0">
           {isGroup ? (
-            chat.groupAvatar ? (
-              <PrivateMedia source={chat.groupAvatar} alt="" className="w-11 h-11 rounded-full object-cover" placeholder={<span className="block w-11 h-11 rounded-full bg-gray-100" />} fallback={<span className="block w-11 h-11 rounded-full bg-gray-100" />} />
-            ) : (
-              <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center">
-                <Users className="w-5 h-5 text-white" />
-              </div>
-            )
+            <GroupAvatar source={chat.groupAvatar} className="w-11 h-11" iconClassName="w-5 h-5" />
           ) : (
             <Avatar
               initials={getInitials(displayName)}

@@ -59,7 +59,7 @@ export const DOCS = {
       ['How we use information', [
         'To run Campinity and its features.',
         'To verify that you are a student at your campus.',
-        'To keep Campinity safe: reviewing reports, moderating content, restricting or suspending accounts that break the Community guidelines, and reviewing every new profile photo and campus avatar by hand: a Campinity Admin approves or rejects it before it appears on your profile.',
+        'To keep Campinity safe: reviewing reports, moderating content, restricting or suspending accounts that break the Community guidelines, and reviewing every new profile photo and campus avatar, and every new community, club and group picture, by hand: a Campinity Admin approves or rejects it before it appears.',
         'To send service emails (email verification and password reset).',
         'To fix problems and protect the service.'
       ]],
@@ -83,7 +83,7 @@ export const DOCS = {
         'Account and profile: while your account exists.',
         'Stories: shown for 24 hours, deleted with their likes, views and media 7 days later.',
         'Radar location: deleted 1 hour after your last update.',
-        'Profile photos sent for review: an upload that is never submitted is deleted after 7 days; a rejected or withdrawn photo is deleted when that decision is made.',
+        'Profile photos and community, club and group pictures sent for review: an upload that is never submitted is deleted after 7 days; a rejected or withdrawn photo is deleted when that decision is made.',
         'Content removed by moderators: a private copy is kept for 180 days as evidence for appeals, safety and legal requests, then deleted automatically, unless a legal hold applies.',
         'Notifications: until you delete them or your account.',
         'Service logs: Google Cloud’s standard log retention.',

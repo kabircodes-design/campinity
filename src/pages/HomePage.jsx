@@ -26,6 +26,8 @@ import CampusAnnouncementBanner from '../components/CampusAnnouncementBanner.jsx
 import PostingStatusPill from '../components/PostingStatusPill.jsx'
 import { usePostingStatus } from '../context/PostingStatusContext.jsx'
 import CampinityIntro from '../components/CampinityIntro.jsx'
+import PullToRefresh from '../components/PullToRefresh.jsx'
+import { connectivityMessage } from '../net/connectivity.js'
 import { consumeJustOnboardedFlag } from '../onboarding/campusIntroFlag.js'
 
 const feedTabs = [
@@ -36,6 +38,16 @@ const feedTabs = [
 ]
 
 const FEED_TIMEOUT_MS = 20000
+// Pull-to-refresh gives up (keeping what's on screen) well before the
+// spinner's own safety release (PTR_TIMEOUT_MS, 15 s).
+const REFRESH_TIMEOUT_MS = 12000
+const withTimeout = (promise, ms) => {
+  let timer
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('timeout'), { code: 'deadline-exceeded' })), ms) })
+  ]).finally(() => clearTimeout(timer))
+}
 
 export default function HomePage() {
   const navigate = useNavigate()
@@ -178,7 +190,8 @@ export default function HomePage() {
     posts: followingPosts,
     loading: followingLoading,
     error: followingError,
-    isFollowingAnyone
+    isFollowingAnyone,
+    refresh: refreshFollowing
   } = useFollowingFeed(auth.currentUser?.uid)
 
   const {
@@ -187,8 +200,28 @@ export default function HomePage() {
     error: forYouError,
     loadMore: loadMoreForYou,
     loadingMore: forYouLoadingMore,
-    hasMore: forYouHasMore
+    hasMore: forYouHasMore,
+    refresh: refreshForYou
   } = useForYouFeed(auth.currentUser?.uid, contentPreferences)
+
+  // Pull-to-refresh. Keeps everything on screen if it fails (the notice says
+  // why, truthfully: offline vs. Campinity unreachable) and never resets
+  // For You pagination. One refresh at a time is enforced by PullToRefresh.
+  const [refreshNotice, setRefreshNotice] = useState('')
+  const refreshHome = useCallback(async () => {
+    setRefreshNotice('')
+    const uid = auth.currentUser?.uid
+    const mainFeed = withTimeout(getFeedPosts(uid, 50, { fromServer: true }), REFRESH_TIMEOUT_MS).then((postsData) => {
+      const now = Date.now()
+      setPosts(postsData.filter((p) => !p.expiresAtMs || p.expiresAtMs > now))
+      setError('')
+    })
+    const activeFeed = withTimeout(activeTab === 'forYou' ? refreshForYou() : activeTab === 'following' ? refreshFollowing() : Promise.resolve(), REFRESH_TIMEOUT_MS)
+    setStoriesVersion((v) => v + 1) // stories reload in the background; the tray keeps its content until they arrive
+    const results = await Promise.allSettled([mainFeed, activeFeed])
+    const failed = results.find((r) => r.status === 'rejected')
+    if (failed) setRefreshNotice(connectivityMessage(failed.reason) || "Couldn't refresh right now. Your feed is still here — pull down to try again.")
+  }, [activeTab, refreshForYou, refreshFollowing])
 
   const forYouObserverRef = useRef(null)
 
@@ -370,7 +403,14 @@ export default function HomePage() {
     )}
     <div className="h-full lg:grid lg:gap-3 lg:[grid-template-columns:minmax(0,1fr)_minmax(260px,320px)] lg:overflow-hidden">
     <div className="h-full w-full max-w-[100vw] lg:max-w-none lg:overflow-y-auto lg:min-w-0 overflow-x-hidden">
+      <PullToRefresh onRefresh={refreshHome} label="Refreshing your feed">
       <div className="mx-auto max-w-[480px] lg:max-w-[760px] min-h-full lg:min-h-0 bg-white dark:bg-[#11131a] border-x border-gray-100 dark:border-white/10 lg:my-4 lg:rounded-2xl lg:border lg:shadow-[0_1px_3px_rgba(15,23,42,0.06)] dark:lg:shadow-none">
+        {refreshNotice && (
+          <div role="status" className="mx-4 lg:mx-6 mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200" data-testid="refresh-notice">
+            <span className="flex-1">{refreshNotice}</span>
+            <button type="button" onClick={() => setRefreshNotice('')} className="font-semibold underline underline-offset-2">Dismiss</button>
+          </div>
+        )}
         {showBanner && <CampusVerificationBanner onDismiss={dismissBanner} />}
         {showNotificationPrompt && (
           <NotificationPermissionBanner onAllow={allowNotifications} onDismiss={dismissNotificationPrompt} />
@@ -613,6 +653,7 @@ export default function HomePage() {
           )}
         </main>
       </div>
+      </PullToRefresh>
     </div>
     <DesktopRightRail
       communities={communities}

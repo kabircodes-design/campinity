@@ -1,4 +1,7 @@
 import { displayNameOf } from '../identity/identity.js'
+import EntityPhotoSheet from '../components/EntityPhotoSheet.jsx'
+import { useEntityPhotoStatus } from '../moderation/imageModeration.js'
+import { GroupAvatar } from '../components/EntityAvatar.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Camera, Check, Crown, LogOut, Pencil, Search, ShieldMinus, ShieldPlus, UserMinus, UserPlus, Users, X } from 'lucide-react'
@@ -128,23 +131,18 @@ export default function GroupInfoPage() {
     }
   }
 
-  const handleAvatarChange = async (event) => {
-    const raw = event.target.files?.[0]
-    event.target.value = ''
-    if (!raw || !isAdmin) return
-    const file = await cropImage(raw, 'avatar', { title: 'Adjust the group photo' })
-    if (!file) return
-    setError('')
-    setUploadingAvatar(true)
-    try {
-      const url = await uploadGroupAvatar(chatId, currentUid, file)
-      await updateGroupInfo(chatId, currentUid, { groupAvatar: url })
-      await loadChat()
-    } catch (err) {
-      setError(friendlyError(err, 'Could not update the group photo.'))
-    } finally {
-      setUploadingAvatar(false)
-    }
+  // Group photo: chosen, cropped and sent for manual Admin review in
+  // EntityPhotoSheet; the server sets it after approval.
+  const [photoSheetOpen, setPhotoSheetOpen] = useState(false)
+  const photoStatus = useEntityPhotoStatus('groupAvatar', chatId)
+  const approvedKey = photoStatus?.status === 'approved' ? String(photoStatus.submissionId || '') : ''
+  useEffect(() => {
+    if (approvedKey) loadChat()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload once per newly approved photo
+  }, [approvedKey])
+  const removeGroupPhoto = async () => {
+    await updateGroupInfo(chatId, currentUid, { groupAvatar: '' })
+    await loadChat()
   }
 
   const startEditingName = () => {
@@ -215,18 +213,12 @@ export default function GroupInfoPage() {
 
         <div className="flex flex-col items-center py-6">
           <div className="relative">
-            {chat.groupAvatar ? (
-              <PrivateMedia source={chat.groupAvatar} alt="" className="w-20 h-20 rounded-full object-cover" placeholder={<span className="block w-20 h-20 rounded-full bg-gray-100" />} fallback={<span className="block w-20 h-20 rounded-full bg-gray-100" />} />
-            ) : (
-              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center">
-                <Users className="w-8 h-8 text-white" />
-              </div>
-            )}
+            <GroupAvatar source={chat.groupAvatar} className="w-20 h-20" iconClassName="w-8 h-8" />
             {isAdmin && (
               <>
                 <button
                   type="button"
-                  onClick={() => avatarInputRef.current?.click()}
+                  onClick={() => setPhotoSheetOpen(true)}
                   disabled={uploadingAvatar}
                   aria-label="Change group photo"
                   className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-gray-900 text-white flex items-center justify-center border-2 border-white disabled:opacity-50"
@@ -237,7 +229,16 @@ export default function GroupInfoPage() {
                     <Camera className="w-3.5 h-3.5" />
                   )}
                 </button>
-                <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleAvatarChange} className="sr-only" />
+                <EntityPhotoSheet
+                  open={photoSheetOpen}
+                  onClose={() => setPhotoSheetOpen(false)}
+                  target="groupAvatar"
+                  entityId={chatId}
+                  entityKind="group"
+                  entityName={chat.groupName || ''}
+                  currentSource={chat.groupAvatar || ''}
+                  onRemove={removeGroupPhoto}
+                />
               </>
             )}
           </div>

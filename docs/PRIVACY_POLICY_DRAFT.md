@@ -70,7 +70,7 @@ Call audio and video do not pass through or get stored on Campinity's servers.
   - reviewing reports;
   - moderating content;
   - suspending accounts that break the Community Guidelines;
-  - reviewing every new profile photo and campus avatar by hand — a Campinity Admin approves or rejects it before it appears on your profile. No outside service is used for this.
+  - reviewing every new profile photo and campus avatar, and every new community, club and group picture, by hand — a Campinity Admin approves or rejects it before it appears. No outside service is used for this.
 - To send you service emails (email verification and password reset), sent by Firebase Authentication.
 - To fix problems and protect the service (service logs).
 
@@ -121,7 +121,7 @@ We may also disclose information if the law requires it, or to protect people's 
 - **Account and profile data:** kept while your account exists.
 - **Stories:** shown for 24 hours, then deleted (with their likes, views and media) 7 days later.
 - **Radar location:** deleted 1 hour after your last update.
-- **Profile photos sent for review:** an upload that is never submitted for review is deleted after 7 days; a rejected or withdrawn photo is deleted when that decision is made; an approved photo becomes your profile photo. A record of each review decision (including the reason for a rejection) is kept for the Campinity team. **[DECISION: retention period for photo-review records — currently no automatic deletion]**
+- **Profile photos and community, club and group pictures sent for review:** an upload that is never submitted for review is deleted after 7 days; a rejected or withdrawn photo is deleted when that decision is made; an approved photo becomes your profile photo. A record of each review decision (including the reason for a rejection) is kept for the Campinity team. **[DECISION: retention period for photo-review records — currently no automatic deletion]**
 - **Deleted posts, messages, listings and Lost & Found items:** their photos and files are deleted with them.
 - **Content removed by moderators:** a private copy (text and files) is kept for **180 days** as evidence for appeals, safety and legal requests, visible only to the Campinity team through an audited tool, then deleted automatically. A copy may be kept longer only when it is placed on a legal hold (for example, for an ongoing legal request); the hold is recorded and removed when no longer needed.
 - **Notifications:** kept until you delete them or your account. **[DECISION: an automatic retention period, e.g. 90 days — see `RETENTION_MATRIX.md`]**

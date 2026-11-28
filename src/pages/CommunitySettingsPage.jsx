@@ -10,6 +10,8 @@ import {
   uploadCommunityAsset
 } from '../firebase/communityService.js'
 import { useImageCropper } from '../media/useImageCropper.jsx'
+import EntityPhotoSheet from '../components/EntityPhotoSheet.jsx'
+import { CommunityAvatar } from '../components/EntityAvatar.jsx'
 
 const typeLabels = {
   official_club: 'Official Club',
@@ -60,6 +62,8 @@ export default function CommunitySettingsPage() {
 
   const [isUploadingCover, setIsUploadingCover] = useState(false)
   const [isUploadingIcon, setIsUploadingIcon] = useState(false)
+  // Profile picture: manual Admin review (EntityPhotoSheet), never saved from this form.
+  const [photoSheetOpen, setPhotoSheetOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -125,7 +129,9 @@ export default function CommunitySettingsPage() {
     setSaved(false)
 
     try {
-      const updates = { description: description.trim(), rules: rules.trim(), coverImage, icon }
+      // `icon` is not part of this form any more: it changes only through
+      // review (published by the server) or the explicit Remove action.
+      const updates = { description: description.trim(), rules: rules.trim(), coverImage }
       if (isOwner) {
         updates.name = name.trim()
         updates.type = type
@@ -229,22 +235,29 @@ export default function CommunitySettingsPage() {
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Logo</p>
             <button
               type="button"
-              onClick={() => iconInputRef.current?.click()}
+              onClick={() => setPhotoSheetOpen(true)}
+              aria-label="Change picture"
               disabled={isUploadingIcon}
               className="w-16 h-16 rounded-xl border border-dashed border-gray-200 bg-gray-50 flex items-center justify-center overflow-hidden hover:border-blue-200 transition-all duration-300"
             >
               {icon ? (
-                <img src={icon} alt="" className="w-full h-full object-cover" />
+                <CommunityAvatar src={icon} name={name} seed={communityId} className="w-full h-full" rounded="rounded-xl" />
               ) : (
                 <ImageIcon className="w-4 h-4 text-gray-400" />
               )}
             </button>
-            <input
-              ref={iconInputRef}
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              onChange={(event) => { const f = event.target.files?.[0]; event.target.value = ''; if (f) handleAssetUpload(f, 'icon') }}
+            <EntityPhotoSheet
+              open={photoSheetOpen}
+              onClose={() => setPhotoSheetOpen(false)}
+              target="communityIcon"
+              entityId={communityId}
+              entityKind={type === 'official_club' ? 'club' : 'community'}
+              entityName={name}
+              currentSource={icon}
+              onRemove={async () => {
+                await updateCommunityDetails(communityId, uid, { icon: '' })
+                setIcon('')
+              }}
             />
           </div>
 

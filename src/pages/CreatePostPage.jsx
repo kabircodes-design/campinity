@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { CommunityAvatar } from '../components/EntityAvatar.jsx'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { BarChart3, Clock, Eye, EyeOff, FileText, Image as ImageIcon, Plus, X } from 'lucide-react'
 import Avatar from '../components/Avatar.jsx'
@@ -642,12 +643,8 @@ export default function CreatePostPage() {
           <div className="flex-1 min-w-0 space-y-5">
           {lockedCommunity && (
             <div className="flex items-center gap-2.5 rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-2.5">
-              <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center overflow-hidden flex-shrink-0">
-                {lockedCommunity.icon ? (
-                  <img src={lockedCommunity.icon} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <span className="text-white text-xs font-bold">{lockedCommunity.name?.[0]?.toUpperCase() || 'C'}</span>
-                )}
+              <div className="w-8 h-8 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
+                <CommunityAvatar src={lockedCommunity.icon} name={lockedCommunity.name} seed={lockedCommunity.id} className="w-full h-full" rounded="rounded-lg" textClassName="text-xs" />
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-blue-500 uppercase tracking-wide">Posting in</p>

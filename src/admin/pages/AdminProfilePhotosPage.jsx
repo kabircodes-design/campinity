@@ -23,7 +23,13 @@ const TABS = [
   ['cancelled', 'Cancelled']
 ]
 const TONE = { pending: 'amber', approved: 'emerald', rejected: 'rose', cancelled: 'gray' }
-const TARGET_LABEL = { photo: 'Profile photo', campusAvatar: 'Campus avatar (from a selfie)' }
+const TARGET_LABEL = { photo: 'Profile photo', campusAvatar: 'Campus avatar (from a selfie)', communityIcon: 'Community picture', groupAvatar: 'Group photo' }
+// Community / Club / Group pictures: which kind of entity it is, unmistakably.
+const ENTITY_LABEL = { community: 'Community', club: 'Club', group: 'Group' }
+const ENTITY_TONE = { community: 'blue', club: 'purple', group: 'emerald' }
+const CANCEL_LABEL = { replaced: 'Replaced by a newer photo', 'entity-deleted': 'The community or group was deleted', 'submitter-not-manager': 'The submitter is no longer a manager' }
+export const submissionTitle = (it) => (it.entity ? `${ENTITY_LABEL[it.entity.kind] || 'Entity'} picture` : TARGET_LABEL[it.target] || 'Photo')
+const handleOf = (u) => (u.username ? ` (@${u.username})` : '')
 
 // Only the newest request may update a list (fast tab switches).
 function useLatestRequest() {
@@ -95,9 +101,21 @@ export default function AdminProfilePhotosPage() {
               className="w-full text-left rounded-xl border border-gray-100 bg-white p-4 hover:border-gray-200 transition-all duration-200">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-gray-900">{it.submitter.displayName || 'Unnamed user'}</p>
-                  <p className="text-xs text-gray-400">{it.submitter.username ? `@${it.submitter.username}` : it.uid}{it.submitter.college ? ` · ${it.submitter.college}` : ''}</p>
-                  <p className="mt-1 text-xs text-gray-500">{TARGET_LABEL[it.target] || it.target} · submitted {fmtRelative(it.createdAtMs)}</p>
+                  {it.entity ? (
+                    <>
+                      <p className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                        <span data-testid="photo-entity-kind"><Badge tone={ENTITY_TONE[it.entity.kind] || 'gray'}>{ENTITY_LABEL[it.entity.kind] || it.entity.kind}</Badge></span>
+                        <span className="truncate">{it.entity.name || (it.entity.exists ? 'Unnamed' : 'Deleted')}</span>
+                      </p>
+                      <p className="text-xs text-gray-400">Submitted by {it.submitter.displayName || 'Unnamed user'}{handleOf(it.submitter)}</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-sm font-semibold text-gray-900">{it.submitter.displayName || 'Unnamed user'}</p>
+                      <p className="text-xs text-gray-400">{it.submitter.username ? `@${it.submitter.username}` : it.uid}{it.submitter.college ? ` · ${it.submitter.college}` : ''}</p>
+                    </>
+                  )}
+                  <p className="mt-1 text-xs text-gray-500">{submissionTitle(it)} · submitted {fmtRelative(it.createdAtMs)}</p>
                 </div>
                 <Badge tone={TONE[it.status] || 'gray'}>{it.status}</Badge>
               </div>
@@ -154,7 +172,7 @@ function ReviewDrawer({ sessionToken, item, onClose, onDecided, onError }) {
 
   const pending = item.status === 'pending'
   return (
-    <Drawer open title={TARGET_LABEL[item.target] || 'Photo'} onClose={onClose}>
+    <Drawer open title={submissionTitle(item)} onClose={onClose}>
       <div className="aspect-square w-full max-w-[320px] mx-auto rounded-2xl bg-gray-100 overflow-hidden flex items-center justify-center">
         {preview.loading ? <Skeleton className="w-full h-full" /> : preview.url ? (
           <img src={preview.url} alt="Submitted photo" className="w-full h-full object-cover" />
@@ -164,14 +182,23 @@ function ReviewDrawer({ sessionToken, item, onClose, onDecided, onError }) {
       </div>
       <div className="mt-5">
         <KeyValue items={[
-          ['Student', `${item.submitter.displayName || '—'}${item.submitter.username ? ` (@${item.submitter.username})` : ''}`],
+          ...(item.entity
+            ? [
+                ['Type', ENTITY_LABEL[item.entity.kind] || item.entity.kind],
+                [ENTITY_LABEL[item.entity.kind] || 'Name', `${item.entity.name || '—'}${item.entity.handle ? ` (@${item.entity.handle})` : ''}${item.entity.exists ? '' : ' — deleted'}`],
+                ['Visibility', item.entity.privacy === 'private' ? 'Private (members only)' : 'Public'],
+                ['Members', String(item.entity.membersCount ?? '—')],
+                ['Current picture', item.entity.hasCurrentPicture ? 'Yes — it stays until this one is approved' : 'None (default avatar)'],
+                ['Submitted by', `${item.submitter.displayName || '—'}${handleOf(item.submitter)}`]
+              ]
+            : [['Student', `${item.submitter.displayName || '—'}${handleOf(item.submitter)}`]]),
           ['College', item.submitter.college || '—'],
           ['Campus verified', item.submitter.verifiedCampus ? 'Yes' : 'No'],
           ['Account status', item.submitter.moderationStatus || 'active'],
           ['Submitted', fmtDateTime(item.createdAtMs)],
           ['Status', item.status],
           ...(item.rejectionReason ? [['Rejection reason', item.rejectionReason]] : []),
-          ...(item.cancelReason ? [['Cancelled', item.cancelReason === 'replaced' ? 'Replaced by a newer photo' : 'By the student']] : [])
+          ...(item.cancelReason ? [['Cancelled', CANCEL_LABEL[item.cancelReason] || (item.entity ? 'Withdrawn by a manager' : 'By the student')]] : [])
         ]} />
       </div>
       {pending && (

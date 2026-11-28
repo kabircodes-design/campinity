@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CommunityAvatar } from '../components/EntityAvatar.jsx'
 import { useNavigate, useParams } from 'react-router-dom'
 import { friendlyError } from '../utils/friendlyError.js'
 import {
@@ -16,6 +17,7 @@ import {
 import Avatar from '../components/Avatar.jsx'
 import PostCard from '../components/PostCard.jsx'
 import CommunityCoverEditor from '../components/CommunityCoverEditor.jsx'
+import EntityPhotoSheet from '../components/EntityPhotoSheet.jsx'
 import CommunityMemberRow from '../components/community/CommunityMemberRow.jsx'
 import CommunitySectionNav from '../components/community/CommunitySectionNav.jsx'
 import CommunityRightRail from '../components/community/CommunityRightRail.jsx'
@@ -47,7 +49,8 @@ import {
   requestToJoin,
   setCommunityMuted,
   subscribeToCommunity,
-  transferOwnership
+  transferOwnership,
+  updateCommunityDetails
 } from '../firebase/communityService.js'
 import {
   createCommunityAnnouncementNotifications,
@@ -675,16 +678,12 @@ export default function CommunityDetailPage() {
         <div className="px-4 lg:px-6 pb-4">
           <div className="-mt-8 lg:-mt-9 flex items-start lg:items-end gap-3">
             <div className="relative w-16 h-16 lg:w-20 lg:h-20 rounded-2xl bg-white border-4 border-white shadow-sm flex items-center justify-center overflow-hidden flex-shrink-0">
-              {community.icon ? (
-                <img src={community.icon} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <Users className="w-7 h-7 lg:w-9 lg:h-9 text-blue-600" strokeWidth={1.7} />
-              )}
+              <CommunityAvatar src={community.icon} name={community.name} seed={community.id} className="w-full h-full" rounded="rounded-xl" textClassName="text-lg lg:text-2xl" />
               {isAdmin && (
                 <button
                   type="button"
                   onClick={() => setAssetEditor('icon')}
-                  aria-label="Change community icon"
+                  aria-label="Change community picture"
                   className="absolute inset-0 bg-black/0 hover:bg-black/40 flex items-center justify-center opacity-0 hover:opacity-100 transition-all duration-200"
                 >
                   <span className="text-white text-[10px] font-semibold">Edit</span>
@@ -1218,7 +1217,22 @@ export default function CommunityDetailPage() {
         </aside>
       </div>
 
-      {isAdmin && assetEditor && (
+      {isAdmin && assetEditor === 'icon' && (
+        <EntityPhotoSheet
+          open
+          onClose={() => setAssetEditor(null)}
+          target="communityIcon"
+          entityId={communityId}
+          entityKind={community?.type === 'official_club' ? 'club' : 'community'}
+          entityName={community?.name || ''}
+          currentSource={community?.icon || ''}
+          onRemove={async () => {
+            await updateCommunityDetails(communityId, auth.currentUser?.uid, { icon: '' })
+            setCommunity((prev) => (prev ? { ...prev, icon: '' } : prev))
+          }}
+        />
+      )}
+      {isAdmin && assetEditor === 'cover' && (
         <CommunityCoverEditor
           open={!!assetEditor}
           onClose={() => setAssetEditor(null)}

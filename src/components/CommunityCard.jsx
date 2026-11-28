@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CommunityAvatar } from './EntityAvatar.jsx'
 import { useNavigate } from 'react-router-dom'
 import { Check, Clock, Crown, Lock, Plus, Sparkles, Users } from 'lucide-react'
 import { auth } from '../firebase/firebase.js'
@@ -98,8 +99,6 @@ export default function CommunityCard({ community, membershipState = null, onSta
     action: handleAction
   }
 
-  const image = community.icon || community.coverImage
-
   return (
     <div
       role="link"
@@ -116,12 +115,8 @@ export default function CommunityCard({ community, membershipState = null, onSta
       className="w-full min-w-0 flex flex-col text-left rounded-2xl border border-gray-100 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:border-gray-200 hover:shadow-[0_4px_16px_rgba(15,23,42,0.06)] active:scale-[0.99] transition-all duration-200 cursor-pointer p-3.5"
     >
       <div className="flex items-center gap-3 min-w-0">
-        <div className="w-14 h-14 rounded-2xl flex-shrink-0 overflow-hidden bg-blue-600 flex items-center justify-center ring-1 ring-black/5">
-          {image ? (
-            <img src={image} alt="" loading="lazy" className="w-full h-full object-cover" />
-          ) : (
-            <span className="text-white text-base font-bold">{getInitials(community.name) || <Users className="w-5 h-5" />}</span>
-          )}
+        <div className="w-14 h-14 rounded-2xl flex-shrink-0 overflow-hidden flex items-center justify-center ring-1 ring-black/5">
+          <CommunityAvatar src={community.icon} name={community.name} seed={community.id} className="w-full h-full" rounded="rounded-2xl" textClassName="text-base" />
         </div>
 
         <div className="min-w-0 flex-1">

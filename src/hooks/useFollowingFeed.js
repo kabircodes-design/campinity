@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore'
 import { db } from '../firebase/firebase.js'
-import { subscribeToEnrichedPostsQuery } from './postFeedShared.js'
+import { fetchEnrichedPostsPage, subscribeToEnrichedPostsQuery } from './postFeedShared.js'
 
 const IN_QUERY_CHUNK_SIZE = 30 // Firestore's `in` operator max array size
 
@@ -122,5 +122,26 @@ export function useFollowingFeed(uid) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- compared by value below, not by reference, to avoid rebuilding listeners on every unrelated re-render
   }, [JSON.stringify(followingIds)])
 
-  return { posts, loading, error, isFollowingAnyone: (followingIds?.length ?? 0) > 0 }
+  /**
+   * Pull-to-refresh: re-reads the followed accounts' posts from the server
+   * (same queries as the live listeners). Rejects on failure — the caller
+   * keeps what's on screen.
+   */
+  const refresh = useCallback(async () => {
+    if (!followingIds || followingIds.length === 0) return
+    const chunks = []
+    for (let i = 0; i < followingIds.length; i += IN_QUERY_CHUNK_SIZE) chunks.push(followingIds.slice(i, i + IN_QUERY_CHUNK_SIZE))
+    const pages = await Promise.all(
+      chunks.map((chunk) =>
+        fetchEnrichedPostsPage(query(collection(db, 'posts'), where('userId', 'in', chunk), where('visibility', '==', 'public'), orderBy('createdAt', 'desc')), uid, { fromServer: true })
+      )
+    )
+    const merged = pages.flatMap((p) => p.posts).sort((a, b) => (b._createdAtMs || 0) - (a._createdAtMs || 0))
+    setPosts(merged)
+    setError('')
+    setLoading(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- compared by value, like the listeners above
+  }, [uid, JSON.stringify(followingIds)])
+
+  return { posts, loading, error, isFollowingAnyone: (followingIds?.length ?? 0) > 0, refresh }
 }

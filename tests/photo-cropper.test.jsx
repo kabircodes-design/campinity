@@ -284,7 +284,9 @@ describe('every photo-slot flow uses the shared cropper with the right frame', (
     ['pages/CommunitySettingsPage.jsx', /cropImage\(rawFile, kind === 'cover' \? 'cover' : 'avatar'/],
     ['avatar/CampusAvatarFlow.jsx', /cropImage\(new File\(\[blob\], 'selfie\.jpg'[\s\S]*cropImage\(raw, 'avatar'/],
     ['auth/pages/CreateProfilePage.jsx', /cropImage\(raw, 'avatar'\)/],
-    ['messaging/GroupInfoPage.jsx', /cropImage\(raw, 'avatar'/],
+    // Group photo and Community/Club picture: the shared EntityPhotoSheet (square avatar frame)
+    ['messaging/GroupInfoPage.jsx', /<EntityPhotoSheet[\s\S]*target="groupAvatar"/],
+    ['components/EntityPhotoSheet.jsx', /cropImage\(raw, 'avatar'/],
     ['marketplace/BrandApplyPage.jsx', /kind === 'logo' \? await cropImage\(picked, 'avatar'/]
   ])('%s', (file, re) => {
     expect(read(file)).toMatch(re)

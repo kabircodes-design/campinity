@@ -1,4 +1,4 @@
-import { getDocs, onSnapshot } from 'firebase/firestore'
+import { getDocs, getDocsFromServer, onSnapshot } from 'firebase/firestore'
 import { getAvatarColor, getInitials, formatTimeAgo } from '../firebase/postService.js'
 import { enrichWithAuthors } from './useAuthorEnrichment.js'
 import { getProfileIdentityImage } from '../avatar/profileIdentity.js'
@@ -152,8 +152,10 @@ export function subscribeToEnrichedPostsQuery(postsQuery, currentUid, onUpdate, 
  * live-subscribed post are visually and structurally identical, never
  * two different code paths a user could notice diverge.
  */
-export async function fetchEnrichedPostsPage(postsQuery, currentUid) {
-  const snap = await getDocs(postsQuery)
+// fromServer: pull-to-refresh must reach the server (getDocs may quietly fall
+// back to the offline cache, which would report a failed refresh as success).
+export async function fetchEnrichedPostsPage(postsQuery, currentUid, { fromServer = false } = {}) {
+  const snap = await (fromServer ? getDocsFromServer(postsQuery) : getDocs(postsQuery))
   // Same community-post exclusion as subscribeToEnrichedPostsQuery above — kept in sync deliberately.
   const rawDocs = snap.docs.filter((d) => !d.data().communityId).map((d) => ({ id: d.id, ...d.data() }))
   const lastRawDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null

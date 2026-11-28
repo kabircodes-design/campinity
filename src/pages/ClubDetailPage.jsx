@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { CommunityAvatar } from '../components/EntityAvatar.jsx'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Check, Clock, Lock, MoreHorizontal, Send, Users } from 'lucide-react'
 import Avatar from '../components/Avatar.jsx'
@@ -223,8 +224,8 @@ export default function ClubDetailPage() {
           <ArrowLeft className="w-5 h-5" />
         </button>
 
-        <div className="w-9 h-9 rounded-xl overflow-hidden flex-shrink-0 bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center">
-          {club.icon ? <img src={club.icon} alt="" className="w-full h-full object-cover" /> : <Users className="w-4 h-4 text-white" />}
+        <div className="w-9 h-9 rounded-xl overflow-hidden flex-shrink-0 flex items-center justify-center">
+          <CommunityAvatar src={club.icon} name={club.name} seed={club.id} className="w-full h-full" rounded="rounded-xl" textClassName="text-xs" />
         </div>
 
         <div className="min-w-0 flex-1">
