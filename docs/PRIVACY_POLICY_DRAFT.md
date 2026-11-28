@@ -70,7 +70,7 @@ Call audio and video do not pass through or get stored on Campinity's servers.
   - reviewing reports;
   - moderating content;
   - suspending accounts that break the Community Guidelines;
-  - checking profile photos for unsafe content (see section 5).
+  - reviewing every new profile photo and campus avatar by hand — a Campinity Admin approves or rejects it before it appears on your profile. No outside service is used for this.
 - To send you service emails (email verification and password reset), sent by Firebase Authentication.
 - To fix problems and protect the service (service logs).
 
@@ -112,7 +112,6 @@ We share information only with providers that run Campinity for us:
 | **Vercel** | Hosts the Campinity website | Standard web request data (IP address, browser, requested page) |
 | **Google Fonts** | Serves the website's fonts | Your browser requests fonts from Google's servers (IP address, browser) |
 | **Google STUN servers** | Help call participants connect | IP address (see 3.3) |
-| **OpenAI** | Automated safety check of profile photos uploaded by users who are not yet campus-verified | The photo itself (sent directly, not as a link). **[DECISION/CHECK: keep or remove this check; it has not been verified end-to-end in production.]** |
 | **Google reCAPTCHA Enterprise / Play Integrity** (only once App Check is turned on) | Checks that requests come from the genuine Campinity app | Device and browser signals as described in Google's terms. **[DECISION: only if App Check is enabled — see `APP_CHECK_ROLLOUT.md`]** |
 
 We may also disclose information if the law requires it, or to protect people's safety.
@@ -122,7 +121,7 @@ We may also disclose information if the law requires it, or to protect people's 
 - **Account and profile data:** kept while your account exists.
 - **Stories:** shown for 24 hours, then deleted (with their likes, views and media) 7 days later.
 - **Radar location:** deleted 1 hour after your last update.
-- **Photos that failed the automatic safety check (quarantine):** deleted after 7 days.
+- **Profile photos sent for review:** an upload that is never submitted for review is deleted after 7 days; a rejected or withdrawn photo is deleted when that decision is made; an approved photo becomes your profile photo. A record of each review decision (including the reason for a rejection) is kept for the Campinity team. **[DECISION: retention period for photo-review records — currently no automatic deletion]**
 - **Deleted posts, messages, listings and Lost & Found items:** their photos and files are deleted with them.
 - **Content removed by moderators:** a private copy (text and files) is kept for **180 days** as evidence for appeals, safety and legal requests, visible only to the Campinity team through an audited tool, then deleted automatically. A copy may be kept longer only when it is placed on a legal hold (for example, for an ongoing legal request); the hold is recorded and removed when no longer needed.
 - **Notifications:** kept until you delete them or your account. **[DECISION: an automatic retention period, e.g. 90 days — see `RETENTION_MATRIX.md`]**
