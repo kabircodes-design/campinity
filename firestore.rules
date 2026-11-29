@@ -217,6 +217,24 @@ service cloud.firestore {
     // by this change. The pre-existing followersCount/followingCount
     // carve-out (any signed-in user, for follow/unfollow side effects)
     // is untouched — it never touched verifiedCampus and still doesn't.
+
+    // Phase 2E (F16): "who has added ME as a close friend" — the collection-
+    // group query in profileService.getCloseFriendsOfMe. Without a recursive
+    // match, Firestore refused that query outright (permission-denied on
+    // both branches), so close-friends stories never reached anyone.
+    //  - READ ONLY, and only entries that name the caller (uid == caller).
+    //    A query must carry where('uid', '==', <caller>) to be allowed; a
+    //    query for anyone else, or without the filter, is refused.
+    //  - Grants nothing new for single-document reads: the nested rule below
+    //    already lets the named friend read that one document.
+    //  - All writes stay with the nested owner-only rule.
+    //  - Blocks can't be checked here (a query rule must be provable from the
+    //    query alone); instead onBlockCreatedCloseFriends removes the blocked
+    //    user from the blocker's list, and the story rules re-check blocks.
+    match /{path=**}/closeFriends/{friendUid} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
     match /users/{uid} {
       allow read: if isSignedIn();
       // Create gets the same username/email guarantees as update, otherwise a
@@ -398,7 +416,13 @@ service cloud.firestore {
       // visibility, it's the minimum needed for the feature to work).
       match /closeFriends/{friendUid} {
         allow read: if isOwner(uid) || (isSignedIn() && resource.data.uid == request.auth.uid);
-        allow create, delete: if isOwner(uid);
+        // Phase 2E (F16): the entry must name the friend its id says — the
+        // collection-group query above trusts the uid field. Shape as written
+        // by profileService.addCloseFriend: { uid, addedAt }.
+        allow create: if isOwner(uid) && friendUid != uid &&
+          request.resource.data.uid == friendUid &&
+          request.resource.data.keys().hasOnly(['uid', 'addedAt']);
+        allow delete: if isOwner(uid);
         allow update: if false;
       }
       match /mutedUsers/{mutedUid} {
@@ -1377,6 +1401,10 @@ service cloud.firestore {
         request.resource.data.communityId == resource.data.communityId &&
         request.resource.data.get('role', 'member') in ['member', 'moderator', 'admin', 'owner'] &&
         (request.resource.data.get('role', 'member') != 'owner' || resource.data.get('role', 'member') == 'owner' ||
+          get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.ownerId == request.auth.uid) &&
+        // Phase 2E (S2): the owner's own membership doc is the owner's alone —
+        // an admin could previously demote the owner's role to 'member'.
+        (resource.data.get('role', 'member') != 'owner' ||
           get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.ownerId == request.auth.uid);
     }
     match /communityMembers/{memberId} {
@@ -1394,7 +1422,10 @@ service cloud.firestore {
       allow delete: if isSignedIn() && (
         resource.data.uid == request.auth.uid ||
         get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.ownerId == request.auth.uid ||
-        request.auth.uid in get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.admins
+        // Phase 2E (S2): admins can remove members, but not the owner.
+        (request.auth.uid in get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.admins &&
+          resource.data.get('role', 'member') != 'owner' &&
+          resource.data.uid != get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.ownerId)
       );
     }
 
@@ -1908,7 +1939,12 @@ service cloud.firestore {
     // Server-only (gamification.js) — the deterministic entry id per event is
     // what makes awards idempotent.
     match /xpLog/{uid}/entries/{entryId} {
-      allow read: if isSignedIn();
+      // Phase 2E (S1): owner-only. Entries (and their ids / dedupeKey) embed
+      // chat and message ids, followed users, saved/liked posts and joined
+      // communities with timestamps: readable by everyone, they leaked a
+      // user's private activity. Every client read is for the signed-in
+      // user's own log; public totals live in userProgress.
+      allow read: if isOwner(uid);
       allow create: if false;
       allow update, delete: if false;
     }

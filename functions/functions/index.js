@@ -165,164 +165,12 @@ exports.checkAdminStatus = onAdminCall({ region: 'us-central1' }, async (request
   }
 })
 
-/**
- * Admin passcode system — a second, independent factor on top of
- * platformAdmins/{uid}, per explicit instruction: "the passcode is
- * the ADMIN PANEL LOCK, it is NOT a replacement for Firebase
- * authorization." Both functions below independently re-verify
- * platformAdmins/{uid} themselves — they never trust that the client
- * already passed ProtectedRoute's stage="admin" check, since a Cloud
- * Function must never assume a client-side guard was actually
- * enforced.
- *
- * Storage: adminConfig/passcode, a single Firestore document locked
- * to `allow read, write: if false` for every client (same pattern as
- * platformAdmins) — readable/writable only via these two functions'
- * Admin SDK access, which bypasses Firestore rules. The passcode
- * itself is never stored in plaintext: salted + hashed with Node's
- * built-in crypto.scryptSync, no new npm dependency needed, matching
- * "do not overengineer this."
- *
- * Session model, matching the explicit clarification exactly: no
- * server-side session token/expiry system at all. verifyAdminPasscode
- * simply returns { ok: true } on a correct passcode; the client keeps
- * an in-memory-only "unlocked" flag for the lifetime of that page
- * load (see useAdminSession.js) — never localStorage/sessionStorage,
- * so a refresh or new visit always re-locks, exactly as specified
- * ("do NOT automatically unlock because the browser previously
- * visited").
- */
-
-const PASSCODE_DOC_PATH = ['adminConfig', 'passcode']
-
-async function requirePlatformAdmin(uid) {
-  const snap = await db().collection('platformAdmins').doc(uid).get()
-  if (!snap.exists) {
-    throw new HttpsError('permission-denied', 'Admin authorization required.')
-  }
-}
-
-function hashPasscode(passcode, salt) {
-  // scryptSync is part of Node's built-in crypto module — no new
-  // dependency. 64-byte derived key is generous for a passcode
-  // (bcrypt/scrypt-class strength), not the bare minimum.
-  const crypto = require('crypto')
-  return crypto.scryptSync(passcode, salt, 64).toString('hex')
-}
-
-/**
- * setAdminPasscode — creates the passcode the FIRST time (when no
- * adminConfig/passcode document exists yet), or resets it if one
- * already exists AND the caller is a platformAdmin (so an existing
- * admin can rotate the passcode later; this is not exposed in the
- * V1 UI per "keep it simple," but the function itself supports it
- * safely since it's already gated by requirePlatformAdmin either way).
- */
-exports.setAdminPasscode = onAdminCall({ region: 'us-central1' }, async (request) => {
-  const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-  await requirePlatformAdmin(uid)
-
-  const { passcode } = request.data || {}
-  if (!passcode || typeof passcode !== 'string' || passcode.length < 6) {
-    throw new HttpsError('invalid-argument', 'Passcode must be at least 6 characters.')
-  }
-
-  try {
-    const crypto = require('crypto')
-    const salt = crypto.randomBytes(16).toString('hex')
-    const hash = hashPasscode(passcode, salt)
-
-    await db().collection(PASSCODE_DOC_PATH[0]).doc(PASSCODE_DOC_PATH[1]).set({
-      hash,
-      salt,
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: uid
-    })
-
-    return { ok: true }
-  } catch (err) {
-    console.error('[setAdminPasscode] unexpected error', { uid, message: err?.message, code: err?.code })
-    throw new HttpsError('internal', 'Could not save the passcode. Please try again.')
-  }
-})
-
-/**
- * checkAdminPasscodeExists — lets the client know whether to show the
- * first-time "Set up your admin passcode" screen or the normal
- * "Enter your admin passcode" lock screen, without ever revealing
- * anything about the passcode itself.
- */
-exports.checkAdminPasscodeExists = onAdminCall({ region: 'us-central1' }, async (request) => {
-  const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-  await requirePlatformAdmin(uid)
-
-  try {
-    const snap = await db().collection(PASSCODE_DOC_PATH[0]).doc(PASSCODE_DOC_PATH[1]).get()
-    return { exists: snap.exists }
-  } catch (err) {
-    console.error('[checkAdminPasscodeExists] unexpected error', { uid, message: err?.message, code: err?.code })
-    // Fail toward showing the lock screen (exists: true) rather than
-    // the setup screen — if this check itself is broken, offering a
-    // fresh passcode-creation screen would silently let anyone who
-    // reaches this point overwrite a real, working passcode without
-    // ever proving they knew the old one.
-    return { exists: true }
-  }
-})
-
-/**
- * verifyAdminPasscode — the actual unlock check. No rate-limiting
- * state machine (per "add reasonable brute-force protection... if it
- * can be implemented without making the system unnecessarily
- * complex" — a full attempt-counter/lockout system was judged to
- * cross that line for a V1 that's already gated behind a real
- * Firebase-authenticated platformAdmin account; the passcode is a
- * second factor for an already-authorized identity, not a public
- * login form). Cloud Functions' own per-user invocation limits and
- * the fact this is unreachable without already being a signed-in
- * platformAdmin provide meaningful practical friction without adding
- * new moving parts.
- */
-exports.verifyAdminPasscode = onAdminCall({ region: 'us-central1' }, async (request) => {
-  const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-  await requirePlatformAdmin(uid)
-
-  const { passcode } = request.data || {}
-  if (!passcode || typeof passcode !== 'string') {
-    throw new HttpsError('invalid-argument', 'Missing passcode.')
-  }
-
-  try {
-    const snap = await db().collection(PASSCODE_DOC_PATH[0]).doc(PASSCODE_DOC_PATH[1]).get()
-    if (!snap.exists) {
-      throw new HttpsError('failed-precondition', 'No passcode has been set up yet.')
-    }
-    const { hash, salt } = snap.data()
-    const attemptHash = hashPasscode(passcode, salt)
-
-    // Constant-time comparison — avoids leaking timing information
-    // about how many leading characters matched.
-    const crypto = require('crypto')
-    const a = Buffer.from(hash, 'hex')
-    const b = Buffer.from(attemptHash, 'hex')
-    const match = a.length === b.length && crypto.timingSafeEqual(a, b)
-
-    return { ok: match }
-  } catch (err) {
-    if (err instanceof HttpsError) throw err
-    console.error('[verifyAdminPasscode] unexpected error', { uid, message: err?.message, code: err?.code })
-    throw new HttpsError('internal', 'Could not verify the passcode. Please try again.')
-  }
-})
+// Phase 2E (F11): the legacy admin PASSCODE endpoints (setAdminPasscode,
+// checkAdminPasscodeExists, verifyAdminPasscode; adminConfig/passcode) were
+// removed. No client called them, and the device-bound admin login never used
+// them; setAdminPasscode let any platform admin overwrite the passcode. They
+// are still deployed in production from `main` until deleted after this
+// release's deploy (scripts/release/preflight.mjs prints the delete command).
 
 /**
  * =====================================================================
@@ -451,6 +299,9 @@ exports.setAdminPassword = onAdminCall({ region: 'us-central1' }, async (request
     if (existing.exists) {
       throw new HttpsError('failed-precondition', 'An admin password is already set.')
     }
+    // Phase 2E: the write below is create-only, so two simultaneous
+    // first-time setups can't both succeed (the loser gets the same
+    // "already set" answer instead of silently overwriting).
 
     const crypto = require('crypto')
     const salt = crypto.randomBytes(16).toString('hex')
@@ -458,12 +309,17 @@ exports.setAdminPassword = onAdminCall({ region: 'us-central1' }, async (request
     console.log('[setAdminPassword][6] password hash completed')
 
     console.log('[setAdminPassword][7] Firestore write started')
-    await adminConfigDoc().set({
-      hash,
-      salt,
-      createdAt: FieldValue.serverTimestamp(),
-      createdByUid: uid
-    })
+    try {
+      await adminConfigDoc().create({
+        hash,
+        salt,
+        createdAt: FieldValue.serverTimestamp(),
+        createdByUid: uid
+      })
+    } catch (err) {
+      if (err && (err.code === 6 || /ALREADY_EXISTS/i.test(String(err.message)))) throw new HttpsError('failed-precondition', 'An admin password is already set.')
+      throw err
+    }
     console.log('[setAdminPassword][8] Firestore write completed')
 
     console.log('[setAdminPassword][9] returning success')
@@ -1804,6 +1660,15 @@ exports.adminUnregisterPushDevice = onAdminCall({ region: 'us-central1' }, callA
 // disabled, so a phone never receives a previous account's notifications.
 // Needs the devices.fcmToken collection-group index (firestore.indexes.json).
 let deviceOwnershipInstance = null
+// Phase 2E (F16): a block removes the blocked user from the blocker's
+// close-friends list, so the "who added me" query can't reveal list
+// membership after a block (blockEffects.js).
+let blockEffectsInstance = null
+exports.onBlockCreatedCloseFriends = onDocumentCreated({ document: 'users/{uid}/blockedUsers/{blockedUid}', region: 'us-central1', retry: true }, (event) => {
+  if (!blockEffectsInstance) blockEffectsInstance = require('./blockEffects.js').makeBlockEffects({ db: db() })
+  return blockEffectsInstance.onBlockCreated({ params: event.params })
+})
+
 exports.onDeviceTokenWritten = onDocumentWritten({ document: 'users/{uid}/devices/{deviceId}', region: 'us-central1', retry: true }, async (event) => {
   if (!deviceOwnershipInstance) {
     const { makeDeviceOwnership } = require('./deviceOwnership.js')

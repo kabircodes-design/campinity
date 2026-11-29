@@ -6,6 +6,12 @@ apply plugin: 'com.android.application'
 // a gitignored admin-app/android/keystore.properties. Debug builds need nothing.
 // docs/ANDROID_RELEASE_SIGNING.md
 
+// Every Play upload (private testing track) needs a higher versionCode:
+// pass -PcampinityAdminVersionCode=N (and -PcampinityAdminVersionName=x.y.z).
+// Defaults keep today's values (1 / "1.0"), so debug builds are unchanged.
+def campinityAdminVersionCode = (project.findProperty('campinityAdminVersionCode') ?: '1') as Integer
+def campinityAdminVersionName = (project.findProperty('campinityAdminVersionName') ?: '1.0') as String
+
 android {
     namespace = "com.campinity.admin"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -13,8 +19,8 @@ android {
         applicationId "com.campinity.admin"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode campinityAdminVersionCode
+        versionName campinityAdminVersionName
         resValue 'string', 'app_name', 'CAMPINITY ADMIN'
         resValue 'string', 'title_activity_main', 'CAMPINITY ADMIN'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

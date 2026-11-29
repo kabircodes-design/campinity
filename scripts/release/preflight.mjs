@@ -62,6 +62,21 @@ export function functionsDeployPlan(indexSource, opts = {}) {
   }
 }
 
+/**
+ * Functions on `main` (the code production runs today — confirm with the
+ * read-only `firebase functions:list`) that this release no longer exports.
+ * They stay deployed until deleted: a deploy with `--only functions:<names>`
+ * never removes anything. Derived from the code, never hand-maintained.
+ */
+export function obsoleteFunctions(mainIndexSource, branchIndexSource) {
+  const now = new Set(exportedFunctions(branchIndexSource))
+  const gone = exportedFunctions(mainIndexSource).filter((n) => !now.has(n)).sort()
+  return {
+    names: gone,
+    command: gone.length ? `firebase functions:delete ${gone.join(' ')} --region us-central1 --project campinity-app` : null
+  }
+}
+
 /** Parses KEY=VALUE env text → { KEY: value }, ignoring comments. */
 export function parseEnv(text) {
   const out = {}
@@ -94,13 +109,15 @@ export function isInside(file, root) {
 export const REQUIRED_INDEXES = Object.freeze([
   ['profilePhotoSubmissions', ['status', 'createdAt'], 'COLLECTION'], // Admin photo-review queue
   ['announcements', ['collegeId', 'createdAt'], 'COLLECTION'], // announcementService.getActiveAnnouncements (F3)
-  ['communities', ['collegeId', 'membersCount'], 'COLLECTION'] // communityService.getCollegeCommunities (F3)
+  ['communities', ['collegeId', 'membersCount'], 'COLLECTION'], // communityService.getCollegeCommunities (F3)
+  ['stories', ['userId', 'visibility', 'expiresAt'], 'COLLECTION'], // storyService close-friends stories (F16)
+  ['moderationEvidence', ['targetType', 'createdAtMs'], 'COLLECTION'] // adminListEvidence with a type filter (F4)
 ])
 /** Collection-group single-field indexes the code needs: [collectionGroup, fieldPath]. */
 export const REQUIRED_FIELD_OVERRIDES = Object.freeze([
   ['devices', 'fcmToken'], // deviceOwnership.js
   ['comments', 'userId'], // accountDeletion.js
-  ['closeFriends', 'uid'] // profileService.getCloseFriendsOfMe (F3; the query also needs a rules change, F16)
+  ['closeFriends', 'uid'] // profileService.getCloseFriendsOfMe (F3; rules: F16, Phase 2E)
 ])
 
 export function indexProblems(ix) {
@@ -177,6 +194,12 @@ export function runChecks({ includeCrashReporting = false, includeRetentionClean
   // ---- Functions deploy plan (derived from code)
   const indexSource = readFileSync(path.join(REPO, 'functions/functions/index.js'), 'utf8')
   const plan = functionsDeployPlan(indexSource, { includeCrashReporting, includeRetentionCleanup })
+  // What production (main) has that this release removes → delete after the deploy (runbook step 5).
+  const mainIndex = git(['show', 'main:functions/functions/index.js'])
+  plan.obsolete = mainIndex ? obsoleteFunctions(mainIndex, indexSource) : { names: [], command: null, unavailable: true }
+  add('functions', mainIndex ? 'PASS' : 'WARN', mainIndex
+    ? `${plan.obsolete.names.length} functions on main are gone from this release (delete after the deploy): ${plan.obsolete.names.join(', ') || 'none'}`
+    : 'could not read main:functions/functions/index.js to list obsolete functions')
   add('functions', plan.unknownExclusions.length ? 'WARN' : 'PASS', `${plan.deploy.length} of ${plan.total} functions in the deploy plan; ${plan.excluded.length} deliberately excluded${plan.unknownExclusions.length ? ` (stale exclusions: ${plan.unknownExclusions.join(', ')})` : ''}`)
   add('functions', /retentionDraft/.test(indexSource) ? 'FAIL' : 'PASS', /retentionDraft/.test(indexSource) ? 'retention draft is wired into index.js — must stay unscheduled until approved' : 'retention sweeps are not wired (stay disabled)')
 
@@ -220,6 +243,7 @@ if (isMain) {
     console.log('\nExcluded from the main Functions deploy:')
     for (const e of plan.excluded) console.log(`  - ${e.name}: ${e.reason}`)
     console.log(`\nGenerated deploy command (${plan.deploy.length} functions; run ONLY with approval, per docs/DEPLOYMENT_RUNBOOK.md):\n${plan.command}`)
+    if (plan.obsolete && plan.obsolete.command) console.log(`\nAfter that deploy, delete the functions this release removed (run ONLY with approval):\n${plan.obsolete.command}`)
   }
   process.exit(results.some((r) => r.status === 'FAIL') ? 1 : 0)
 }

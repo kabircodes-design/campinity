@@ -55,7 +55,10 @@ service firebase.storage {
     // moderateProfilePhoto (Admin SDK) only if the check says SAFE. Existing
     // files stay readable; the owner can still delete theirs.
     match /profileImages/{uid} {
-      allow read: if isSignedIn();
+      // Phase 2E (S3): `read` = get + list. Any signed-in user may fetch a file by path;
+      // listing the folder (which revealed every file name in it) is not for others.
+      allow get: if isSignedIn();
+      allow list: if isOwner(uid); // Phase 2E (S3): other users can't enumerate this folder
       allow create, update: if false;
       allow delete: if isOwner(uid);
     }
@@ -99,7 +102,10 @@ service firebase.storage {
     // SAFE quarantined upload here (photos and selfie-based campus avatars
     // alike). The former "verified fast path" direct upload is gone.
     match /campusAvatars/{uid}/{fileName} {
-      allow read: if isSignedIn();
+      // Phase 2E (S3): `read` = get + list. Any signed-in user may fetch a file by path;
+      // listing the folder (which revealed every file name in it) is not for others.
+      allow get: if isSignedIn();
+      allow list: if isOwner(uid); // Phase 2E (S3): other users can't enumerate this folder
       allow create, update: if false;
       allow delete: if isOwner(uid);
     }
@@ -120,7 +126,10 @@ service firebase.storage {
     // a post photo is meant to render inline in the feed for any
     // signed-in browser, per "browsing allowed for everyone."
     match /postImages/{uid}/{fileName} {
-      allow read: if isSignedIn();
+      // Phase 2E (S3): `read` = get + list. Any signed-in user may fetch a file by path;
+      // listing the folder (which revealed every file name in it) is not for others.
+      allow get: if isSignedIn();
+      allow list: if isOwner(uid); // Phase 2E (S3): other users can't enumerate this folder
       allow create, update: if isOwner(uid) && isVerified() && fileOk(10);
       allow delete: if isOwner(uid);
     }
@@ -177,7 +186,10 @@ service firebase.storage {
       );
     }
     match /products/{uid}/{fileName} {
-      allow read: if isSignedIn();
+      // Phase 2E (S3): `read` = get + list. Any signed-in user may fetch a file by path;
+      // listing the folder (which revealed every file name in it) is not for others.
+      allow get: if isSignedIn();
+      allow list: if isOwner(uid); // Phase 2E (S3): other users can't enumerate this folder
       allow create, update: if canUploadListingPhoto(uid) && fileOk(8) && isPhoto();
       allow delete: if isOwner(uid);
     }
@@ -185,7 +197,10 @@ service firebase.storage {
     // brandLogos/{uid}/{file} — a brand's logo (public to signed-in users,
     // like listing photos). Photos only, max 5 MB, owner only.
     match /brandLogos/{uid}/{fileName} {
-      allow read: if isSignedIn();
+      // Phase 2E (S3): `read` = get + list. Any signed-in user may fetch a file by path;
+      // listing the folder (which revealed every file name in it) is not for others.
+      allow get: if isSignedIn();
+      allow list: if isOwner(uid); // Phase 2E (S3): other users can't enumerate this folder
       allow create, update: if isOwner(uid) && fileOk(5) && isPhoto();
       allow delete: if isOwner(uid);
     }
@@ -204,7 +219,10 @@ service firebase.storage {
     // lostFound/{uid}/{file} — lostFoundService.js. Verification-gated,
     // mirrors lostFound/{itemId}'s create rule.
     match /lostFound/{uid}/{fileName} {
-      allow read: if isSignedIn();
+      // Phase 2E (S3): `read` = get + list. Any signed-in user may fetch a file by path;
+      // listing the folder (which revealed every file name in it) is not for others.
+      allow get: if isSignedIn();
+      allow list: if isOwner(uid); // Phase 2E (S3): other users can't enumerate this folder
       allow create, update: if isOwner(uid) && isVerified() && fileOk(15);
       allow delete: if isOwner(uid);
     }
@@ -213,7 +231,10 @@ service firebase.storage {
     // published by the server after manual Admin review (photoReview.js).
     // Same visibility as the community's other images; no client writes.
     match /communityIcons/{communityId}/{fileName} {
-      allow read: if isSignedIn();
+      // Phase 2E (S3): `read` = get + list. Any signed-in user may fetch a file by path;
+      // listing the folder (which revealed every file name in it) is not for others.
+      allow get: if isSignedIn();
+      allow list: if false; // Phase 2E (S3): nobody lists it (the app never does; the server uses the Admin SDK)
       allow write: if false;
     }
 
@@ -226,7 +247,10 @@ service firebase.storage {
     // guaranteed for anyone who could have created or been promoted
     // admin on a community in the first place.
     match /communities/{communityId}/{fileName} {
-      allow read: if isSignedIn();
+      // Phase 2E (S3): `read` = get + list. Any signed-in user may fetch a file by path;
+      // listing the folder (which revealed every file name in it) is not for others.
+      allow get: if isSignedIn();
+      allow list: if false; // Phase 2E (S3): nobody lists it (the app never does; the server uses the Admin SDK)
       // Cover images only: the square profile picture (icon) goes through
       // manual Admin review and is published by the server to communityIcons/.
       allow create, update: if isVerified() && isCommunityManager(communityId) && fileOk(15) && fileName.matches('cover-.*');

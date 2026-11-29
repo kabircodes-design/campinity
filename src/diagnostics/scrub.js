@@ -29,8 +29,13 @@ const PATTERNS = [
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]'],
   // long digit runs: phone numbers, card-like or id numbers
   [/\+?\d[\d\s-]{8,}\d/g, '[number]'],
-  // long opaque ids/secrets (Firestore auto-ids are 20 chars; keep shorter words)
-  [/\b[A-Za-z0-9_-]{32,}\b/g, '[id]']
+  // Phase 2E: Firestore document paths in SDK errors (they name users, chats, posts)
+  [/(documents\/)[^\s'"]+/g, '$1[path]'],
+  // long opaque ids/secrets
+  [/\b[A-Za-z0-9_-]{32,}\b/g, '[id]'],
+  // Phase 2E: 20–31 character ids mixing letters and digits — Firebase uids
+  // (28) and Firestore auto-ids (20). Plain words are kept (they have no digits).
+  [/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,31}\b/g, '[id]']
 ]
 
 /** Redacts secrets and personal data from free text; caps the length. */

@@ -18,7 +18,7 @@ A legal hold keeps one record, and the files it refers to, out of the **automati
 
 **What a hold still does NOT stop:**
 - ~~Account deletion~~: fixed in Phase 2D (see above).
-- **Decision-time deletion of the photo-review image:** approving, rejecting or cancelling a submission deletes its private review copy at once, held or not. The hold keeps the **record** (decision, reason, history), not that image. Place a hold **before** the decision only if the record alone is enough, or ask for the proposed code change (skip that deletion while held).
+- ~~Decision-time deletion of the photo-review image~~: **fixed in Phase 2E (F7).** A submission that is on hold when an Admin approves, rejects or cancels it, or when the student withdraws or replaces it, keeps its private review image. A hold placed *after* the decision keeps the record only (the image is already gone).
 - ~~Separate evidence hold~~: unified in Phase 2D (see above).
 
 | Kind | Record | Protected from |

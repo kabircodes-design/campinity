@@ -142,7 +142,8 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
       const prev = prevId ? await tx.get(subs().doc(prevId)) : null
       if (prev && prev.exists && prev.data().status === 'pending') {
         tx.update(prev.ref, { status: 'cancelled', cancelReason: 'replaced', closedAt: FieldValue.serverTimestamp() })
-        replacedPath = prev.data().reviewPath
+        // Phase 2E (F7): a submission on legal hold keeps its private review image.
+        replacedPath = prev.data().legalHold === true ? null : prev.data().reviewPath
       }
       const entity = entityId ? { entityKind: ENTITY_TARGETS[target].kind, entityId } : {}
       tx.set(subRef, { uid, target, ...entity, status: 'pending', reviewPath, contentType, size, createdAt: FieldValue.serverTimestamp() })
@@ -172,7 +173,7 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
       if (sub.data().status !== 'pending') throw fail('failed-precondition', 'This photo is being reviewed right now. Try again in a moment.')
       tx.update(sub.ref, { status: 'cancelled', cancelReason: 'by-user', closedAt: FieldValue.serverTimestamp() })
       tx.set(statusRef(uid, target, entityId), { status: 'cancelled', rejectionReason: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
-      removePath = sub.data().reviewPath
+      removePath = sub.data().legalHold === true ? null : sub.data().reviewPath // F7: kept while on legal hold
       return { status: 'cancelled' }
     })
     if (removePath) await safeDelete(removePath)
@@ -273,6 +274,11 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
     }).catch(() => {})
 
     let publishedPath = null
+    // Phase 2E (F7): set inside each decision transaction from the fresh read.
+    // A submission on legal hold keeps its private review image after the
+    // decision (the record already stays); otherwise it's deleted as before.
+    let heldAtDecision = false
+    const removeReviewCopy = () => (heldAtDecision ? Promise.resolve() : safeDelete(sub.reviewPath))
 
     // Community / Club / Group picture. The entity keeps its current picture
     // until this commits; a vanished entity, or a submitter who is no longer a
@@ -284,10 +290,11 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
           const snap = await tx.get(subRef)
           const st = await tx.get(statusRef(sub.uid, sub.target, sub.entityId))
           if (!snap.exists || snap.data().claimId !== claimId) throw fail('aborted', 'The review was interrupted. Please try again.')
+          heldAtDecision = snap.data().legalHold === true
           tx.update(subRef, { status: 'cancelled', cancelReason: reason, closedAt: FieldValue.serverTimestamp(), claimId: FieldValue.delete(), claimedAtMs: FieldValue.delete() })
           if (st.exists && st.data().submissionId === sub.id) tx.set(st.ref, { status: 'cancelled', rejectionReason: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
         })
-        await safeDelete(sub.reviewPath)
+        await removeReviewCopy()
         return { status: 'cancelled', reason, uid: sub.uid, target: sub.target, entityId: sub.entityId }
       }
       const pre = await managedEntity(sub.target, sub.entityId, sub.uid)
@@ -314,6 +321,7 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
         const e = await managedEntity(sub.target, sub.entityId, sub.uid, tx)
         if (!snap.exists || snap.data().claimId !== claimId) throw fail('aborted', 'The review was interrupted. Please try again.')
         if (!e.exists || !e.allowed) return 'gone'
+        heldAtDecision = snap.data().legalHold === true
         tx.update(subRef, { status: 'approved', finalPath, finalUrl: value, reviewedAt: FieldValue.serverTimestamp(), claimId: FieldValue.delete(), claimedAtMs: FieldValue.delete() })
         tx.update(e.ref, { [cfg.field]: value, [`${cfg.field}UpdatedAt`]: FieldValue.serverTimestamp() })
         if (st.exists && st.data().submissionId === sub.id) tx.set(st.ref, { status: 'approved', rejectionReason: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
@@ -326,7 +334,7 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
         return closeAs(!again.exists ? 'entity-deleted' : 'submitter-not-manager')
       }
       publishedPath = null // committed: keep the published file
-      await safeDelete(sub.reviewPath)
+      await removeReviewCopy()
       return { status: 'approved', uid: sub.uid, target: sub.target, entityId: sub.entityId, finalUrl: value }
     }
 
@@ -336,12 +344,13 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
           const snap = await tx.get(subRef)
           const st = await tx.get(statusRef(sub.uid, sub.target, sub.entityId))
           if (!snap.exists || snap.data().claimId !== claimId) throw fail('aborted', 'The review was interrupted. Please try again.')
+          heldAtDecision = snap.data().legalHold === true
           tx.update(subRef, { status: 'rejected', rejectionReason: why, reviewedAt: FieldValue.serverTimestamp(), claimId: FieldValue.delete(), claimedAtMs: FieldValue.delete() })
           if (st.exists && st.data().submissionId === sub.id) {
             tx.set(st.ref, { status: 'rejected', rejectionReason: why, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
           }
         })
-        await safeDelete(sub.reviewPath)
+        await removeReviewCopy()
         return { status: 'rejected', uid: sub.uid, target: sub.target }
       }
 
@@ -362,6 +371,7 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
         const snap = await tx.get(subRef)
         const st = await tx.get(statusRef(sub.uid, sub.target))
         if (!snap.exists || snap.data().claimId !== claimId) throw fail('aborted', 'The review was interrupted. Please try again.')
+        heldAtDecision = snap.data().legalHold === true
         tx.update(subRef, { status: 'approved', finalPath, finalUrl, reviewedAt: FieldValue.serverTimestamp(), claimId: FieldValue.delete(), claimedAtMs: FieldValue.delete() })
         const profile = sub.target === 'campusAvatar'
           ? { campusAvatarUrl: finalUrl, avatarMode: 'avatar', campusAvatarUpdatedAt: new Date(now()).toISOString() }
@@ -372,7 +382,7 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
         }
       })
       publishedPath = null // committed: keep the published file
-      await safeDelete(sub.reviewPath)
+      await removeReviewCopy()
       return { status: 'approved', uid: sub.uid, target: sub.target, finalUrl }
     } catch (err) {
       log.error && log.error('[photoReview] review failed; claim released', { submissionId, message: err && err.message })

@@ -2,6 +2,8 @@
 
 Date: 2026-11-28 · Branch: `feature/premium-website` (from `9aeb9cb`) · Device: Samsung Galaxy A15 (`SM-A156E`), Android 17
 
+> **Superseded for deployment purposes (Phase 2E, 2026-11-29):** the current verdict, every finding's final status and the complete deployment order are in `PHASE_2E_COMPLETE_READINESS_REPORT.md`. P0/P1/P2 items from this report are reconciled there (§3).
+
 ## 1. Executive summary
 
 **Verdict: PASS WITH CONDITIONS.** The code is ready for an *approved* deployment. Campinity is **not** ready for a public launch until the blockers below are cleared, and most of them need your decision, credentials or approval.

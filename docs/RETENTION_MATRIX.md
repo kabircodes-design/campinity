@@ -12,6 +12,8 @@
 
 **Proposed (2026-11-29), pending legal approval; prepared but not scheduled:** photo-review records 90 days after the final decision, and verification documents 180 days after the decision. See `RETENTION_DRAFT_PHOTO_AND_VERIFICATION.md`.
 
+**Phase 2E re-audit of every automated deletion path:** `PHASE_2E_COMPLETE_READINESS_REPORT.md` §7. No automated path deletes achievement certificates; legal holds are respected by every cleanup that can touch held records.
+
 **Preserved, pending legal approval (owner decision, 2026-11-29): achievement certificates.**
 - What: the files under `achievementCertificates/{uid}/…`, and their records in `users/{uid}/achievementSubmissions` and `users/{uid}/verifiedAchievements` (pending, approved and rejected alike).
 - Rule: **kept until legal review approves a retention policy.**

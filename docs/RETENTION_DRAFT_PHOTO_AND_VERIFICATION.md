@@ -39,6 +39,8 @@
 
 > **Out of scope: achievement certificates.** They are preserved until legal review (owner decision, 2026-11-29). Neither sweep selects them: the verification sweep only removes `verificationDocuments/{uid}/…` and `studentIds/{uid}` paths, even if a record pointed elsewhere. Don't add them to either sweep (`RETENTION_MATRIX.md`, `LEGAL_DECISIONS_REGISTER.md` C8).
 >
+> **Phase 2E:** the verification sweep now **claims** each record in a transaction (`purgeStartedAtMs`) before deleting its files, the same pattern as the evidence purge. A hold can't be placed mid-purge, and the claim is cleared once the documents are gone, so the decision record can still be held afterwards. Photo-review submissions on hold also keep their review image through every decision (F7).
+>
 > **Legal holds (Phase 2B):** Admins can now place and release holds on both record types, with a required reason and an atomic audit entry (`LEGAL_HOLD_WORKFLOW.md`). The verification sweep re-reads each record right before deleting its files, so a hold placed mid-run still wins. The sweeps remain unscheduled and the periods pending legal approval.
 
 - **Module:** `functions/functions/retentionDraft.js`

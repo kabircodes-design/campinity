@@ -109,10 +109,10 @@ cd android
 .\gradlew.bat bundleRelease -PcampinityVersionCode=2 -PcampinityVersionName=1.0.1
 # → android\app\build\outputs\bundle\release\app-release.aab
 
-# Admin app — versionCode is hard-coded (1) in admin-app/android/app/build.gradle: bump it before each new upload
+# Admin app — versionCode via a Gradle property since Phase 2E (default 1): bump it for every new upload
 npx vite build --config admin-app/vite.config.mjs
 cd admin-app; npx cap sync android; cd android
-.\gradlew.bat bundleRelease     # .aab for the private Play testing track (§2); no sideloaded APKs
+.\gradlew.bat bundleRelease -PcampinityAdminVersionCode=2 -PcampinityAdminVersionName=1.0.1     # .aab for the private Play testing track (§2); no sideloaded APKs
 ```
 
 Use JDK 21 (`JAVA_HOME` = Android Studio's `jbr`). Release builds must use the **production** web build: never `--mode e2e`, and never with `VITE_USE_FIREBASE_EMULATORS`. The preflight checks this.
@@ -163,3 +163,20 @@ jarsigner -verify app\build\outputs\bundle\release\app-release.aab            # 
 2. Create both apps in Play Console and enrol in Play App Signing; Admin app on a private testing track only (`docs/play-store/ADMIN_APP_PRIVATE_TRACK.md`).
 3. Add the fingerprints in Firebase (and register the Admin app; `DEPLOYMENT_RUNBOOK.md` §3).
 4. Build and upload the first signed bundles: the main app to internal testing first, the Admin app to its private track.
+
+## 10. Release checklist (each upload, both apps)
+
+1. **Same commit** as the backend that is live (or about to be), and `git status` clean.
+2. `node scripts/release/preflight.mjs` → **0 FAIL**. With keys configured, the two signing WARNs become PASS.
+3. Web bundle built in **production** mode (never `--mode e2e`); `npx cap sync android` (main) / `npx cap sync android` in `admin-app` (Admin).
+4. **versionCode higher** than the last upload:
+   - main: `-PcampinityVersionCode=N -PcampinityVersionName=x.y.z`;
+   - Admin: `-PcampinityAdminVersionCode=N -PcampinityAdminVersionName=x.y.z`.
+
+   Record N in the release notes.
+5. Signing env vars set **for that terminal session only** (§4a); `bundleRelease`.
+6. Verify the signed bundle (§6): `keytool -printcert -jarfile` shows **your upload certificate**; `jarsigner -verify` says "jar verified".
+7. Upload: main → **internal testing** first; Admin → its **private testing track** (`play-store/ADMIN_APP_PRIVATE_TRACK.md`).
+8. After the first upload of each app: copy the **Play app-signing** SHA-1/SHA-256 into Firebase (§7).
+9. Install from Play on a test device; smoke test (`PHASE_2E_COMPLETE_READINESS_REPORT.md` §10).
+10. Close the terminal (drops the env vars); nothing signing-related was written to the repo (`git status` clean).

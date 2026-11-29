@@ -1,6 +1,64 @@
-# Legal decisions register (Phase 2B, 2026-11-29)
+# Decisions register — legal, owner and operational (consolidated in Phase 2E, 2026-11-29)
 
-One list of everything still open before the Terms and the Privacy Policy can be published.
+**This is the ONE register of every unresolved decision** from Phases 2B–2E and the earlier reports (`FINAL_LAUNCH_READINESS_REPORT.md`, `SECURITY_RISK_REGISTER.md`, `TERMS_LAUNCH_BLOCKERS.md`, `PRIVACY_POLICY_DRAFT.md`).
+
+- The consolidated table comes first.
+- The detail sections A–E further down keep their original IDs and explanations.
+- Nothing has been decided, invented or approved on your behalf.
+
+## Consolidated register
+
+**Gate:**
+
+- **Controlled** = blocks controlled deployment (owner's testers).
+- **Launch** = blocks public launch only.
+- **Later** = can stay open after launch.
+
+| ID | Item | Current implementation (verified in code) | Decision needed | Why it matters | Can proceed without it | Must stay blocked until decided | Gate |
+|---|---|---|---|---|---|---|---|
+| A1–A2 | Operator legal name; registered/postal address | `{{TBC:operator}}`, `{{TBC:address}}` in `src/legal/terms.js`; Privacy draft placeholders | Provide them | The contracting party in the Terms; legal notices | Deploy; controlled testing | Publishing the Terms and Privacy Policy; Play production listing | Launch |
+| A3 | Support / privacy contact email | `VITE_SUPPORT_EMAIL` unset; pages fall back to "Report a problem" | Provide it (then set it in Vercel) | Users' legal contact; Play requires a developer contact | Deploy; testing | Publishing; Play listing | Launch |
+| A4 | Production domain | Only `campinity-app.vercel.app` is used anywhere | Keep it, or choose a custom domain | HSTS scope (D10); policy URLs; App Check site key domains | Deploy on vercel.app | Custom-domain HSTS, App Check web key | Launch |
+| A5 | Effective date / Terms version | `TERMS_STATUS='draft'`, `TERMS_VERSION='0.1-draft'` | Set when publishing | — | Everything else | Publishing | Launch |
+| A6 | Partner-college data duties (keeping IDs or certificates longer) | None known | Confirm there are none, or name them | Verification and certificate retention (C2, C8) | Deploy | Approving C2 / C8 | Launch |
+| A7 | Audience (India only, or also EU/other) | — | Decide | Which laws apply (DPDP Act 2023; GDPR) | Deploy | B5, B6 wording | Launch |
+| B1–B2 | Governing law; courts / jurisdiction | `{{TBC:law}}`, `{{TBC:courts}}` | Lawyer + you | Enforceability of the Terms | Deploy | Publishing the Terms | Launch |
+| B3 | Grievance officer (needed? who? response time) | `{{TBC:grievance}}` | Lawyer + you | Possible statutory duty in India | Deploy | Publishing | Launch |
+| B4 | Minimum age; under-age accounts | `{{TBC:min_age}}`; no age gate in the app | Lawyer + you | Consent rules; the Play content rating must match | Deploy; testing with adult testers | Publishing; Play production rating | Launch |
+| B5–B6 | Legal basis / consent model; user rights and response time | The Privacy draft makes no compliance claim | Lawyer | DPDP / GDPR compliance | Deploy | Publishing the Privacy Policy | Launch |
+| B7–B8 | Liability, disclaimer and licence wording; full review | Plain-language drafts | Lawyer review | Enforceability | Deploy | Publishing | Launch |
+| C1 | Photo-review records: 90 days after the final decision | Draft sweep prepared, dry-run by default, **not wired** (preflight FAILs if wired) | Lawyer approval of the period | Data minimisation | Deploy (records are simply kept) | Wiring the sweep | Later |
+| C2 | Verification documents: 180 days after the decision | Same; claim-based and hold-aware since Phase 2E | Lawyer approval (+ A6) | Identity documents are sensitive | Deploy (documents kept) | Wiring the sweep; the Privacy §6 sentence | Launch (policy wording) |
+| C3 | Should account deletion also remove photo-review records at once? | Not removed today; outlive the account until C1 runs | Lawyer + you | Erasure completeness | Deploy | Changing `accountDeletion.js` | Launch |
+| C4–C5 | Retention for notifications, reports, audit log, XP log, calls, listings, Lost & Found | Kept forever (`RETENTION_MATRIX.md` options A/B/C) | Choose the periods | Data minimisation | Deploy | Adding those cleanups | Later |
+| C6 | Cloud Logging retention (30 days by default?) | Unverified | Read-only console check | The Privacy §6 statement must be true | Deploy | That Privacy sentence | Launch |
+| C7 | Moderation evidence: 180 days, longer only on hold | Implemented (purge in the scheduled job, hold-aware) | Confirm the wording (and D11) | Stated in the Privacy draft | Deploy, if D11 confirmed | — | Launch |
+| C8 | Achievement certificates: preserved until legal review | No automated deletion anywhere (test-enforced) | Lawyer: approve a period, or keep preserving | Unbounded retention of certificates | Everything | Adding any certificate cleanup | Later |
+| C9 | Does certificate preservation override the user's own deletion? | Account deletion deletes certificates; Storage rules let the owner delete their own file (no UI) | Lawyer + you | Erasure right vs preservation; Privacy §7 promise | Everything (behaviour unchanged) | Changing deletion behaviour | Launch |
+| D1 | Appeals process | **None in the app**; "Report a problem" only | You (+ lawyer) | Terms §14 must not promise one that doesn't exist | Deploy | Publishing §14 | Launch |
+| D2 | Notice period for Terms changes | `{{TBC:notice}}` | You | — | Deploy | Publishing | Launch |
+| D3 | Record which Terms version each user accepted | Not recorded | You + lawyer → tech (schema, rules, migration) | Proof of acceptance | Deploy | — | Launch |
+| D4–D5 | Confirm the reporter stays hidden; confirm no ads / analytics | Reporter hidden (reports are create-only for clients); ads prototype off (preflight-enforced) | Confirm | Privacy statements | Everything | Those Privacy sentences | Launch |
+| D6 | Who may release a legal hold; periodic hold review | Any enrolled Admin; no expiry | You (+ lawyer) | Hold integrity | Everything | — | Later |
+| D8 | Who may request a Play upload-key reset if the owner is unavailable | Not decided; no person recorded | Name a person/process, or accept a release pause | Business continuity | Everything | — | Launch |
+| D9 | Legal hold vs the user's own account deletion | Held verification records are **kept** at deletion and **deleted when the hold is released**; the user's app isn't told (Phase 2D, re-audited in 2E) | Lawyer: (a) a hold may override erasure until released; (b) whether to tell the user; (c) Privacy §7 wording (draft marked pending) | Erasure vs litigation hold | Deploy (no holds exist in production) | **Placing holds on verification records** of users who might delete their account; publishing §7 | Launch |
+| D10 | HSTS policy | `vercel.json`: `max-age=63072000; includeSubDomains` (unchanged) | You. Recommended: `max-age=31536000`, no `includeSubDomains`, no `preload` (`PHASE_2D_SECURITY_FIXES.md` §5) | Browsers cache it for the max-age even after a rollback | — | **The web deploy** (it enforces the header) | Controlled |
+| D11 | The five scheduled jobs | Excluded from the default deploy (step 5c); read-only preview script ready | You, after the preview numbers (`PHASE_2E_COMPLETE_READINESS_REPORT.md` §6) | Irreversible deletions of the production backlog | Deploying everything else | Deploying `scheduledRetentionCleanup` | Controlled (5c) |
+| D13 | Track `admin-app/android/app/google-services.json` in Git? | Not present | You | Public client config, but a repo choice | Everything | — | Later |
+| D14 | Play declarations: main app (Data safety, content rating, app access); Admin app (app access, pre-launch reports) | `play-store/PLAY_CONSOLE.md`, `ADMIN_APP_PRIVATE_TRACK.md` (nothing pre-filled) | You | Play review | Internal testing may need some of them | Play production / testing releases | Controlled (Play) |
+| D15 | F16 close-friends read rule | **Implemented in Phase 2E** (read-only, entries naming the caller, + block trigger, + shape check); emulator-tested | Review it with the rules deploy (step 7) | Widens one read path, narrowly | — | Deploying `firestore.rules` without having reviewed it | Controlled |
+| D16 | The first Admin password in production | `setAdminPassword` lets ANY signed-in user set it while none exists (by design); now create-only (no race) | Confirm `adminSession/config` exists in production (read-only), or set it yourself **before** the Functions deploy | Someone else could set it first and lock you out (no access: enrollment still needs an owner-issued code) | Everything else | Step 5 (Functions), if it doesn't exist | Controlled |
+| D17 | Community admins can add/remove other admins and moderators | Existing design (rules + UI); the owner's own membership is now protected (Phase 2E S2) | Confirm the design, or restrict admin management to the owner | Trust model for community staff | Everything | — | Later |
+| D18 | Admin enrollment and recovery practice | One enrolled device is a single point of failure; recovery via the owner CLI (`admin-device-owner.cjs`) | Keep **two** enrolled devices (phone + laptop browser), and know the CLI recovery path | Losing the only device locks Admin out until the CLI is run | Everything | — | Controlled |
+| D19 | Firebase JS SDK upgrade (`@grpc/grpc-js` advisories inherited through `firebase`) | Not exploitable in the browser/WebView (WebChannel transport); npm's suggested "fix" is a downgrade | Schedule an SDK upgrade task | Hygiene | Everything | — | Later |
+| D20 | CSP reporting endpoint | Report-only CSP has no `report-uri` | You → tech, or a manual soak on your devices | "Clean soak" can't be measured centrally | Deploy (report-only) | CSP enforcement (L4) | Later |
+| D21 | TURN for calls on strict networks (R22); web push (R33); optional cleanup of old client-written notifications (R34) | Not configured / not built / not run | Billing and product decisions | Call reliability; browser notifications | Everything | — | Later |
+
+**Everything not listed is decided and implemented** (see the Phase 2B–2E reports): D7 (Admin app on a private Play track), D12 (no default Firebase project), certificate preservation (C8 behaviour), legal-hold workflow, evidence-hold unification, cleanup as its own deploy step.
+
+---
+
+The sections below are the original Phase 2B detail, kept for their explanations. Their IDs match the table above.
 
 - **Nothing here has been decided or invented for you.**
 - Nothing has been published. The Terms page shows "Draft — not yet in effect"; the Privacy Policy is a draft.
@@ -81,7 +139,7 @@ Sources:
 | D11 | Confirm the **five scheduled jobs** before their own deploy step (runbook 5c): stories 7 days after expiry, Radar 1 hour, quarantine 7 days, **moderation evidence 180 days** (hold-aware), stale-call backstop. Run `functions/scripts/retention-preview.cjs` first for the first-run numbers | `PHASE_2D_SECURITY_FIXES.md` §4 | You |
 | D12 | ~~Remove the default project from `.firebaserc`~~: **done in Phase 2D** (aliases `prod`, `e2e`; preflight-enforced) | — | Done |
 | D13 | Track `admin-app/android/app/google-services.json` in Git (like the main app's public config) or keep it local | Admin app registration | You |
-| D15 | **Close-friends stories (F16):** approve the proposed `firestore.rules` collection-group read rule, so friends can actually see close-friends stories (it has never worked on either branch) | `PHASE_2D_SECURITY_FIXES.md` §1 | You → Tech |
+| D15 | ~~Approve the close-friends rule~~: **implemented in Phase 2E** (see the consolidated table); review it with the rules deploy | `PHASE_2E_COMPLETE_READINESS_REPORT.md` §4 | You (review) |
 | D14 | Play: the Admin app's app-access answer and pre-launch report setting; the main app's Data safety and content rating (must match B4) | `play-store/` | You |
 
 **C9 consequences** (behaviour unchanged): see `PHASE_2C_FINAL_RELEASE_READINESS.md` §6.1. **D8 options** (no person chosen): ibid. §6.2.

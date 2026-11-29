@@ -93,16 +93,28 @@ function makeVerificationDocRetention({ db, bucket, FieldValue, now = () => Date
         .filter((p) => typeof p === 'string' && (p.startsWith(`verificationDocuments/${r.uid}/`) || p === `studentIds/${r.uid}`))
       report.eligible.push({ id: d.id, uid: r.uid, status: r.status, decidedAt: ms(r.reviewedAt) ? new Date(ms(r.reviewedAt)).toISOString() : null, files: files.length })
       if (dryRun) continue
-      // Re-read right before deleting: a legal hold placed after the listing
-      // (or a parallel run that already finished) always wins.
-      const fresh = await d.ref.get()
-      if (!fresh.exists || fresh.data().legalHold === true || fresh.data().documentsDeletedAt) { report.skippedHold += fresh.exists && fresh.data().legalHold === true ? 1 : 0; continue }
+      // CLAIM in a transaction right before deleting (Phase 2E): a legal hold
+      // placed after the listing, or a parallel run that already finished,
+      // always wins. The claim (purgeStartedAtMs) makes legalHolds.setHold
+      // refuse a new hold until the files are gone, so the two can't
+      // interleave; it's cleared once the documents are removed.
+      const claim = await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(d.ref)
+        if (!fresh.exists) return 'gone'
+        const x = fresh.data()
+        if (x.legalHold === true) return 'held'
+        if (x.documentsDeletedAt) return 'done'
+        if (!x.purgeStartedAtMs) tx.update(d.ref, { purgeStartedAtMs: now() })
+        return 'claimed'
+      })
+      if (claim === 'held') { report.skippedHold++; continue }
+      if (claim !== 'claimed') continue
       for (const p of files) {
         await bucket.file(p).delete().catch((e) => { if (!(e && (e.code === 404 || /No such object/i.test(String(e.message))))) throw e })
         report.deletedFiles++
       }
       // Keep the decision (status, reviewedAt, college); drop the document references.
-      await d.ref.update({ documentPath: FieldValue.delete(), idCardUrl: FieldValue.delete(), documentsDeletedAt: FieldValue.serverTimestamp() })
+      await d.ref.update({ documentPath: FieldValue.delete(), idCardUrl: FieldValue.delete(), documentsDeletedAt: FieldValue.serverTimestamp(), purgeStartedAtMs: FieldValue.delete() })
     }
     return report
   }

@@ -191,6 +191,8 @@ describe('deletion safeguards in the DRAFT retention sweeps (not scheduled)', ()
     const bucket = fakeBucket(['verificationDocuments/ana/id.jpg'])
     // The listing query returns v1 unheld, then an Admin places the hold before the sweep deletes.
     const racingDb = {
+      // The sweep claims each record in a transaction (Phase 2E): use the real one.
+      runTransaction: (fn) => db.runTransaction(fn),
       collection: (name) => ({
         where: (...w) => ({
           limit: (n) => ({

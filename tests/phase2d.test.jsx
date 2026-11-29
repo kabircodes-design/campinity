@@ -49,8 +49,8 @@ describe('F3: indexes the code needs', () => {
     expect(cf.indexes).toContainEqual({ order: 'ASCENDING', queryScope: 'COLLECTION' })
     expect(cf.indexes).toContainEqual({ order: 'DESCENDING', queryScope: 'COLLECTION' })
   })
-  test('additive only: every index and override that was there before is still there (60 / 3)', () => {
-    expect(ix.indexes).toHaveLength(60)
+  test('additive only: every index and override that was there before is still there (Phase 2E adds two more: 62 / 3)', () => {
+    expect(ix.indexes).toHaveLength(62)
     expect(ix.fieldOverrides).toHaveLength(3)
     expect(preflight.indexProblems(ix)).toEqual([])
   })

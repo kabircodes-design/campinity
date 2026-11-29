@@ -26,7 +26,10 @@ const PATTERNS = [
   [/([?&#](?:token|access_token|id_token|refresh_token|oobCode|apiKey|key|code|password|pwd|t|sig|signature)=)[^&#\s"']+/gi, '$1[redacted]'],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]'],
   [/\+?\d[\d\s-]{8,}\d/g, '[number]'],
-  [/\b[A-Za-z0-9_-]{32,}\b/g, '[id]']
+  // Phase 2E: same as src/diagnostics/scrub.js — document paths, then ids.
+  [/(documents\/)[^\s'"]+/g, '$1[path]'],
+  [/\b[A-Za-z0-9_-]{32,}\b/g, '[id]'],
+  [/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,31}\b/g, '[id]']
 ]
 function scrub(value, max) {
   let s = typeof value === 'string' ? value : ''
