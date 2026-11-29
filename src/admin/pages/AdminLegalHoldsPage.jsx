@@ -3,7 +3,7 @@ import { useAdminSession } from '../hooks/useAdminSession.jsx'
 import { callAdmin } from '../services/adminCallable.js'
 import LegalHoldControl from '../components/LegalHoldControl.jsx'
 
-const KIND_LABEL = { photoReview: 'Photo-review record', verification: 'Verification documents' }
+const KIND_LABEL = { photoReview: 'Photo-review record', verification: 'Verification documents', evidence: 'Moderation evidence' }
 const fmt = (ms) => (ms ? new Date(ms).toLocaleString() : '—')
 
 /**
@@ -43,6 +43,7 @@ export default function AdminLegalHoldsPage() {
           <select value={kind} onChange={(e) => setKind(e.target.value)} className="rounded-lg border border-gray-200 px-2 py-1.5 text-sm" aria-label="Record type">
             <option value="verification">Verification request</option>
             <option value="photoReview">Photo-review submission</option>
+            <option value="evidence">Moderation evidence (case ID)</option>
           </select>
           <input value={recordId} onChange={(e) => { setRecordId(e.target.value); setOpenId('') }} placeholder="Record ID" aria-label="Record ID" className="flex-1 min-w-[160px] rounded-lg border border-gray-200 px-2 py-1.5 text-sm" />
           <button type="button" disabled={!idOk} onClick={() => setOpenId(recordId.trim())} className="rounded-full bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">Continue</button>
@@ -66,9 +67,9 @@ export default function AdminLegalHoldsPage() {
             {items.map((h) => (
               <li key={`${h.kind}:${h.id}`} className="rounded-xl border border-gray-100 bg-white p-3" data-testid="legal-hold-row">
                 <p className="text-sm font-semibold text-gray-900">{KIND_LABEL[h.kind] || h.kind} · <span className="font-mono text-xs">{h.id}</span></p>
-                <p className="text-xs text-gray-500">Status: {h.status || '—'} · placed {fmt(h.setAtMs)}</p>
+                <p className="text-xs text-gray-500">Status: {h.status || '—'} · placed {fmt(h.setAtMs)}{h.ownerAccountDeleted ? ' · owner deleted their account' : ''}</p>
                 <div className="mt-2">
-                  <LegalHoldControl kind={h.kind} recordId={h.id} initialHold initialReason={h.reason || ''} onChanged={load} />
+                  <LegalHoldControl kind={h.kind} recordId={h.id} initialHold initialReason={h.reason || ''} ownerAccountDeleted={h.ownerAccountDeleted} onChanged={load} />
                 </div>
               </li>
             ))}

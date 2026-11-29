@@ -34,7 +34,13 @@ function messagePreview(msg) {
   }
 }
 
-function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null }) {
+// A "Missed call" notification is only news shortly after the call. A call
+// found still "ringing" much later (e.g. by the stale-ring backstop's first
+// run in production, which also sees calls stuck since before this release)
+// is closed silently instead (Phase 2D, F10).
+const MISSED_CALL_NOTIFY_MAX_AGE_MS = 60 * 60 * 1000
+
+function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null, now = () => Date.now() }) {
   const get = async (path) => {
     const snap = await db.doc(path).get()
     return snap.exists ? snap.data() : null
@@ -244,6 +250,8 @@ function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null
     // Never answered: missed (timed out), cancelled by the caller (ended
     // while ringing) or the callee was busy on another call.
     if (['missed', 'ended', 'busy'].includes(after.status)) {
+      const createdMs = after.createdAt && typeof after.createdAt.toMillis === 'function' ? after.createdAt.toMillis() : after.createdAt instanceof Date ? after.createdAt.getTime() : 0
+      if (createdMs && now() - createdMs > MISSED_CALL_NOTIFY_MAX_AGE_MS) return
       await engine.notify({ recipientUid: after.calleeUid, type: 'call_missed', actorUid: after.callerUid, data: { callId, chatId: after.chatId || '', callType: after.type === 'video' ? 'video' : 'voice' } })
     }
   }
@@ -371,4 +379,4 @@ function makeNotificationTriggers({ db, engine, log = () => {}, onEnquiry = null
   }
 }
 
-module.exports = { makeNotificationTriggers, messagePreview }
+module.exports = { makeNotificationTriggers, messagePreview, MISSED_CALL_NOTIFY_MAX_AGE_MS }

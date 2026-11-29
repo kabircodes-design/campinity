@@ -101,24 +101,35 @@ function makeModerationEvidence({ db, bucket, now = () => Date.now(), log = () =
     })
   }
 
-  async function setHold(caseId, hold) {
-    const ref = col().doc(String(caseId))
-    const snap = await ref.get()
-    if (!snap.exists) return false
-    await ref.update({ legalHold: Boolean(hold) })
-    return true
-  }
-
-  /** Deletes expired, non-held evidence (files + record). Bounded, idempotent. */
+  /**
+   * Deletes expired, non-held evidence (files + record). Bounded, idempotent.
+   *
+   * Legal holds (placed only through legalHolds.js, with a reason and an
+   * atomic audit entry) always win:
+   *  - each case is CLAIMED in a transaction that re-reads it: still held, or
+   *    no longer expired → skipped;
+   *  - the claim sets purgeStartedAtMs, and legalHolds.setHold refuses to hold
+   *    a claimed record, so a hold can't land between the check and the
+   *    deletion (Phase 2D, F8). A failed purge is simply retried next run.
+   */
   async function cleanupExpired({ maxCases = 200 } = {}) {
     const out = { deleted: 0, held: 0 }
     const snap = await col().where('retainUntilMs', '<', now()).limit(maxCases).get()
     for (const d of snap.docs) {
-      const e = d.data()
-      if (e.legalHold) {
+      const claimed = await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(d.ref)
+        if (!fresh.exists) return null
+        const e = fresh.data()
+        if (e.legalHold === true || !(Number(e.retainUntilMs) < now())) return { skip: true }
+        if (!e.purgeStartedAtMs) tx.update(d.ref, { purgeStartedAtMs: now() })
+        return { e }
+      })
+      if (!claimed) continue
+      if (claimed.skip) {
         out.held++
         continue
       }
+      const e = claimed.e
       for (const m of e.media || []) {
         if (m.path && m.path.startsWith(`moderationEvidence/${e.caseId}/`)) await bucket.file(m.path).delete({ ignoreNotFound: true })
       }
@@ -128,7 +139,8 @@ function makeModerationEvidence({ db, bucket, now = () => Date.now(), log = () =
     return out
   }
 
-  return { capture, restoreFile, get, list, setHold, cleanupExpired, log }
+  // Holds are placed and released only through legalHolds.js (kind 'evidence').
+  return { capture, restoreFile, get, list, cleanupExpired, log }
 }
 
 module.exports = { makeModerationEvidence, RETENTION_MS }

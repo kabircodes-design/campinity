@@ -10,7 +10,16 @@
 
 ## What a hold does
 
-A legal hold keeps one record, and the files it refers to, out of automatic deletion. Use it for an appeal, a dispute, an investigation or a legal request.
+A legal hold keeps one record, and the files it refers to, out of the **automatic retention sweeps**. Use it for an appeal, a dispute, an investigation or a legal request.
+
+**Scope (updated in Phase 2D; `PHASE_2D_SECURITY_FIXES.md`):**
+- **Account deletion now respects holds on verification records.** The held record and its files are kept, marked `ownerAccountDeletedAtMs` and audit-logged (`account_deletion_kept_for_legal_hold`). **Releasing such a hold completes the owner's deletion:** the record and its own files are deleted, and the Admin screen warns first. The legal wording (and whether to tell the user) is pending: **D9**.
+- **Moderation evidence holds are now part of this workflow** (kind `evidence`, listed on the Legal holds page): reason required, atomic audit (`evidence_hold_set` / `evidence_hold_released`). The 180-day purge claims each case in a transaction, so a claimed case can't be held mid-deletion.
+
+**What a hold still does NOT stop:**
+- ~~Account deletion~~: fixed in Phase 2D (see above).
+- **Decision-time deletion of the photo-review image:** approving, rejecting or cancelling a submission deletes its private review copy at once, held or not. The hold keeps the **record** (decision, reason, history), not that image. Place a hold **before** the decision only if the record alone is enough, or ask for the proposed code change (skip that deletion while held).
+- ~~Separate evidence hold~~: unified in Phase 2D (see above).
 
 | Kind | Record | Protected from |
 |---|---|---|
@@ -84,7 +93,7 @@ Fields on the record: `legalHold`, `legalHoldReason`, `legalHoldSetAtMs`, `legal
   - `AdminShell.jsx` (navigation), `src/pages/AdminPage.jsx` (section);
   - `AdminProfilePhotosPage.jsx`, `VerificationReviewModal.jsx`.
 - Tests:
-  - `tests/rules/legal-holds.emulator.test.mjs` (19);
+  - `tests/rules/legal-holds.emulator.test.mjs` (20, including certificate preservation);
   - `tests/release-prep.test.jsx` (UI part).
 
 ## To go live (each needs approval)

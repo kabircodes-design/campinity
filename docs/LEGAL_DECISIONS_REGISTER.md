@@ -72,6 +72,20 @@ Sources:
 | D7 | ~~Admin app distribution~~: **decided 2026-11-29, private Google Play testing track** (no sideload, never production) | `play-store/ADMIN_APP_PRIVATE_TRACK.md`, `ANDROID_RELEASE_SIGNING.md` §2 | Done (You). Play declarations for it are still open there |
 | D8 | Who may request a Play upload-key reset if the owner is unavailable (business continuity) | `ANDROID_RELEASE_SIGNING.md` §8 | You |
 
+### Added by the Phase 2C audit (2026-11-29)
+
+| # | Decision | Context | Who |
+|---|---|---|---|
+| D9 | **Legal hold vs the user's own account deletion.** **Implemented since Phase 2D (safe default, pending legal confirmation):** held verification records and their files are kept at account deletion; releasing the hold completes the deletion; the user's app isn't told. **Lawyer to confirm:** (a) a hold may override erasure until released; (b) whether and how the user is informed; (c) the Privacy Policy §7 wording (draft added, marked pending) | `PHASE_2D_SECURITY_FIXES.md` §3 | Lawyer + You |
+| D10 | **HSTS policy** for the web deploy. **Recommended (Phase 2D §5):** `max-age=31536000` without `includeSubDomains` while only `campinity-app.vercel.app` is used; ramp `includeSubDomains` up once a custom domain's subdomains are all HTTPS; no `preload` yet. `vercel.json` is unchanged until you decide | Browsers cache it for its max-age even after a rollback | You → Tech (one line) |
+| D11 | Confirm the **five scheduled jobs** before their own deploy step (runbook 5c): stories 7 days after expiry, Radar 1 hour, quarantine 7 days, **moderation evidence 180 days** (hold-aware), stale-call backstop. Run `functions/scripts/retention-preview.cjs` first for the first-run numbers | `PHASE_2D_SECURITY_FIXES.md` §4 | You |
+| D12 | ~~Remove the default project from `.firebaserc`~~: **done in Phase 2D** (aliases `prod`, `e2e`; preflight-enforced) | — | Done |
+| D13 | Track `admin-app/android/app/google-services.json` in Git (like the main app's public config) or keep it local | Admin app registration | You |
+| D15 | **Close-friends stories (F16):** approve the proposed `firestore.rules` collection-group read rule, so friends can actually see close-friends stories (it has never worked on either branch) | `PHASE_2D_SECURITY_FIXES.md` §1 | You → Tech |
+| D14 | Play: the Admin app's app-access answer and pre-launch report setting; the main app's Data safety and content rating (must match B4) | `play-store/` | You |
+
+**C9 consequences** (behaviour unchanged): see `PHASE_2C_FINAL_RELEASE_READINESS.md` §6.1. **D8 options** (no person chosen): ibid. §6.2.
+
 ## E. Statements that become true only after a technical step (no lawyer needed, but don't publish early)
 
 | # | Statement | True after | Who |

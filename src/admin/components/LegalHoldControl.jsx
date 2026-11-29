@@ -12,7 +12,7 @@ export const HOLD_REASON_MAX = 500
  * record and its files out of the retention sweeps. A reason is required both
  * ways; the server records it in the record's history and the audit log.
  */
-export default function LegalHoldControl({ kind, recordId, initialHold = false, initialReason = '', onChanged }) {
+export default function LegalHoldControl({ kind, recordId, initialHold = false, initialReason = '', ownerAccountDeleted = false, onChanged }) {
   const { sessionToken } = useAdminSession()
   const [held, setHeld] = useState(Boolean(initialHold))
   const [heldReason, setHeldReason] = useState(initialReason || '')
@@ -55,6 +55,11 @@ export default function LegalHoldControl({ kind, recordId, initialHold = false, 
       </div>
       {held && heldReason && <p className="mt-1 text-xs text-gray-500">Reason: {heldReason}</p>}
       <p className="mt-1 text-[11px] text-gray-400">A hold keeps this record and its files out of automatic deletion (retention), e.g. for an appeal, dispute or legal request.</p>
+      {held && ownerAccountDeleted && (
+        <p role="note" data-testid="legal-hold-owner-deleted" className="mt-1 text-xs font-semibold text-red-600">
+          The owner has deleted their account. Releasing this hold completes that deletion: this record and its files are deleted permanently.
+        </p>
+      )}
       {editing && (
         <div className="mt-2">
           <label htmlFor={`hold-reason-${recordId}`} className="block text-xs font-semibold text-gray-600">

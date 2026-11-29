@@ -43,12 +43,19 @@
  *     an admin, else a moderator, else another member; a community with no
  *     other members is removed (its members, join requests and handle;
  *     posts other people made in it are not touched).
+ *   Kept under a LEGAL HOLD (Phase 2D): a campus-verification request an
+ *     Admin placed on legal hold, and its files, stay until the hold is
+ *     released; releasing it then completes this deletion (legalHolds.js).
+ *     Marked ownerAccountDeletedAtMs and audit-logged. [Policy wording for
+ *     the Privacy Policy is pending legal approval — LEGAL_DECISIONS_REGISTER D9.]
  *   Kept — needed for safety/moderation, with the person de-identified:
  *     reports they filed (reporterUid removed, reporterDeleted: true);
  *     reports about them and admin audit logs (moderationActions).
  *   Not touched — other people's records: notifications in other people's
  *     inboxes, other people's posts/comments/messages.
  */
+
+const { verificationFiles } = require('./legalHolds.js')
 
 const RECENT_AUTH_MS = 5 * 60 * 1000
 const LEASE_MS = 9 * 60 * 1000
@@ -122,6 +129,53 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
       n++
     }
     return n
+  }
+
+  /**
+   * Phase 2D (F6): verification records on a LEGAL HOLD are never deleted by
+   * account deletion. Each record is checked and deleted in its own
+   * transaction, so a hold placed while the deletion runs still wins. A held
+   * record is kept and marked ownerAccountDeletedAtMs, with one audit-log
+   * entry (written once, also on retries). When an Admin later releases the
+   * hold, legalHolds.js completes the deletion of that record and its files.
+   * Returns the ids kept.
+   */
+  async function deleteVerificationRequestsExceptHeld(uid) {
+    const snap = await col('verificationRequests').where('uid', '==', uid).get()
+    const kept = []
+    for (const d of snap.docs) {
+      const held = await db.runTransaction(async (tx) => {
+        const s = await tx.get(d.ref)
+        if (!s.exists) return false
+        if (s.data().legalHold !== true) {
+          tx.delete(d.ref)
+          return false
+        }
+        if (!s.data().ownerAccountDeletedAtMs) {
+          tx.update(d.ref, { ownerAccountDeletedAtMs: now() })
+          tx.set(col('moderationActions').doc(), {
+            adminUid: null,
+            action: 'account_deletion_kept_for_legal_hold',
+            targetType: 'verification',
+            targetId: d.id,
+            targetUid: uid,
+            reportId: null,
+            reason: 'The owner deleted their account while this record was on legal hold. Kept until the hold is released.',
+            viaAdminSession: false,
+            createdAt: FieldValue.serverTimestamp()
+          })
+        }
+        return true
+      })
+      if (held) kept.push(d.id)
+    }
+    return kept
+  }
+
+  /** Storage paths of this user's verification files referenced by held records. */
+  async function heldVerificationFiles(uid) {
+    const snap = await col('verificationRequests').where('uid', '==', uid).get()
+    return new Set(snap.docs.filter((d) => d.data().legalHold === true).flatMap((d) => verificationFiles(d.data())))
   }
 
   // ---------------------------------------------------------------- steps
@@ -281,13 +335,13 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
       await deleteAll(col('communityRequests').where('uid', '==', uid))
     }],
 
-    ['activity', async (uid) => {
+    ['activity', async (uid, out) => {
       await Promise.all(['radarLocations', 'presence', 'turnRateLimits', 'emailVerificationRateLimits', 'emailVerificationActiveTokens'].map((c) => col(c).doc(uid).delete().catch(() => {})))
       await db.recursiveDelete(col('userProgress').doc(uid))
       await db.recursiveDelete(col('userBadges').doc(uid))
       await db.recursiveDelete(col('xpLog').doc(uid))
       await deleteAll(col('emailVerificationTokens').where('uid', '==', uid))
-      await deleteAll(col('verificationRequests').where('uid', '==', uid))
+      out.retainedUnderLegalHold = await deleteVerificationRequestsExceptHeld(uid)
       for (const field of ['callerUid', 'calleeUid']) {
         const calls = await col('calls').where(field, '==', uid).get()
         for (const c of calls.docs) await db.recursiveDelete(c.ref)
@@ -304,7 +358,9 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
     }],
 
     ['files', async (uid, out) => {
-      for (const prefix of STORAGE_PREFIXES(uid)) out.files += await deleteFiles(prefix)
+      // Files of verification records kept under a legal hold stay (F6).
+      const keep = await heldVerificationFiles(uid)
+      for (const prefix of STORAGE_PREFIXES(uid)) out.files += await deleteFiles(prefix, (name) => keep.has(name))
     }],
 
     ['profile', async (uid) => {
@@ -351,7 +407,7 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
     if (claimed === 'completed') return { ok: true, alreadyCompleted: true }
     if (claimed === 'busy') throw new HttpsError('aborted', 'Your account is already being deleted. Please wait a minute and try again.')
 
-    const out = { messages: 0, posts: 0, comments: 0, follows: 0, stories: 0, listings: 0, communitiesTransferred: 0, communitiesRemoved: 0, files: 0 }
+    const out = { messages: 0, posts: 0, comments: 0, follows: 0, stories: 0, listings: 0, communitiesTransferred: 0, communitiesRemoved: 0, files: 0, retainedUnderLegalHold: [] }
     for (const [name, step] of steps) {
       try {
         await step(uid, out)
@@ -362,8 +418,12 @@ function makeAccountDeletion({ db, bucket, auth, FieldValue, HttpsError, now = (
         throw new HttpsError('internal', 'Account deletion did not finish. Nothing has been lost; please try again to complete it.', { step: name, retryable: true })
       }
     }
+    // The server-only job record keeps everything, including which records a
+    // legal hold kept. The response to the user's app doesn't name held
+    // records: whether and how to tell the user is a legal decision (D9).
     await jobRef.update({ status: 'completed', completedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), leaseUntilMs: 0, counts: out })
-    return { ok: true, counts: out }
+    const { retainedUnderLegalHold, ...counts } = out
+    return { ok: true, counts }
   }
 
   /** Callable handler. Requires a sign-in within the last 5 minutes. */

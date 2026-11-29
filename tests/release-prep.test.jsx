@@ -54,8 +54,8 @@ describe('preflight: Functions deploy plan derived from the code', () => {
     ]
     expect(required.filter((n) => !plan.deploy.includes(n))).toEqual([])
   })
-  test('excludes the 6 that need separate approval; crash reporting only with the explicit flag', () => {
-    expect(plan.excluded.map((e) => e.name).sort()).toEqual(['createEmailVerification', 'getTurnCredentials', 'onPrivateMediaFinalized', 'reportClientError', 'resendEmailVerification', 'verifyEmailVerificationToken'])
+  test('excludes the 7 that need separate approval (Phase 2D adds the scheduled cleanup); crash reporting only with the explicit flag', () => {
+    expect(plan.excluded.map((e) => e.name).sort()).toEqual(['createEmailVerification', 'getTurnCredentials', 'onPrivateMediaFinalized', 'reportClientError', 'resendEmailVerification', 'scheduledRetentionCleanup', 'verifyEmailVerificationToken'])
     expect(plan.command).not.toMatch(/functions:reportClientError\b/)
     expect(plan.command).toMatch(/^firebase deploy --project campinity-app --only functions:/)
     expect(plan.command).not.toMatch(/--only\s*$/)

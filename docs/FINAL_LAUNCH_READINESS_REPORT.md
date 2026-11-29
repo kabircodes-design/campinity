@@ -303,6 +303,8 @@ Every item was checked against the code and config, not earlier reports. Key:
 
 ## 6. Deployment plan (prepared only — nothing was run)
 
+> **Superseded (2026-11-29):** use `DEPLOYMENT_RUNBOOK.md` and `PHASE_2C_FINAL_RELEASE_READINESS.md` §3. Step 2 below says `firebase deploy --only functions` (bare). **Don't run that**: it would also deploy the excluded functions. Generate the command with `node scripts/release/preflight.mjs`.
+
 **Categories:**
 - **A — safe local preparation:** done in this task.
 - **B — needs explicit approval:** most steps below.

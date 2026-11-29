@@ -1,6 +1,7 @@
 {
   "projects": {
-    "default": "campinity-app"
+    "prod": "campinity-app",
+    "e2e": "demo-campinity-e2e"
   },
   "targets": {},
   "etags": {}

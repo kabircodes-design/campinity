@@ -136,6 +136,8 @@ We may also disclose information if the law requires it, or to protect people's 
 **[DEPLOY FIRST — true once the release's server-side deletion (`deleteMyAccount`) is live.]**
 
 You can delete your account in Settings. If anything fails part-way, you stay signed in and can try again; your sign-in is removed last.
+
+**[PENDING LEGAL APPROVAL — D9; implemented in code, wording not approved]** If a campus-verification record of yours is under a legal hold (for example an open dispute or a legal request), that record and its files are kept until the hold ends, and deleted then. Everything else is deleted as described below.
 - **Deleted:** your account and profile; your notifications, settings, blocked list and close friends; your username; your posts (with their comment threads) and your comments elsewhere; your likes and follows; your stories, story likes and views; your Marketplace and Lost & Found listings; saved items; Radar location; points, badges and progress; campus-verification requests and documents; and every file you uploaded (except a group photo a group still uses).
 - **Messages:** the messages you sent are deleted. The other people's messages stay in their conversations. A 1:1 conversation stays for the other person, marked as with a deleted account; group chats you were in continue without you.
 - **Communities:** you leave every community; a community you own passes to another admin or member, and is removed if no one else is in it.

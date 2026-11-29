@@ -25,6 +25,9 @@ const db = admin.firestore()
 const { Timestamp } = admin.firestore
 const { makeModerationEvidence, RETENTION_MS } = require(path.join(FUNCTIONS, 'moderationEvidence.js'))
 const { makeContentModeration } = require(path.join(FUNCTIONS, 'contentModeration.js'))
+// Holds are placed only through legalHolds.js (Phase 2D, F8): reason + atomic audit entry.
+const { makeLegalHolds } = require(path.join(FUNCTIONS, 'legalHolds.js'))
+class TestHttpsError extends Error { constructor(code, message) { super(message); this.code = code } }
 
 const BUCKET = 'demo-bucket'
 const url = (p) => `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(p)}?alt=media&token=t`
@@ -154,7 +157,7 @@ describe('retention (180 days) and legal holds', () => {
   test('expired evidence is deleted (record + files); held and unexpired evidence is kept; re-runs are no-ops', async () => {
     const a = await cm.removeReportedContent({ targetType: 'post', targetId: 'p1' })
     const b = await cm.removeReportedContent({ targetType: 'story', targetId: 's1' })
-    await evidence.setHold(b.caseId, true)
+    await makeLegalHolds({ db, FieldValue: admin.firestore.FieldValue, HttpsError: TestHttpsError }).setHold({ adminUid: 'admin-uid', kind: 'evidence', recordId: b.caseId, hold: true, reason: 'Police request, reference 42' })
     now += RETENTION_MS + 1000
     await db.doc('products/x2').set({ sellerId: 'bob', name: 'Fresh' })
     const c = await cm.hideProduct('x2')

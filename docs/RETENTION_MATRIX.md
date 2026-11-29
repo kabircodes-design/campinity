@@ -8,6 +8,7 @@
 - Moderation-quarantine photos: deleted after 7 days.
 - Media files: deleted when their message, post, listing or Lost & Found item is deleted.
 - Account deletion: as described in `functions/functions/accountDeletion.js`.
+- **Also in the same hourly job** (Phase 2C audit; owner to confirm as decided, D11): moderation evidence deleted **180 days** after capture unless on legal hold; unanswered call rings expired after 2 minutes.
 
 **Proposed (2026-11-29), pending legal approval; prepared but not scheduled:** photo-review records 90 days after the final decision, and verification documents 180 days after the decision. See `RETENTION_DRAFT_PHOTO_AND_VERIFICATION.md`.
 

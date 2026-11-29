@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { FileText, Lock, ShieldAlert } from 'lucide-react'
+import { FileText, ShieldAlert } from 'lucide-react'
 import { useAdminSession } from '../hooks/useAdminSession.jsx'
 import { callAdmin } from '../services/adminCallable.js'
 import { Badge, Button, fmtDateTime } from './ui.jsx'
+import LegalHoldControl from './LegalHoldControl.jsx'
 
 /**
  * Private copy of content removed by an admin (moderationEvidence). Loaded
@@ -28,17 +29,6 @@ export default function EvidencePanel({ caseId }) {
     }
   }
 
-  const toggleHold = async () => {
-    setBusy(true)
-    try {
-      await callAdmin('adminSetEvidenceHold', { sessionToken, caseId, hold: !evidence.legalHold })
-      setEvidence({ ...evidence, legalHold: !evidence.legalHold })
-    } catch (err) {
-      setError(err?.message || 'Could not update the legal hold.')
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <section className="rounded-xl border border-amber-200 bg-amber-50/60 dark:bg-amber-500/10 dark:border-amber-400/20 p-3">
@@ -73,10 +63,15 @@ export default function EvidencePanel({ caseId }) {
               )
             )}
           </div>
-          <Button variant="secondary" onClick={toggleHold} disabled={busy}>
-            <Lock className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-            {evidence.legalHold ? 'Release legal hold' : 'Place legal hold'}
-          </Button>
+          {/* Phase 2D (F8): the same hold workflow as every other record: a reason
+              is required, and the change and its audit entry are atomic. */}
+          <LegalHoldControl
+            kind="evidence"
+            recordId={caseId}
+            initialHold={Boolean(evidence.legalHold)}
+            initialReason={evidence.legalHoldReason || ''}
+            onChanged={(held) => setEvidence((e) => ({ ...e, legalHold: held }))}
+          />
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-xs text-red-600">{error}</p>}

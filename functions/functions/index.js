@@ -2853,9 +2853,16 @@ exports.adminGetEvidence = onAdminCall({ region: 'us-central1' }, async (request
 exports.adminSetEvidenceHold = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, caseId, hold, reason } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)
-  if (!caseId || typeof hold !== 'boolean') throw new HttpsError('invalid-argument', 'Missing caseId or hold.')
-  if (!(await evidenceStore().setHold(caseId, hold))) throw new HttpsError('not-found', 'This evidence no longer exists.')
-  await logAdminAction({ adminUid: session.createdByUid, action: hold ? 'evidence_hold_set' : 'evidence_hold_released', targetType: 'moderationEvidence', targetId: caseId, reason: typeof reason === 'string' ? reason.slice(0, 300) : undefined })
+  if (!caseId || typeof caseId !== 'string' || typeof hold !== 'boolean') throw new HttpsError('invalid-argument', 'Missing caseId or hold.')
+  // Phase 2D (F8): same path as every other legal hold (legalHolds.js): a
+  // reason is required, and the hold, its history and the audit entry
+  // (evidence_hold_set / evidence_hold_released) are written in one transaction.
+  try {
+    await legalHolds().setHold({ adminUid: session.createdByUid, kind: 'evidence', recordId: caseId, hold, reason })
+  } catch (err) {
+    if (err && err.code === 'not-found') throw new HttpsError('not-found', 'This evidence no longer exists.')
+    throw err
+  }
   return { ok: true }
 })
 
@@ -2866,7 +2873,7 @@ exports.adminSetEvidenceHold = onAdminCall({ region: 'us-central1' }, async (req
 // keeps the record out of the (not yet scheduled) retention sweeps.
 // ---------------------------------------------------------------------
 let legalHoldsInstance = null
-const legalHolds = () => (legalHoldsInstance ||= require('./legalHolds.js').makeLegalHolds({ db: db(), FieldValue, HttpsError }))
+const legalHolds = () => (legalHoldsInstance ||= require('./legalHolds.js').makeLegalHolds({ db: db(), FieldValue, HttpsError, bucket: bucket(), log: (msg, details) => console.error('[legalHolds]', msg, details) }))
 exports.adminSetRecordHold = onAdminCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, kind, recordId, hold, reason } = request.data || {}
   const session = await requireValidAdminSession(sessionToken, request)

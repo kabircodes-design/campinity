@@ -11,6 +11,7 @@
  * docs/DEPLOYMENT_RUNBOOK.md explains each step it prepares.
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,7 +30,14 @@ export const EXCLUDED_FUNCTIONS = Object.freeze({
   resendEmailVerification: 'dormant custom email verification',
   verifyEmailVerificationToken: 'dormant custom email verification',
   onPrivateMediaFinalized: 'token stripping ships in its own later step, after the new Android build (runbook step 9)',
-  reportClientError: 'crash reporting: deploy only when crash-reporting activation is approved (CRASH_REPORTING_PLAN.md)'
+  reportClientError: 'crash reporting: deploy only when crash-reporting activation is approved (CRASH_REPORTING_PLAN.md)',
+  scheduledRetentionCleanup: 'starts hourly automatic deletions (expired stories, Radar locations, quarantined uploads, 180-day moderation evidence) and the stale-call backstop: deploy in its own step after the owner has reviewed functions/scripts/retention-preview.cjs and confirmed D11 (runbook step 5c; --include-retention-cleanup)'
+})
+
+/** Exclusions that a named flag deliberately lifts (each is its own approved step). */
+export const OPT_IN_FLAGS = Object.freeze({
+  reportClientError: { option: 'includeCrashReporting', flag: '--include-crash-reporting' },
+  scheduledRetentionCleanup: { option: 'includeRetentionCleanup', flag: '--include-retention-cleanup' }
 })
 
 /** Function names exported by functions/functions/index.js (source parse, no loading). */
@@ -38,9 +46,10 @@ export function exportedFunctions(indexSource) {
 }
 
 /** The deploy plan derived from the code. */
-export function functionsDeployPlan(indexSource, { includeCrashReporting = false } = {}) {
+export function functionsDeployPlan(indexSource, opts = {}) {
   const all = exportedFunctions(indexSource)
-  const excluded = Object.entries(EXCLUDED_FUNCTIONS).filter(([name]) => !(includeCrashReporting && name === 'reportClientError'))
+  const lifted = (name) => Boolean(OPT_IN_FLAGS[name] && opts[OPT_IN_FLAGS[name].option])
+  const excluded = Object.entries(EXCLUDED_FUNCTIONS).filter(([name]) => !lifted(name))
   const excludedNames = new Set(excluded.map(([n]) => n))
   const deploy = all.filter((n) => !excludedNames.has(n)).sort()
   const unknownExclusions = [...excludedNames].filter((n) => !all.includes(n))
@@ -78,12 +87,56 @@ export function isInside(file, root) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
+/**
+ * Indexes the code needs: [collectionGroup, field paths in order, scope].
+ * The Firestore emulator never enforces indexes, so tests can't catch a missing one; this does.
+ */
+export const REQUIRED_INDEXES = Object.freeze([
+  ['profilePhotoSubmissions', ['status', 'createdAt'], 'COLLECTION'], // Admin photo-review queue
+  ['announcements', ['collegeId', 'createdAt'], 'COLLECTION'], // announcementService.getActiveAnnouncements (F3)
+  ['communities', ['collegeId', 'membersCount'], 'COLLECTION'] // communityService.getCollegeCommunities (F3)
+])
+/** Collection-group single-field indexes the code needs: [collectionGroup, fieldPath]. */
+export const REQUIRED_FIELD_OVERRIDES = Object.freeze([
+  ['devices', 'fcmToken'], // deviceOwnership.js
+  ['comments', 'userId'], // accountDeletion.js
+  ['closeFriends', 'uid'] // profileService.getCloseFriendsOfMe (F3; the query also needs a rules change, F16)
+])
+
+export function indexProblems(ix) {
+  const indexes = (ix && ix.indexes) || []
+  const overrides = (ix && ix.fieldOverrides) || []
+  const missing = REQUIRED_INDEXES
+    .filter(([c, fields, scope]) => !indexes.some((i) => i.collectionGroup === c && (i.queryScope || 'COLLECTION') === scope && fields.every((x, k) => i.fields[k] && i.fields[k].fieldPath === x)))
+    .map(([c, fields]) => 'index ' + c + '(' + fields.join(', ') + ')')
+  const missingOv = REQUIRED_FIELD_OVERRIDES
+    .filter(([c, fp]) => !overrides.some((o) => o.collectionGroup === c && o.fieldPath === fp && (o.indexes || []).some((x) => x.queryScope === 'COLLECTION_GROUP')))
+    .map(([c, fp]) => 'collection-group override ' + c + '.' + fp)
+  return [...missing, ...missingOv]
+}
+
+/** .firebaserc must not make any project the default (F5): a command without --project would target it. */
+export function firebasercProblems(rc) {
+  const projects = (rc && rc.projects) || {}
+  if (projects.default) return ['.firebaserc sets a default project (' + projects.default + '): a firebase command without --project would target it. Remove "default" and name the project on every command']
+  return []
+}
+
+/** The Firebase CLI remembers `firebase use` per folder; a remembered real project is a hidden default. */
+export function activeProjectProblem(configstore, repoPath) {
+  const active = (configstore && configstore.activeProjects) || {}
+  const norm = (p) => path.resolve(p).toLowerCase()
+  const hit = Object.entries(active).find(([dir]) => norm(dir) === norm(repoPath))
+  if (hit && !/^demo-/.test(String(hit[1]))) return '`firebase use` made "' + hit[1] + '" the active project for this folder: run `firebase use --clear` here and name the project on every command'
+  return null
+}
+
 function git(args) {
   try { return execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch (e) { return e.stdout || '' }
 }
 const ignored = (p) => { try { execFileSync('git', ['check-ignore', '-q', p], { cwd: REPO, stdio: 'ignore' }); return true } catch { return false } }
 
-export function runChecks({ includeCrashReporting = false } = {}) {
+export function runChecks({ includeCrashReporting = false, includeRetentionCleanup = false, home = os.homedir() } = {}) {
   const results = []
   const add = (area, status, message) => results.push({ area, status, message })
 
@@ -123,25 +176,43 @@ export function runChecks({ includeCrashReporting = false } = {}) {
 
   // ---- Functions deploy plan (derived from code)
   const indexSource = readFileSync(path.join(REPO, 'functions/functions/index.js'), 'utf8')
-  const plan = functionsDeployPlan(indexSource, { includeCrashReporting })
+  const plan = functionsDeployPlan(indexSource, { includeCrashReporting, includeRetentionCleanup })
   add('functions', plan.unknownExclusions.length ? 'WARN' : 'PASS', `${plan.deploy.length} of ${plan.total} functions in the deploy plan; ${plan.excluded.length} deliberately excluded${plan.unknownExclusions.length ? ` (stale exclusions: ${plan.unknownExclusions.join(', ')})` : ''}`)
   add('functions', /retentionDraft/.test(indexSource) ? 'FAIL' : 'PASS', /retentionDraft/.test(indexSource) ? 'retention draft is wired into index.js — must stay unscheduled until approved' : 'retention sweeps are not wired (stay disabled)')
 
-  // ---- Indexes file sane
+  // ---- Indexes file sane, and contains every index the code needs
   try {
     const ix = JSON.parse(readFileSync(path.join(REPO, 'firestore.indexes.json'), 'utf8'))
-    const need = [['profilePhotoSubmissions', ['status', 'createdAt']]]
-    const missing = need.filter(([c, f]) => !ix.indexes.some((i) => i.collectionGroup === c && f.every((x, k) => i.fields[k] && i.fields[k].fieldPath === x)))
-    add('indexes', missing.length ? 'FAIL' : 'PASS', missing.length ? `missing indexes: ${JSON.stringify(missing)}` : `firestore.indexes.json valid (${ix.indexes.length} composite indexes, ${(ix.fieldOverrides || []).length} overrides)`)
+    const missing = indexProblems(ix)
+    const required = REQUIRED_INDEXES.length + REQUIRED_FIELD_OVERRIDES.length
+    add('indexes', missing.length ? 'FAIL' : 'PASS', missing.length ? `missing: ${missing.join('; ')}` : `firestore.indexes.json valid (${ix.indexes.length} composite indexes, ${(ix.fieldOverrides || []).length} overrides; all ${required} required entries present)`)
   } catch (e) {
     add('indexes', 'FAIL', `firestore.indexes.json unreadable: ${e.message}`)
+  }
+
+  // ---- Project targeting safety (F5): no hidden default project
+  try {
+    const rcProblems = firebasercProblems(JSON.parse(readFileSync(path.join(REPO, '.firebaserc'), 'utf8')))
+    add('project', rcProblems.length ? 'FAIL' : 'PASS', rcProblems.length ? rcProblems.join('; ') : '.firebaserc has no default project: every firebase command must name its project')
+  } catch (e) {
+    add('project', 'FAIL', `.firebaserc unreadable: ${e.message}`)
+  }
+  // Reads ONLY the activeProjects key of the CLI's settings file (it also holds login tokens; nothing else is used or printed).
+  const storePath = path.join(home, '.config', 'configstore', 'firebase-tools.json')
+  if (existsSync(storePath)) {
+    let problem = null
+    try { problem = activeProjectProblem({ activeProjects: JSON.parse(readFileSync(storePath, 'utf8')).activeProjects }, REPO) } catch { problem = null }
+    add('project', problem ? 'FAIL' : 'PASS', problem || 'no remembered `firebase use` project for this folder')
   }
   return { results, plan }
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
-  const { results, plan } = runChecks({ includeCrashReporting: process.argv.includes('--include-crash-reporting') })
+  const { results, plan } = runChecks({
+    includeCrashReporting: process.argv.includes('--include-crash-reporting'),
+    includeRetentionCleanup: process.argv.includes('--include-retention-cleanup')
+  })
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify({ results, plan }, null, 2))
   } else {
