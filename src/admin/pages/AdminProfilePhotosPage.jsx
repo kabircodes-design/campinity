@@ -4,6 +4,7 @@ import { useAdminSession } from '../hooks/useAdminSession.jsx'
 import { useOptionalAdminWorkspace } from '../hooks/useAdminWorkspace.jsx'
 import { callAdmin } from '../services/adminCallable.js'
 import AdminToast from '../components/AdminToast.jsx'
+import LegalHoldControl from '../components/LegalHoldControl.jsx'
 import { Badge, Button, Drawer, EmptyState, ErrorState, KeyValue, PageHeader, Skeleton, fmtDateTime, fmtRelative } from '../components/ui.jsx'
 
 /**
@@ -200,6 +201,9 @@ function ReviewDrawer({ sessionToken, item, onClose, onDecided, onError }) {
           ...(item.rejectionReason ? [['Rejection reason', item.rejectionReason]] : []),
           ...(item.cancelReason ? [['Cancelled', CANCEL_LABEL[item.cancelReason] || (item.entity ? 'Withdrawn by a manager' : 'By the student')]] : [])
         ]} />
+      </div>
+      <div className="mt-4">
+        <LegalHoldControl key={item.id} kind="photoReview" recordId={item.id} initialHold={item.legalHold} initialReason={item.legalHoldReason || ''} />
       </div>
       {pending && (
         <div className="mt-6 space-y-3">

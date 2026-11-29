@@ -1,0 +1,81 @@
+// Release signing for Campinity's Android apps (Play App Signing: this is the
+// UPLOAD key; Google holds the app-signing key). Applied from
+// android/app/build.gradle and admin-app/android/app/build.gradle.
+// docs/ANDROID_RELEASE_SIGNING.md explains the workflow.
+//
+// The key and its passwords never enter the repository:
+//  - the keystore file must live OUTSIDE the repository (absolute path);
+//  - passwords come from environment variables (preferred) or from a local,
+//    gitignored keystore.properties next to the Android project;
+//  - nothing here ever prints a password or the keystore path.
+//
+// Inputs (set before `apply from`):
+//   ext.signingEnvPrefix   e.g. 'CAMPINITY_UPLOAD' → CAMPINITY_UPLOAD_STORE_FILE,
+//                          _STORE_PASSWORD, _KEY_ALIAS, _KEY_PASSWORD
+//   ext.signingPropsFile   the optional keystore.properties File
+//   ext.signingRepoRoot    the repository root File
+//
+// A release build (bundleRelease / assembleRelease) FAILS with a clear message
+// when signing is missing or unsafe, instead of silently producing an unsigned
+// bundle Play rejects. Local unsigned test build: -PallowUnsignedRelease=true.
+
+def signingProps = new Properties()
+if (signingPropsFile.exists()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+}
+def signingValue = { String envKey, String propKey ->
+    def fromEnv = System.getenv("${signingEnvPrefix}_${envKey}")
+    return (fromEnv != null && fromEnv.trim()) ? fromEnv.trim() : signingProps.getProperty(propKey)?.trim()
+}
+def releaseStoreFile = signingValue('STORE_FILE', 'storeFile')
+def releaseStorePassword = signingValue('STORE_PASSWORD', 'storePassword')
+def releaseKeyAlias = signingValue('KEY_ALIAS', 'keyAlias')
+def releaseKeyPassword = signingValue('KEY_PASSWORD', 'keyPassword')
+
+def signingProblems = []
+if (!(releaseStoreFile && releaseStorePassword && releaseKeyAlias && releaseKeyPassword)) {
+    signingProblems << "release signing is not configured (set ${signingEnvPrefix}_STORE_FILE / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD, or a local keystore.properties)"
+} else {
+    def keystore = new File(releaseStoreFile)
+    if (!keystore.isAbsolute()) {
+        signingProblems << 'storeFile must be an ABSOLUTE path outside the repository'
+    } else {
+        def repoRoot = signingRepoRoot.canonicalPath
+        if (keystore.canonicalPath == repoRoot || keystore.canonicalPath.startsWith(repoRoot + File.separator)) {
+            signingProblems << 'the keystore is INSIDE the repository; move it outside (it must never be committed)'
+        } else if (!keystore.isFile()) {
+            signingProblems << 'no keystore file at the configured storeFile path'
+        }
+    }
+}
+def signingReady = signingProblems.isEmpty()
+
+android {
+    signingConfigs {
+        if (signingReady) {
+            release {
+                storeFile new File(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (signingReady) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    def releasing = graph.allTasks.any { t -> t.project == project && t.name ==~ /(bundle|assemble|package)Release.*/ }
+    if (releasing && !signingReady && project.findProperty('allowUnsignedRelease') != 'true') {
+        throw new GradleException(
+            "Release signing check failed for ${project.path}:\n - " + signingProblems.join('\n - ') +
+            "\nSee docs/ANDROID_RELEASE_SIGNING.md. (Local unsigned test build only: -PallowUnsignedRelease=true)"
+        )
+    }
+}

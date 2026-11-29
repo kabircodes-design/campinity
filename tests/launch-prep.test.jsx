@@ -62,7 +62,16 @@ describe('crash reporting is OFF unless the build turns it on', () => {
     const send = vi.fn(async () => {})
     stop = crash.initCrashReporting({ send })
     expect(crash.reportError(new Error('x'))).toBe(false)
-    await act(async () => { window.dispatchEvent(new ErrorEvent('error', { error: new Error('uncaught') })) })
+    // With reporting off the app registers no 'error' listener, so Vitest would
+    // treat this synthetic event as a real uncaught exception: listen for it here.
+    const seen = vi.fn((e) => e.preventDefault())
+    window.addEventListener('error', seen)
+    try {
+      await act(async () => { window.dispatchEvent(new ErrorEvent('error', { error: new Error('uncaught'), cancelable: true })) })
+    } finally {
+      window.removeEventListener('error', seen)
+    }
+    expect(seen).toHaveBeenCalledTimes(1)
     expect(send).not.toHaveBeenCalled()
   })
   test('when enabled: uncaught errors and rejections are sent once each, scrubbed, capped per session', async () => {

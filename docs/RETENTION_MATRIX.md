@@ -11,6 +11,17 @@
 
 **Proposed (2026-11-29), pending legal approval; prepared but not scheduled:** photo-review records 90 days after the final decision, and verification documents 180 days after the decision. See `RETENTION_DRAFT_PHOTO_AND_VERIFICATION.md`.
 
+**Preserved, pending legal approval (owner decision, 2026-11-29): achievement certificates.**
+- What: the files under `achievementCertificates/{uid}/…`, and their records in `users/{uid}/achievementSubmissions` and `users/{uid}/verifiedAchievements` (pending, approved and rejected alike).
+- Rule: **kept until legal review approves a retention policy.**
+  - No automatic deletion exists, none is scheduled, and none may be added without that approval.
+  - Certificates are **not** part of the 90-day (photo-review) or 180-day (verification-document) draft sweeps.
+  - An Admin rejection doesn't delete the file either.
+- Test-enforced: `tests/release-prep.test.jsx` (no retention module references certificates) and `tests/rules/legal-holds.emulator.test.mjs` (both draft sweeps run for real and leave certificates untouched).
+- Still user-initiated (unchanged; decision C9 in `LEGAL_DECISIONS_REGISTER.md`):
+  - account deletion removes the user's certificates (`accountDeletion.js`);
+  - Storage rules allow the owner to delete their own certificate file. No app screen offers this.
+
 Legal note: India's DPDP Act 2023 (and the GDPR, if EU users are expected) favours keeping personal data only as long as needed for its purpose. Moderation and security records can justify longer periods. Confirm the chosen periods with legal advice before publishing them in the Privacy Policy.
 
 | Data | Today | Option A (shorter) | Option B (recommended) | Option C (longer) | What "expire" does | Notes |

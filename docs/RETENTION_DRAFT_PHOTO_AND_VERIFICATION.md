@@ -37,6 +37,10 @@
 
 ## Implementation (prepared, NOT active)
 
+> **Out of scope: achievement certificates.** They are preserved until legal review (owner decision, 2026-11-29). Neither sweep selects them: the verification sweep only removes `verificationDocuments/{uid}/…` and `studentIds/{uid}` paths, even if a record pointed elsewhere. Don't add them to either sweep (`RETENTION_MATRIX.md`, `LEGAL_DECISIONS_REGISTER.md` C8).
+>
+> **Legal holds (Phase 2B):** Admins can now place and release holds on both record types, with a required reason and an atomic audit entry (`LEGAL_HOLD_WORKFLOW.md`). The verification sweep re-reads each record right before deleting its files, so a hold placed mid-run still wins. The sweeps remain unscheduled and the periods pending legal approval.
+
 - **Module:** `functions/functions/retentionDraft.js`
   - `makePhotoReviewRetention`, `makeVerificationDocRetention`.
   - **Dry run by default:** they return the list of what *would* be affected and change nothing.

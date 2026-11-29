@@ -1,18 +1,11 @@
 apply plugin: 'com.android.application'
 
-// Play Store release signing (UPLOAD key) comes only from
-// android/keystore.properties — gitignored, never committed. Without it,
-// `bundleRelease` produces an UNSIGNED bundle that Play will not accept.
-//   storeFile=C:/path/to/campinity-upload.jks
-//   storePassword=...
-//   keyAlias=campinity-upload
-//   keyPassword=...
-// Google Play App Signing holds the app signing key; this is the upload key.
-def releaseKeystorePropsFile = rootProject.file('keystore.properties')
-def releaseKeystoreProps = new Properties()
-if (releaseKeystorePropsFile.exists()) {
-    releaseKeystorePropsFile.withInputStream { releaseKeystoreProps.load(it) }
-}
+// Play Store release signing (UPLOAD key): ../android-release-signing.gradle,
+// applied below. The keystore lives OUTSIDE the repository; passwords come from
+// CAMPINITY_UPLOAD_* environment variables or a gitignored
+// android/keystore.properties (template: keystore.properties.example).
+// A release build fails clearly if signing is missing or unsafe.
+// docs/ANDROID_RELEASE_SIGNING.md
 
 // Every Play upload needs a higher versionCode: pass -PcampinityVersionCode=N
 // (and -PcampinityVersionName=x.y.z) or edit the defaults below.
@@ -50,23 +43,10 @@ android {
         // BuildConfig.DEBUG gates the debug-only call-notification test hook.
         buildConfig true
     }
-    signingConfigs {
-        if (releaseKeystorePropsFile.exists()) {
-            release {
-                storeFile file(releaseKeystoreProps['storeFile'])
-                storePassword releaseKeystoreProps['storePassword']
-                keyAlias releaseKeystoreProps['keyAlias']
-                keyPassword releaseKeystoreProps['keyPassword']
-            }
-        }
-    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            if (releaseKeystorePropsFile.exists()) {
-                signingConfig signingConfigs.release
-            }
         }
     }
 }
@@ -100,6 +80,11 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+ext.signingEnvPrefix = 'CAMPINITY_UPLOAD'
+ext.signingPropsFile = rootProject.file('keystore.properties')
+ext.signingRepoRoot = rootProject.projectDir.parentFile
+apply from: rootProject.file('../android-release-signing.gradle')
 
 try {
     def servicesJSON = file('google-services.json')

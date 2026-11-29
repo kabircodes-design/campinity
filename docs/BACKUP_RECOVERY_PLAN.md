@@ -49,7 +49,39 @@ gcloud storage buckets update gs://<default-bucket> --soft-delete-duration=7d
 gcloud firestore export gs://<backup-bucket>/pre-<name>-<date> --collection-ids=<ids> --project=$PROJECT
 ```
 
-**IAM:** scheduled backups need no new service account. Whoever runs restores needs `roles/datastore.owner` (or Backup and Restore Admin) on the project. Don't grant it broadly.
+## Required GCP permissions (Phase 2B; no IAM change made)
+
+**Recommended: the project owner runs every step as themselves.** The Owner role already includes all of the permissions below, so **no new IAM grant is needed**. Scheduled backups need no new service account: Firestore runs them with its own service agent.
+
+If a step is ever delegated, grant the **narrowest** role, to a named person, on this project only, and remove it afterwards:
+
+| Step | Permission needed | Least-privilege predefined role |
+|---|---|---|
+| 1 Delete protection, 2 PITR | `datastore.databases.update` | `roles/datastore.owner` (no narrower predefined role carries it) |
+| 3 Backup schedules (create / list / delete) | `datastore.backupSchedules.*` | `roles/datastore.backupSchedulesAdmin` (view only: `roles/datastore.backupSchedulesViewer`) |
+| List / delete backups (no restore) | `datastore.backups.list/get/delete` | `roles/datastore.backupsAdmin` (view only: `roles/datastore.backupsViewer`) |
+| Restore a backup into a **new** database | `datastore.backups.restoreDatabase`, `datastore.databases.create` | `roles/datastore.restoreAdmin` |
+| 5 Export / import | `datastore.databases.export/import` + write access to the export bucket | `roles/datastore.importExportAdmin` + `roles/storage.objectAdmin` on **that bucket only** |
+| PITR read (`readTime`), verification | `datastore.entities.get/list` | `roles/datastore.viewer` |
+| 4 Storage soft delete | `storage.buckets.update` | `roles/storage.admin` on **that bucket only** |
+| Storage restore of a soft-deleted file | `storage.objects.restore` (+ list soft-deleted objects) | `roles/storage.objectAdmin` on that bucket |
+
+**Confirm the role names and contents in Console → IAM → Roles before granting.** These were taken from Google's documentation during preparation and weren't re-checked against the live console. For the export bucket, the Firestore service agent (`service-<project-number>@gcp-sa-firestore.iam.gserviceaccount.com`) also needs write access; `gcloud firestore export` reports it if it's missing.
+
+**Never grant** `roles/datastore.owner`, `restoreAdmin` or `storage.admin` project-wide to a shared or automation account. A compromised account with restore and delete rights can destroy the backups too.
+
+## Activation checklist (owner, after approval; nothing done)
+
+1. Re-check the current state, read-only:
+   - `gcloud firestore databases describe --database='(default)' --project=$PROJECT` (PITR, delete protection);
+   - `gcloud firestore backups schedules list --database='(default)' --project=$PROJECT`;
+   - `gcloud storage buckets describe gs://<default-bucket>` (soft-delete policy).
+2. Run commands 1 → 4 above.
+3. The next day, confirm the first backup exists (testing step 1 below).
+4. Publish the backups paragraph of the Privacy Policy (`PRIVACY_POLICY_DRAFT.md` §6) at the same time (`LEGAL_DECISIONS_REGISTER.md` E2).
+5. Run the restore drill (testing step 2) **before launch**, and log it below.
+
+**Retention summary:** PITR 7 days (fixed by Google); daily backups 14 days; optional weekly backups 8 weeks; Storage soft delete 7 days; pre-migration exports deleted by hand once the migration is verified.
 
 ## Restore runbooks
 

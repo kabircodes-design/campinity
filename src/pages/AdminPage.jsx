@@ -18,6 +18,7 @@ import AdminAuditLogPage from '../admin/pages/AdminAuditLogPage.jsx'
 import AdminSystemHealthPage from '../admin/pages/AdminSystemHealthPage.jsx'
 import AdminDevicesPage from '../admin/pages/AdminDevicesPage.jsx'
 import AdminNoticesPage from '../admin/pages/AdminNoticesPage.jsx'
+import AdminLegalHoldsPage from '../admin/pages/AdminLegalHoldsPage.jsx'
 
 /**
  * Sections are in-memory state (useAdminWorkspace), not router
@@ -45,6 +46,7 @@ const SECTION_COMPONENTS = {
   'audit-log': AdminAuditLogPage,
   'system-health': AdminSystemHealthPage,
   devices: AdminDevicesPage,
+  'legal-holds': AdminLegalHoldsPage,
   notices: AdminNoticesPage
 }
 

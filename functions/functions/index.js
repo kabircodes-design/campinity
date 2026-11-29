@@ -886,7 +886,9 @@ exports.adminListVerificationRequests = onAdminCall({ region: 'us-central1' }, a
           displayName: userData?.displayName || userData?.fullName || 'Unknown user',
           username: userData?.username || '',
           collegeName: collegeSnap && collegeSnap.exists ? collegeSnap.data().name : '',
-          alreadyVerified: userData?.verifiedCampus === true
+          alreadyVerified: userData?.verifiedCampus === true,
+          legalHold: data.legalHold === true,
+          legalHoldReason: data.legalHold === true ? (data.legalHoldReason || null) : null
         }
       })
     )
@@ -2855,6 +2857,25 @@ exports.adminSetEvidenceHold = onAdminCall({ region: 'us-central1' }, async (req
   if (!(await evidenceStore().setHold(caseId, hold))) throw new HttpsError('not-found', 'This evidence no longer exists.')
   await logAdminAction({ adminUid: session.createdByUid, action: hold ? 'evidence_hold_set' : 'evidence_hold_released', targetType: 'moderationEvidence', targetId: caseId, reason: typeof reason === 'string' ? reason.slice(0, 300) : undefined })
   return { ok: true }
+})
+
+// ---------------------------------------------------------------------
+// Legal holds on photo-review records and verification documents
+// (legalHolds.js; docs/LEGAL_HOLD_WORKFLOW.md). Device-bound Admin session;
+// reason required; hold change + history + audit-log entry are atomic. A hold
+// keeps the record out of the (not yet scheduled) retention sweeps.
+// ---------------------------------------------------------------------
+let legalHoldsInstance = null
+const legalHolds = () => (legalHoldsInstance ||= require('./legalHolds.js').makeLegalHolds({ db: db(), FieldValue, HttpsError }))
+exports.adminSetRecordHold = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, kind, recordId, hold, reason } = request.data || {}
+  const session = await requireValidAdminSession(sessionToken, request)
+  return legalHolds().setHold({ adminUid: session.createdByUid, kind, recordId, hold, reason })
+})
+exports.adminListRecordHolds = onAdminCall({ region: 'us-central1' }, async (request) => {
+  const { sessionToken, kind, pageSize } = request.data || {}
+  await requireValidAdminSession(sessionToken, request)
+  return legalHolds().listHolds({ kind: kind || undefined, pageSize })
 })
 
 // Story media/likes/views cleanup when a story document is deleted (by its

@@ -77,6 +77,8 @@ const PHOTO_REVIEW = ['submitProfilePhoto', 'cancelProfilePhotoSubmission', 'adm
 // Pre-deployment feature 1: Admin push notifications (adminPush.js).
 const ADMIN_PUSH = ['adminRegisterPushDevice', 'adminUnregisterPushDevice', 'adminPushOnPhotoSubmission', 'adminPushOnReport', 'adminPushOnVerificationRequest', 'adminPushOnCollegeRequest', 'adminPushOnAchievement']
 const GAMIFICATION = ['gamifyOnPostWritten', 'gamifyOnCommentWritten', 'gamifyOnFollowWritten', 'gamifyOnMemberWritten', 'gamifyOnStoryCreated', 'gamifyOnSaveCreated', 'gamifyOnMessageCreated', 'gamifyOnLostFoundWritten', 'gamifyOnUserWritten']
+// Phase 2B: legal holds on photo-review records and verification documents (not deployed).
+const LEGAL_HOLDS = ['adminSetRecordHold', 'adminListRecordHolds']
 const DEVICE_AUTH = ['adminLoginFinish', 'adminGetCapabilities', 'adminEnrollDeviceStart', 'adminEnrollDeviceFinish', 'adminListDevices', 'adminRevokeDevice', 'adminCreateEnrollmentCode']
 
 describe(`crypto output is identical to Node 20 (running on ${process.version})`, () => {
@@ -114,8 +116,8 @@ describe('Functions codebase loads and is unchanged in shape', () => {
   const mod = require(`${FUNCTIONS_DIR}/index.js`)
   const names = Object.keys(mod).sort()
 
-  test('exports exactly the 36 still-committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion, 1 retention, 5 privacy-trigger, 3 private-media, 4 evidence, 19 notification, 10 Marketplace, 2 group-chat, 1 account-isolation, 5 photo-review and 9 gamification ones', () => {
-    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION, ...PRIVACY_TRIGGERS, ...PRIVATE_MEDIA, ...EVIDENCE, ...NOTIFICATIONS, ...MARKETPLACE, ...GROUP_CHATS, ...ACCOUNT_ISOLATION, ...PHOTO_REVIEW, ...GAMIFICATION, ...ADMIN_PUSH].sort())
+  test('exports exactly the 36 still-committed functions plus the 2 prepared, 5 Admin Control Center, 7 device-auth, 5 Notice Board, 1 account-deletion, 1 retention, 5 privacy-trigger, 3 private-media, 4 evidence, 19 notification, 10 Marketplace, 2 group-chat, 1 account-isolation, 5 photo-review, 9 gamification and 2 legal-hold ones', () => {
+    expect(names).toEqual([...COMMITTED, ...PREPARED, ...ADMIN_CONTROL, ...DEVICE_AUTH, ...NOTICES, ...ACCOUNT, ...RETENTION, ...PRIVACY_TRIGGERS, ...PRIVATE_MEDIA, ...EVIDENCE, ...NOTIFICATIONS, ...MARKETPLACE, ...GROUP_CHATS, ...ACCOUNT_ISOLATION, ...PHOTO_REVIEW, ...GAMIFICATION, ...ADMIN_PUSH, ...LEGAL_HOLDS].sort())
   })
   test('every export is a 2nd-gen function in us-central1', () => {
     for (const name of names) {
@@ -125,11 +127,11 @@ describe('Functions codebase loads and is unchanged in shape', () => {
       expect(ep.region, name).toEqual(['us-central1'])
     }
   })
-  test('trigger mix: 77 callable + 2 HTTPS + 43 event triggers (42 Firestore, 1 Storage) + 1 scheduled', () => {
+  test('trigger mix: 79 callable + 2 HTTPS + 43 event triggers (42 Firestore, 1 Storage) + 1 scheduled', () => {
     const callable = names.filter((n) => mod[n].__endpoint.callableTrigger).length
     const events = names.filter((n) => mod[n].__endpoint.eventTrigger).length
     const scheduled = names.filter((n) => mod[n].__endpoint.scheduleTrigger).length
     const https = names.filter((n) => mod[n].__endpoint.httpsTrigger).length
-    expect({ callable, https, events, scheduled }).toEqual({ callable: 77, https: 2, events: 43, scheduled: 1 })
+    expect({ callable, https, events, scheduled }).toEqual({ callable: 79, https: 2, events: 43, scheduled: 1 })
   })
 })

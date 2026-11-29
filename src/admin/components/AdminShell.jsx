@@ -16,6 +16,7 @@ import {
   Menu,
   Megaphone,
   PackageSearch,
+  Scale,
   Search,
   ShoppingBag,
   Users,
@@ -68,7 +69,8 @@ export const NAV_GROUPS = [
     items: [
       { key: 'audit-log', label: 'Audit Logs', icon: History },
       { key: 'system-health', label: 'System Health', icon: Activity },
-      { key: 'devices', label: 'Devices', icon: KeyRound }
+      { key: 'devices', label: 'Devices', icon: KeyRound },
+      { key: 'legal-holds', label: 'Legal holds', icon: Scale }
     ]
   }
 ]

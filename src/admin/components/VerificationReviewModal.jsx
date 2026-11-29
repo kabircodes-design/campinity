@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Minus, Plus, RotateCw, X, ZoomIn } from 'lucide-react'
 import { callAdmin } from '../services/adminCallable.js'
+import LegalHoldControl from './LegalHoldControl.jsx'
 
 const REJECTION_REASONS = ['Image unclear', 'ID does not match', 'Invalid document', 'Information incomplete', 'Other']
 
@@ -179,6 +180,10 @@ export default function VerificationReviewModal({
               <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">UID</p>
               <p className="text-[11px] text-gray-300 break-all">{request.uid}</p>
             </div>
+          </div>
+
+          <div className="mt-4">
+            <LegalHoldControl key={request.id} kind="verification" recordId={request.id} initialHold={request.legalHold} initialReason={request.legalHoldReason || ''} />
           </div>
 
           {rejecting ? (

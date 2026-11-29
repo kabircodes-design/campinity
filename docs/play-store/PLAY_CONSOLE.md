@@ -1,5 +1,7 @@
 # Play Console: declarations and launch procedure — Campinity (`com.campinity.app`)
 
+> The **Admin app** (`com.campinity.admin`) is a separate Play Console app on a **private testing track only**: see `ADMIN_APP_PRIVATE_TRACK.md`. Nothing in this file applies to it unless that file says so.
+
 Prepared from the app's actual behaviour (release branch). **Review every answer yourself before submitting** — you are the one declaring them to Google. Items marked **[YOU]** need your decision, account or payment.
 
 ## 1. Build facts
@@ -74,6 +76,8 @@ Please test sign-up, campus verification, messaging and calls, and report proble
 ```
 
 ## 6. Signing — what's needed (nothing was generated)
+
+> **Superseded by `docs/ANDROID_RELEASE_SIGNING.md` (2026-11-29).** That document adds: create the key in a folder **outside** the repository, prefer environment variables to `keystore.properties`, and use a separate key for the Admin app. The build now refuses unsafe setups.
 
 No release/upload keystore exists on this machine (only the Android debug key). **[YOU]** create the upload key on your machine and keep it (and its passwords) in a password manager plus an offline backup:
 

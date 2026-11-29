@@ -93,6 +93,10 @@ function makeVerificationDocRetention({ db, bucket, FieldValue, now = () => Date
         .filter((p) => typeof p === 'string' && (p.startsWith(`verificationDocuments/${r.uid}/`) || p === `studentIds/${r.uid}`))
       report.eligible.push({ id: d.id, uid: r.uid, status: r.status, decidedAt: ms(r.reviewedAt) ? new Date(ms(r.reviewedAt)).toISOString() : null, files: files.length })
       if (dryRun) continue
+      // Re-read right before deleting: a legal hold placed after the listing
+      // (or a parallel run that already finished) always wins.
+      const fresh = await d.ref.get()
+      if (!fresh.exists || fresh.data().legalHold === true || fresh.data().documentsDeletedAt) { report.skippedHold += fresh.exists && fresh.data().legalHold === true ? 1 : 0; continue }
       for (const p of files) {
         await bucket.file(p).delete().catch((e) => { if (!(e && (e.code === 404 || /No such object/i.test(String(e.message))))) throw e })
         report.deletedFiles++

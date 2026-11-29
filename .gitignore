@@ -10,3 +10,18 @@ tests/e2e/out/
 tests/e2e/*.log
 firestore-debug.log
 firebase-debug.log
+
+# Release signing — keys and their passwords must never enter Git (anywhere in the repo).
+# Keep them outside the repository; see docs/ANDROID_RELEASE_SIGNING.md.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pepk
+*.pk8
+keystore.properties
+!keystore.properties.example
+signing.properties
+service-account*.json
+*-service-account.json
+google-play-*.json

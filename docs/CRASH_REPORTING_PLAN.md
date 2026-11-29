@@ -59,10 +59,26 @@ Nothing reports today:
 - `tests/launch-prep.test.jsx`: scrubbing, off by default, dedupe and cap, failing transport, error boundary;
 - `tests/rules/launch-prep.emulator.test.mjs`: server re-scrub, whitelist, no user data in logs, rate limit, oversize refused.
 
+## Configuration checks (Phase 2B, verified locally)
+
+| Variant | Crash reporting |
+|---|---|
+| Web (production build) | Off: no `VITE_CRASH_REPORTING` in any env file (preflight FAILs if `.env*` sets it to `on`, unless run with `--include-crash-reporting`) |
+| Android main app, debug and release | JS reporter off (same flag; the WebView runs the same bundle). Native: no Crashlytics SDK unless `-PcampinityCrashlytics=true`; collection off unless `-PcampinityCrashlyticsCollection=true` too (manifest placeholder → `false`) |
+| Android build with the emulator config (`--mode e2e`) | Off: there is no `VITE_CRASH_REPORTING` in `.env.e2e.local` |
+| Admin web / Admin Android app | **Not included at all**: `admin-app` never calls `initCrashReporting` and has no Crashlytics. This is deliberate (Admin screens show other users' data). Revisit only with a separate decision |
+
+- **Dependencies:**
+  - Crashlytics BOM `com.google.firebase:firebase-bom:34.0.0`;
+  - Gradle plugin `firebase-crashlytics-gradle:3.0.2`, applied after `google-services`.
+  - Both apply only in the gated build.
+- **Scrubbing:** done on the device (`scrub.js`) and again on the server (`clientErrors.js`). Reports carry no uid, email, name, message text, URL query or document id (see the table above).
+- **Preflight:** `node scripts/release/preflight.mjs` checks the manifest gate, the Gradle default and the client flag.
+
 ## Activation (each step needs your approval)
 
 1. **Privacy Policy:** publish the crash-report paragraph (prepared in `PRIVACY_POLICY_DRAFT.md` §3.2 and §6) *before* step 4.
-2. **Deploy** `reportClientError` with the other Functions (§6 of the launch report).
+2. **Deploy** `reportClientError`. It is **excluded from the main Functions deploy** until this activation is approved (`scripts/release/preflight.mjs` `EXCLUDED_FUNCTIONS`). At activation time, `node scripts/release/preflight.mjs --include-crash-reporting` prints the command with it included, or deploy it alone: `firebase deploy --only functions:reportClientError --project campinity-app`.
 3. **Firebase console → Crashlytics → Enable** for `com.campinity.app`.
 4. **Web and Android JavaScript:** build with `VITE_CRASH_REPORTING=on` (e.g. `.env.production`, not committed if it holds anything else) and deploy / ship.
 5. **Native:** build the release with `-PcampinityCrashlytics=true -PcampinityCrashlyticsCollection=true`. With R8 later, the Crashlytics plugin uploads mapping files.

@@ -206,6 +206,8 @@ function makePhotoReview({ db, bucket, FieldValue, HttpsError, limiter, limits, 
         reviewedAtMs: s.reviewedAt && s.reviewedAt.toMillis ? s.reviewedAt.toMillis() : null,
         rejectionReason: s.rejectionReason || null,
         cancelReason: s.cancelReason || null,
+        legalHold: s.legalHold === true,
+        legalHoldReason: s.legalHold === true ? (s.legalHoldReason || null) : null,
         size: s.size || null,
         entity,
         submitter: {
