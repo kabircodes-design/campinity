@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { signOut } from 'firebase/auth'
 import { Capacitor } from '@capacitor/core'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { Navigate, useLocation } from 'react-router-dom'
@@ -6,11 +7,53 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { useIsAdmin } from '../../hooks/useIsAdmin.js'
 import Loader from './Loader.jsx'
 import Logo from '../../components/Logo.jsx'
+import { auth } from '../../firebase/firebase.js'
 
 export function FullScreenLoader() {
   return (
     <div className="min-h-screen bg-bg dark:bg-[#09090f] flex items-center justify-center">
       <Loader size="lg" tone="dark" />
+    </div>
+  )
+}
+
+/**
+ * Shown instead of guessing when the signed-in user's profile can't be
+ * confirmed from the server (see useAuthUser: listener errors after retries,
+ * or no server snapshot within the timeout). It disappears by itself as soon
+ * as the profile arrives (e.g. the connection comes back); "Try again"
+ * reloads, "Log out" is always available.
+ */
+export function ProfileUnavailable({ onRetry = () => window.location.reload() }) {
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
+  useEffect(() => {
+    const update = () => setOffline(navigator.onLine === false)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+  return (
+    <div className="min-h-screen bg-bg dark:bg-[#09090f] flex items-center justify-center px-6" data-testid="profile-unavailable" data-reason={offline ? 'offline' : 'unavailable'}>
+      <div className="max-w-sm text-center" role="alert">
+        <p className="text-base font-semibold text-gray-900 dark:text-gray-50">{offline ? 'You’re offline' : 'We couldn’t load your account'}</p>
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+          {offline
+            ? 'Check your internet connection. Campinity will continue automatically when you’re back online.'
+            : 'Campinity is taking longer than usual to respond. It will continue automatically, or you can try again.'}
+        </p>
+        <div className="mt-6 flex flex-col gap-2">
+          {/* Reloading while offline would only show the browser's own error page. */}
+          <button type="button" onClick={onRetry} disabled={offline} className="w-full rounded-full bg-gray-900 text-white dark:bg-white dark:text-gray-900 text-sm font-semibold py-3 disabled:opacity-50">
+            {offline ? 'Waiting for connection…' : 'Try again'}
+          </button>
+          <button type="button" onClick={() => signOut(auth).catch(() => {})} className="w-full rounded-full text-sm font-semibold py-3 text-gray-500 dark:text-gray-400">
+            Log out
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -152,9 +195,9 @@ export function isCampusVerified(profile) {
  */
 export function RootRoute({ landing }) {
   const isNative = Capacitor.isNativePlatform()
-  const { user, profile, loading, profileSettled } = useAuth()
+  const { user, profile, loading, profileSettled, profileUnavailable } = useAuth()
 
-  const stillResolving = loading || (!!user && !profileSettled)
+  const stillResolving = loading || (!!user && !profileSettled && !profileUnavailable)
 
   useEffect(() => {
     if (!isNative || stillResolving) return
@@ -167,6 +210,7 @@ export function RootRoute({ landing }) {
 
   if (!user) return <Navigate to="/login" replace />
   if (!user.emailVerified) return <Navigate to="/verify-email" replace />
+  if (profileUnavailable) return <ProfileUnavailable />
   if (!profile?.profileCompleted) return <Navigate to={resolveOnboardingRoute(profile)} replace />
 
   return <Navigate to="/home" replace />
@@ -181,7 +225,17 @@ export default function ProtectedRoute({ stage, children }) {
   // is why `loading` went back to true and this component's own
   // spinner flashed on every page change. Now `loading` only matters
   // once, at initial app load.
-  const { user, profile, loading } = useAuth()
+  const { user, profile, loading, profileSettled, profileUnavailable } = useAuth()
+  // Every decision below that depends on the PROFILE (onboarding step,
+  // profileCompleted) waits for the server-confirmed copy — never the
+  // partial cached snapshot a cold page load starts with, which has no
+  // profileCompleted/verificationStatus and used to send everyone to
+  // onboarding. A profile that already says profileCompleted is trusted
+  // (completion never reverts, and it isn't an access control — rules are),
+  // so finished accounts don't wait. Decisions that don't need the profile
+  // (signed out, email not verified) are unchanged.
+  const holdForProfile = profileSettled === false && !profile?.profileCompleted
+  const profileGate = !holdForProfile ? null : profileUnavailable ? <ProfileUnavailable /> : <FullScreenLoader />
   // Only actually calls the checkAdminStatus Cloud Function for the
   // stage that reads its result — see useIsAdmin.js's own comment for
   // why this was previously firing on every single protected route.
@@ -210,6 +264,7 @@ export default function ProtectedRoute({ stage, children }) {
 
   if (stage === 'verify-email') {
     if (user.emailVerified) {
+      if (profileGate) return profileGate
       return <Navigate to={resolveOnboardingRoute(profile)} replace />
     }
     return children
@@ -218,6 +273,9 @@ export default function ProtectedRoute({ stage, children }) {
   if (!user.emailVerified) {
     return <Navigate to="/verify-email" replace />
   }
+
+  // /admin's own gate doesn't read the profile (see below), so it isn't held.
+  if (stage !== 'admin-entry' && profileGate) return profileGate
 
   if (stage === 'onboarding') {
     if (profile?.profileCompleted) {
