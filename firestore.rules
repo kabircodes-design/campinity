@@ -969,12 +969,50 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // radarLocations/{uid} — radarLocationService.js's own comment
-    // documents this exactly: "Read: any signed-in user (required)...
-    // Write: owner only."
+    // DEPLOYED in production (ruleset of 2026-11-15; synced into this file 2026-11-30 from the read-only inventory) — Radar location privacy. Exact coordinates
+    // are now readable only by their owner; proximity for everyone else is
+    // computed server-side by the radarNearby Cloud Function (Admin SDK,
+    // not subject to these rules), which returns rounded distances only.
+    // Previously: `allow read: if isSignedIn()` exposed everyone's exact
+    // lat/lng to every signed-in user. Owner writes stay allowed (shape-
+    // checked) so app builds without VITE_SECURE_RADAR keep working; their
+    // direct proximity read now fails and degrades to campus-only
+    // discovery (already caught client-side). See SECURITY_ROLLOUT.md.
     match /radarLocations/{uid} {
-      allow read: if isSignedIn();
-      allow write: if isOwner(uid);
+      allow read: if isOwner(uid);
+      allow delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) &&
+        request.resource.data.keys().hasOnly(['geohash', 'lat', 'lng', 'accuracy', 'updatedAt']) &&
+        request.resource.data.geohash is string && request.resource.data.geohash.size() <= 12 &&
+        request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90 &&
+        request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180 &&
+        (request.resource.data.accuracy == null || request.resource.data.accuracy is number) &&
+        request.resource.data.updatedAt == request.time;
+    }
+
+    // DEPLOYED in production (ruleset of 2026-11-15; synced into this file 2026-11-30 from the read-only inventory) — private account data. Destination of the
+    // reviewed-only email migration (functions/scripts/migrate-public-email.cjs):
+    // users' email addresses move here from the public users/{uid} doc.
+    // Owner can read their own; nobody else can; only the Admin SDK writes.
+    match /users/{uid}/private/{docId} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // DEPLOYED in production (ruleset of 2026-11-15; synced into this file 2026-11-30 from the read-only inventory) — block-aware presence, used only by builds
+    // with VITE_SECURE_PRESENCE=true. The heartbeat lives here instead of
+    // on the public users/{uid} doc, so it can be hidden from people who
+    // are blocked in either direction and from everyone while the owner
+    // has "Show activity status" off.
+    match /presence/{uid} {
+      allow read: if isOwner(uid) ||
+        (isSignedIn() && !chatIsBlocked(uid, request.auth.uid) &&
+          (resource == null || resource.data.get('visible', true) != false));
+      allow create, update: if isOwner(uid) &&
+        request.resource.data.keys().hasOnly(['lastActiveAt', 'visible']) &&
+        (!('lastActiveAt' in request.resource.data) || request.resource.data.lastActiveAt == null || request.resource.data.lastActiveAt == request.time) &&
+        (!('visible' in request.resource.data) || request.resource.data.visible is bool);
+      allow delete: if isOwner(uid);
     }
 
     // Gamification — userProgress/{uid}, userBadges/{uid}/earned/{id},
