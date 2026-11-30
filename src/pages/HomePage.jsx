@@ -29,6 +29,7 @@ import CampinityIntro from '../components/CampinityIntro.jsx'
 import PullToRefresh from '../components/PullToRefresh.jsx'
 import { connectivityMessage } from '../net/connectivity.js'
 import { consumeJustOnboardedFlag } from '../onboarding/campusIntroFlag.js'
+import { useDailyGreeting } from '../greeting/useDailyGreeting.js'
 
 const feedTabs = [
   { label: 'For You', key: 'forYou' },
@@ -80,7 +81,9 @@ export default function HomePage() {
   // header/sidebar it no longer renders itself, plus its own greeting/
   // PostComposer/story-avatar usage below (unchanged, still reads
   // `profile`, just from context now).
-  const { profile } = useAuth()
+  const { profile, user } = useAuth()
+  // "Good Morning ☀️" on the first opening of the 6 AM cycle, then a welcome-back (greeting/dailyGreeting.js).
+  const greeting = useDailyGreeting(user?.uid)
   const [posts, setPosts] = useState([])
   const [stories, setStories] = useState([])
   const [storiesLoading, setStoriesLoading] = useState(true)
@@ -431,7 +434,7 @@ export default function HomePage() {
               aria-hidden="true"
             />
             <p className="relative text-[11px] font-bold tracking-wide text-blue-700/70 dark:text-blue-300/80 uppercase">
-              {new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening'}
+              <span data-testid="home-greeting" data-greeting-kind={greeting?.kind || 'none'}>{greeting ? greeting.text : 'Welcome'}</span>
             </p>
             <h1 className="relative mt-1 text-2xl lg:text-[28px] font-bold text-gray-900 dark:text-gray-50 tracking-tight leading-tight">
               {firstName} 👋

@@ -22,6 +22,20 @@ export const CONNECTIVITY_MESSAGES = Object.freeze({
   unavailable: 'Campinity is temporarily unavailable. Please try again.'
 })
 
+/**
+ * A LOCAL TEST BUILD (built with the Firebase emulators — the same condition
+ * firebase.js uses to connect to them; never true in a production build, where
+ * `import.meta.env.DEV` is false). Such a copy can only reach the emulators on
+ * the developer's computer, so when it's installed on a phone and used on its
+ * own it can never connect — which looked like a Campinity outage on the
+ * Galaxy A15. Say what it is instead of letting it pass for the real app.
+ */
+export function isLocalTestBuild(env = import.meta.env) {
+  return Boolean(env && env.DEV && env.VITE_USE_FIREBASE_EMULATORS === 'true')
+}
+export const TEST_BUILD_HINT =
+  "This is a test build of Campinity that only works with the developer's local test servers, and they aren't reachable right now. Install the regular Campinity app to use Campinity normally."
+
 export function isDeviceOffline() {
   return typeof navigator !== 'undefined' && navigator.onLine === false
 }
@@ -54,9 +68,11 @@ export function connectivityKind(err) {
   return isDeviceOffline() ? 'offline' : 'unavailable'
 }
 
-export function connectivityMessage(err) {
+export function connectivityMessage(err, env = import.meta.env) {
   const kind = connectivityKind(err)
-  return kind ? CONNECTIVITY_MESSAGES[kind] : null
+  if (!kind) return null
+  // A test build that can't reach its local servers says so (see isLocalTestBuild).
+  return kind === 'unavailable' && isLocalTestBuild(env) ? `${CONNECTIVITY_MESSAGES.unavailable} ${TEST_BUILD_HINT}` : CONNECTIVITY_MESSAGES[kind]
 }
 
 /** Live device-connectivity flag (updates on the browser's online/offline events). */

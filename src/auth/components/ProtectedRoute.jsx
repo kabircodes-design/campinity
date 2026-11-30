@@ -7,7 +7,7 @@ import { useIsAdmin } from '../../hooks/useIsAdmin.js'
 import Loader from './Loader.jsx'
 import Logo from '../../components/Logo.jsx'
 import MascotState from '../../mascot/MascotState.jsx'
-import { useDeviceOnline } from '../../net/connectivity.js'
+import { isLocalTestBuild, TEST_BUILD_HINT, useDeviceOnline } from '../../net/connectivity.js'
 
 export function FullScreenLoader() {
   return (
@@ -152,12 +152,15 @@ export function ProfileUnavailable({ onRetry = reloadPage }) {
   // Truthful copy: "check your internet" only when the DEVICE is offline;
   // an online device that can't reach Campinity is a service problem.
   const online = useDeviceOnline()
+  // A local test build (emulator-backed) can never connect on its own: say so
+  // instead of passing for a Campinity outage (net/connectivity.js).
+  const testBuild = online && isLocalTestBuild()
   return (
-    <div className="min-h-screen flex items-center justify-center bg-white dark:bg-[#0b0d12] px-6" data-testid="profile-unavailable" data-reason={online ? 'unavailable' : 'offline'}>
+    <div className="min-h-screen flex items-center justify-center bg-white dark:bg-[#0b0d12] px-6" data-testid="profile-unavailable" data-reason={online ? 'unavailable' : 'offline'} data-test-build={testBuild ? 'true' : undefined}>
       <MascotState
         kind="error"
         title={online ? 'Campinity is temporarily unavailable' : "You're offline"}
-        body={online ? "Please try again. We'll keep trying and pick up where you left off." : "Check your internet connection. We'll pick up where you left off as soon as you're back online."}
+        body={testBuild ? TEST_BUILD_HINT : online ? "Please try again. We'll keep trying and pick up where you left off." : "Check your internet connection. We'll pick up where you left off as soon as you're back online."}
         action={{ label: 'Try again', onClick: () => retryRef.current() }}
       />
     </div>
