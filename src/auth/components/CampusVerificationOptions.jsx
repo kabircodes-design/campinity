@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CreditCard, Mail, Upload } from 'lucide-react'
 import Button from './Button.jsx'
 import Input from './Input.jsx'
+import AuthNotice from './AuthNotice.jsx'
 import { auth } from '../../firebase/firebase.js'
 import { createVerificationRequest, getUserProfile, setCampusVerification } from '../utils/userProfile.js'
 import { uploadStudentId } from '../utils/storage.js'
@@ -121,18 +122,16 @@ export default function CampusVerificationOptions({ onVerified }) {
   return (
     <div className="space-y-5">
       {formError && (
-        <p role="alert" className="rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
-          {formError}
-        </p>
+        <AuthNotice tone="error">{formError}</AuthNotice>
       )}
 
       {/* Option 1 — college email */}
-      <div className="rounded-xl2 border border-line dark:border-white/10 p-4 sm:p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="w-8 h-8 rounded-lg bg-accent-tint dark:bg-blue-500/15 flex items-center justify-center text-accent">
+      <div className="au-subpanel p-4 sm:p-5">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="au-icon-tile !w-9 !h-9 !rounded-xl">
             <Mail className="w-4 h-4" strokeWidth={1.8} />
           </div>
-          <p className="text-sm font-semibold text-ink dark:text-gray-50">Verify using college email</p>
+          <p className="text-[14.5px] font-semibold au-strong">Verify using college email</p>
         </div>
 
         <form onSubmit={handleVerifyCollegeEmail} noValidate className="space-y-3">
@@ -153,9 +152,7 @@ export default function CampusVerificationOptions({ onVerified }) {
             required
           />
           {emailStatusMsg && (
-            <p role="status" className="text-[12.5px] text-accent font-medium">
-              {emailStatusMsg}
-            </p>
+            <AuthNotice tone="success">{emailStatusMsg}</AuthNotice>
           )}
           <Button type="submit" loading={emailSubmitting} disabled={!!emailStatusMsg}>
             Submit for review
@@ -164,20 +161,20 @@ export default function CampusVerificationOptions({ onVerified }) {
       </div>
 
       {/* Option 2 — college ID upload */}
-      <div className="rounded-xl2 border border-line dark:border-white/10 p-4 sm:p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="w-8 h-8 rounded-lg bg-accent-tint dark:bg-blue-500/15 flex items-center justify-center text-accent">
+      <div className="au-subpanel p-4 sm:p-5">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="au-icon-tile !w-9 !h-9 !rounded-xl">
             <CreditCard className="w-4 h-4" strokeWidth={1.8} />
           </div>
-          <p className="text-sm font-semibold text-ink dark:text-gray-50">Verify using college ID card</p>
+          <p className="text-[14.5px] font-semibold au-strong">Verify using college ID card</p>
         </div>
 
         <label
           htmlFor="id-upload"
-          className="flex items-center gap-3 rounded-xl2 border border-dashed border-line dark:border-white/15 px-4 py-3.5 cursor-pointer hover:border-accent/40 transition-colors duration-200"
+          className="flex items-center gap-3 rounded-[14px] border border-dashed border-[color:var(--au-input-line)] bg-[color:var(--au-input-bg)] px-4 py-3.5 cursor-pointer transition-colors duration-200 hover:border-[color:var(--au-focus)] focus-within:border-[color:var(--au-focus)] focus-within:shadow-[0_0_0_4px_var(--au-ring)]"
         >
-          <Upload className="w-4 h-4 text-ink-faint dark:text-gray-500 flex-shrink-0" strokeWidth={1.8} />
-          <span className="text-[13.5px] text-ink-soft dark:text-gray-400 truncate">
+          <Upload className="w-4 h-4 au-faint flex-shrink-0" strokeWidth={1.8} />
+          <span className="text-[13.5px] au-muted truncate">
             {idFile ? idFile.name : 'Upload front side of college ID'}
           </span>
           <input
@@ -190,9 +187,7 @@ export default function CampusVerificationOptions({ onVerified }) {
         </label>
 
         {idStatusMsg && (
-          <p role="status" className="mt-3 text-[12.5px] text-accent font-medium">
-            {idStatusMsg}
-          </p>
+          <AuthNotice tone="success" className="mt-3">{idStatusMsg}</AuthNotice>
         )}
 
         <Button

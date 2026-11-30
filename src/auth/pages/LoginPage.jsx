@@ -7,7 +7,7 @@ import Input from '../components/Input.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
 import Divider from '../components/Divider.jsx'
 import GoogleGlyph from '../components/GoogleGlyph.jsx'
-import Icon from '../../components/Icon.jsx'
+import AuthNotice from '../components/AuthNotice.jsx'
 import { useAuthForm } from '../hooks/useAuthForm.js'
 import { validateLoginForm } from '../validation/authValidation.js'
 import { sanitizeEmail, sanitizePassword } from '../utils/sanitize.js'
@@ -103,35 +103,35 @@ export default function LoginPage() {
   return (
     <AuthLayout
       eyebrow="Welcome back"
-      title="Welcome back to Campinity"
+      title="Log in to Campinity"
       subtitle="Your campus, right where you left it."
       footer={
         <>
           Don't have an account?{' '}
-          <Link to="/signup" className="font-semibold text-accent hover:text-accent-deep transition-colors duration-200">
+          <Link to="/signup" className="au-link">
             Create one
           </Link>
         </>
       }
     >
       {verifyNotice && (
-        <p role="status" className="mb-4 rounded-xl2 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[13px] font-medium px-4 py-3">
+        <AuthNotice tone={location.state?.emailJustVerified ? 'success' : 'info'} className="mb-4">
           {verifyNotice}
-        </p>
+        </AuthNotice>
       )}
       <Button variant="secondary" icon={<GoogleGlyph />} loading={googleLoading} disabled={isSubmitting} onClick={handleGoogle}>
         Continue with Google
       </Button>
 
       {googleError && (
-        <p role="alert" className="mt-3 rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
+        <AuthNotice tone="error" className="mt-3">
           {googleError}
-        </p>
+        </AuthNotice>
       )}
 
       <Divider />
 
-      <form onSubmit={onSubmit} noValidate className="space-y-3.5">
+      <form onSubmit={onSubmit} noValidate className="space-y-4">
         <Input
           ref={emailRef}
           id="login-email"
@@ -162,37 +162,29 @@ export default function LoginPage() {
         />
 
         <div className="flex items-center justify-between">
-          <label className="flex items-center gap-2 text-[13.5px] text-ink-soft cursor-pointer select-none">
+          <label className="flex items-center gap-2 text-[13.5px] au-muted cursor-pointer select-none">
             <input
               type="checkbox"
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
-              className="w-4 h-4 rounded border-line text-accent accent-accent focus:ring-2 focus:ring-accent-tint"
+              className="au-check rounded"
             />
             Remember me
           </label>
           <Link
             to="/forgot-password"
-            className="text-[13.5px] font-semibold text-accent hover:text-accent-deep transition-colors duration-200"
+            className="au-link text-[13.5px]"
           >
             Forgot password?
           </Link>
         </div>
 
         {submitError && (
-          <p role="alert" className="rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
-            {submitError}
-          </p>
+          <AuthNotice tone="error">{submitError}</AuthNotice>
         )}
 
         {submitSuccess && (
-          <p
-            role="status"
-            className="flex items-center gap-2 rounded-xl2 bg-accent-tint dark:bg-blue-500/15 text-accent text-[13px] font-medium px-4 py-3"
-          >
-            <Icon name="check" className="w-4 h-4" strokeWidth={2.2} />
-            Logged in — redirecting…
-          </p>
+          <AuthNotice tone="success">Logged in — redirecting…</AuthNotice>
         )}
 
         <Button type="submit" loading={isSubmitting} disabled={!isValid}>

@@ -6,6 +6,7 @@ import AuthLayout from '../components/AuthLayout.jsx'
 import Button from '../components/Button.jsx'
 import Input from '../components/Input.jsx'
 import Icon from '../../components/Icon.jsx'
+import AuthNotice from '../components/AuthNotice.jsx'
 import CollegeSearch from '../../components/CollegeSearch.jsx'
 import { auth } from '../../firebase/firebase.js'
 import { saveUserProfile } from '../utils/userProfile.js'
@@ -17,9 +18,8 @@ import { DIVISION_FORMAT_HINT, normalizeDivision, normalizeRollNumber } from '..
 
 const years = ['FYJC', 'SYJC', 'FY', 'SY', 'TY', 'Final Year']
 
-const fieldLabelClass = 'block text-[13px] font-medium text-ink-soft dark:text-gray-400 mb-1.5'
-const fieldInputClass =
-  'w-full rounded-xl2 border bg-bg dark:bg-white/5 px-4 py-3 text-[15px] text-ink placeholder:text-ink-faint dark:text-gray-50 dark:placeholder:text-gray-500 outline-none transition-colors duration-200 focus:ring-4 focus:ring-accent-tint dark:focus:ring-blue-500/15 border-line dark:border-white/10 focus:border-accent'
+const fieldLabelClass = 'au-label'
+const fieldInputClass = 'au-input'
 
 function TagInput({ label, values, onAdd, onRemove, placeholder }) {
   const [input, setInput] = useState('')
@@ -49,14 +49,14 @@ function TagInput({ label, values, onAdd, onRemove, placeholder }) {
           {values.map((value) => (
             <span
               key={value}
-              className="inline-flex items-center gap-1.5 rounded-full bg-accent-tint dark:bg-blue-500/15 text-accent text-xs font-medium pl-3 pr-2 py-1.5"
+              className="au-tag"
             >
               {value}
               <button
                 type="button"
                 onClick={() => onRemove(value)}
                 aria-label={`Remove ${value}`}
-                className="hover:text-accent-deep transition-colors duration-200"
+                className="w-5 h-5 rounded-full flex items-center justify-center hover:bg-[color:var(--au-line-strong)] transition-colors duration-200"
               >
                 <X className="w-3 h-3" strokeWidth={2.4} />
               </button>
@@ -221,16 +221,22 @@ export default function CreateProfilePage() {
       eyebrow="Make your campus profile"
       title="Let's build your profile"
       subtitle="Tell your campus a little about you."
-      maxWidthClass="max-w-[400px] xl:max-w-[500px]"
-      brandHeading={<>One last step.</>}
+      maxWidthClass="max-w-[440px] xl:max-w-[520px]"
+      brandHeading={
+        <>
+          <span className="au-sheen">One last step.</span>
+          <br />
+          <span className="au-accent-text">Then you're in.</span>
+        </>
+      }
       brandBody="Add a few details so your campus can find and recognize you."
     >
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex flex-col items-center pb-1">
           <div className="relative group">
             <label
               htmlFor="create-profile-photo"
-              className="relative block w-24 h-24 rounded-full cursor-pointer overflow-hidden ring-4 ring-accent-tint dark:ring-blue-500/10 bg-accent-tint dark:bg-white/5"
+              className="relative block w-24 h-24 rounded-full cursor-pointer overflow-hidden bg-[color:var(--au-tile-bg)] ring-1 ring-[color:var(--au-line-strong)] ring-offset-4 ring-offset-[color:var(--au-panel-solid)] shadow-[0_18px_40px_-22px_rgba(37,99,235,0.55)] focus-within:ring-2 focus-within:ring-[color:var(--au-focus)]"
             >
               {photoPreview ? (
                 <img
@@ -240,7 +246,7 @@ export default function CreateProfilePage() {
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center">
-                  <Camera className="w-7 h-7 text-accent/40" strokeWidth={1.5} />
+                  <Camera className="w-7 h-7 text-[color:var(--au-tile-fg)] opacity-60" strokeWidth={1.5} />
                 </div>
               )}
               <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
@@ -248,8 +254,8 @@ export default function CreateProfilePage() {
               </div>
             </label>
 
-            <span className="pointer-events-none absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-accent flex items-center justify-center border-2 border-surface dark:border-[#11131a]">
-              <Camera className="w-3.5 h-3.5 text-white" strokeWidth={1.8} />
+            <span className="pointer-events-none absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[color:var(--au-primary-bg)] text-[color:var(--au-primary-fg)] flex items-center justify-center border-[3px] border-[color:var(--au-panel-solid)]">
+              <Camera className="w-3.5 h-3.5" strokeWidth={1.9} />
             </span>
 
             {photoPreview && (
@@ -257,7 +263,7 @@ export default function CreateProfilePage() {
                 type="button"
                 onClick={handleRemovePhoto}
                 aria-label="Remove photo"
-                className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-surface dark:bg-[#11131a] border border-line dark:border-white/10 flex items-center justify-center text-ink-faint hover:text-red-500 shadow-card transition-colors duration-200"
+                className="absolute -top-1 -right-1 w-7 h-7 rounded-full bg-[color:var(--au-panel-solid)] border border-[color:var(--au-line-strong)] flex items-center justify-center au-faint hover:text-[color:var(--au-error-fg)] transition-colors duration-200"
               >
                 <X className="w-3 h-3" strokeWidth={2.2} />
               </button>
@@ -272,12 +278,12 @@ export default function CreateProfilePage() {
               onChange={handlePhotoChange}
             />
           </div>
-          <p className="mt-2.5 text-[12.5px] text-ink-faint dark:text-gray-500">
+          <p className="mt-3 text-[12.5px] au-faint">
             {photoPreview ? 'Looking good' : 'Add a profile photo'}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           <Input
             id="fullName"
             label="Full name"
@@ -298,15 +304,14 @@ export default function CreateProfilePage() {
               onChange={(event) => setUsername(event.target.value)}
               disabled={isSubmitting}
               placeholder="yourname"
-              className={`w-full rounded-xl2 border bg-bg dark:bg-white/5 px-4 py-3 text-[15px] text-ink placeholder:text-ink-faint dark:text-gray-50 dark:placeholder:text-gray-500 outline-none transition-colors duration-200 focus:ring-4 focus:ring-accent-tint dark:focus:ring-blue-500/15 ${
-                errors.username ? 'border-red-400 focus:border-red-500 dark:border-red-500/60' : 'border-line dark:border-white/10 focus:border-accent'
-              }`}
+              aria-invalid={!!errors.username}
+              className={`au-input ${errors.username ? 'au-input--error' : ''}`}
             />
-            {errors.username && <p className="mt-1.5 text-[12.5px] text-red-500 dark:text-red-400">{errors.username}</p>}
+            {errors.username && <p role="alert" className="au-field-error">{errors.username}</p>}
             {!errors.username && usernameCheck.message && (
               <p
                 className={`mt-1.5 text-[12.5px] ${
-                  usernameCheck.status === 'available' ? 'text-emerald-600 dark:text-emerald-400' : 'text-ink-faint dark:text-gray-500'
+                  usernameCheck.status === 'available' ? 'text-[color:var(--au-success-fg)]' : 'au-faint'
                 }`}
               >
                 {usernameCheck.message}
@@ -315,15 +320,17 @@ export default function CreateProfilePage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {/* Reuses the exact same college selector Edit Profile uses —
               real Firestore colleges/{id} search-and-select, not a
               second free-text implementation. See CollegeSearch.jsx. */}
-          <CollegeSearch id="college" label="College" value={selectedCollege} onChange={setSelectedCollege} error={errors.college} disabled={isSubmitting} />
+          <div className="au-college">
+            <CollegeSearch id="college" label="College" value={selectedCollege} onChange={setSelectedCollege} error={errors.college} disabled={isSubmitting} />
+          </div>
           <Input id="course" label="Course" value={course} onChange={(event) => setCourse(event.target.value)} disabled={isSubmitting} />
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           <div>
             <label htmlFor="year" className={fieldLabelClass}>
               Year
@@ -387,21 +394,13 @@ export default function CreateProfilePage() {
         />
 
         {submitError && (
-          <p role="alert" className="rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
-            {submitError}
-          </p>
+          <AuthNotice tone="error">{submitError}</AuthNotice>
         )}
 
         {justSaved && (
-          <motion.p
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            role="status"
-            className="flex items-center justify-center gap-2 rounded-xl2 bg-accent-tint dark:bg-blue-500/15 text-accent text-[13px] font-medium px-4 py-3"
-          >
-            <Icon name="check" className="w-4 h-4" strokeWidth={2.4} />
-            You're in. Welcome to Campinity.
-          </motion.p>
+          <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+            <AuthNotice tone="success">You're in. Welcome to Campinity.</AuthNotice>
+          </motion.div>
         )}
 
         <Button

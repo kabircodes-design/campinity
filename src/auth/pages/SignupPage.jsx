@@ -8,7 +8,7 @@ import PasswordInput from '../components/PasswordInput.jsx'
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter.jsx'
 import Divider from '../components/Divider.jsx'
 import GoogleGlyph from '../components/GoogleGlyph.jsx'
-import Icon from '../../components/Icon.jsx'
+import AuthNotice from '../components/AuthNotice.jsx'
 import SignupCelebration from '../../components/SignupCelebration.jsx'
 import { useAuthForm } from '../hooks/useAuthForm.js'
 import { validateSignupForm } from '../validation/authValidation.js'
@@ -128,19 +128,19 @@ export default function SignupPage() {
         eyebrow="Join your campus"
         title="Create your account"
         subtitle="Verified students only. Takes less than a minute."
-        maxWidthClass="max-w-[400px] xl:max-w-[460px]"
+        maxWidthClass="max-w-[420px] xl:max-w-[480px]"
         brandHeading={
           <>
-            Where your campus
+            <span className="au-sheen">Where your campus</span>
             <br />
-            comes together.
+            <span className="au-accent-text">comes together.</span>
           </>
         }
         brandBody="Join verified students already sharing, connecting and building community on campus."
         footer={
           <>
             Already have an account?{' '}
-            <Link to="/login" className="font-semibold text-accent hover:text-accent-deep transition-colors duration-200">
+            <Link to="/login" className="au-link">
               Log in
             </Link>
           </>
@@ -151,15 +151,15 @@ export default function SignupPage() {
         </Button>
 
         {googleError && (
-          <p role="alert" className="mt-3 rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
+          <AuthNotice tone="error" className="mt-3">
             {googleError}
-          </p>
+          </AuthNotice>
         )}
 
         <Divider />
 
-        <form onSubmit={onSubmit} noValidate className="space-y-3.5">
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+        <form onSubmit={onSubmit} noValidate className="space-y-4">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             <Input
               ref={nameRef}
               id="signup-name"
@@ -191,7 +191,7 @@ export default function SignupPage() {
             />
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
             <div>
               <PasswordInput
                 id="signup-password"
@@ -223,19 +223,11 @@ export default function SignupPage() {
           </div>
 
           {submitError && (
-            <p role="alert" className="rounded-xl2 bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-400 text-[13px] px-4 py-3">
-              {submitError}
-            </p>
+            <AuthNotice tone="error">{submitError}</AuthNotice>
           )}
 
           {submitSuccess && (
-            <p
-              role="status"
-              className="flex items-center gap-2 rounded-xl2 bg-accent-tint dark:bg-blue-500/15 text-accent text-[13px] font-medium px-4 py-3"
-            >
-              <Icon name="check" className="w-4 h-4" strokeWidth={2.2} />
-              Account created — check your inbox to verify your email.
-            </p>
+            <AuthNotice tone="success">Account created — check your inbox to verify your email.</AuthNotice>
           )}
 
           <Button type="submit" loading={isSubmitting} disabled={!isValid}>

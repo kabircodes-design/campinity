@@ -1,8 +1,10 @@
 import Loader from './Loader.jsx'
 
+// Pill buttons from the public website: primary is near-black in light mode
+// and white in dark mode; secondary is the outlined "ghost" button.
 const variants = {
-  primary: 'bg-ink text-white hover:bg-accent-deep dark:bg-white dark:text-gray-900 dark:hover:bg-blue-500 dark:hover:text-white',
-  secondary: 'border border-line bg-surface text-ink hover:border-ink/30 dark:border-white/10 dark:bg-white/5 dark:text-gray-50 dark:hover:border-white/20'
+  primary: 'au-btn--primary',
+  secondary: 'au-btn--secondary'
 }
 
 export default function Button({
@@ -22,7 +24,7 @@ export default function Button({
       type={type}
       disabled={isDisabled}
       aria-busy={loading}
-      className={`w-full inline-flex items-center justify-center gap-2 rounded-full text-[15px] font-semibold px-6 py-3.5 transition-all duration-200 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 ${variants[variant]} ${className}`}
+      className={`au-btn ${variants[variant] || variants.primary} ${className}`}
       {...props}
     >
       {loading ? (

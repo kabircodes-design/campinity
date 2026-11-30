@@ -1,34 +1,62 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
+import { Moon, ShieldCheck, Sparkles, Sun, Trash2 } from 'lucide-react'
 import Logo from '../../components/Logo.jsx'
-import Icon from '../../components/Icon.jsx'
+import { useTheme } from '../../theme/useTheme.js'
+import { useReducedMotion } from '../../hooks/useReducedMotion.js'
+import '../auth.css'
 
 const ease = [0.16, 1, 0.3, 1]
 
 const stagger = {
   hidden: {},
-  show: { transition: { staggerChildren: 0.09, delayChildren: 0.04 } }
+  show: { transition: { staggerChildren: 0.07, delayChildren: 0.04 } }
 }
 
 const item = {
-  hidden: { opacity: 0, y: 12 },
+  hidden: { opacity: 0, y: 10 },
   show: { opacity: 1, y: 0, transition: { duration: 0.45, ease } }
 }
 
-const floaters = [
-  { icon: 'users', top: '18%', left: '72%', delay: 0 },
-  { icon: 'calendar', top: '68%', left: '80%', delay: 0.6 },
-  { icon: 'masks', top: '78%', left: '18%', delay: 1.2 }
+const still = { hidden: { opacity: 1, y: 0 }, show: { opacity: 1, y: 0 } }
+
+const trust = [
+  { icon: ShieldCheck, label: 'Verified campus identity' },
+  { icon: Sparkles, label: 'No ads' },
+  { icon: Trash2, label: 'Delete your account anytime' }
 ]
 
+/** Light/dark switch — the same control the public website uses, wired to
+ *  the app's own appearance setting so the choice carries into the app. */
+export function AuthThemeToggle() {
+  const { resolvedIsDark, setMode } = useTheme()
+  return (
+    <button
+      type="button"
+      className="au-toggle"
+      onClick={() => setMode(resolvedIsDark ? 'light' : 'dark')}
+      aria-label={resolvedIsDark ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={resolvedIsDark ? 'Light mode' : 'Dark mode'}
+    >
+      {resolvedIsDark ? <Sun className="w-[18px] h-[18px]" strokeWidth={1.8} /> : <Moon className="w-[18px] h-[18px]" strokeWidth={1.8} />}
+    </button>
+  )
+}
+
 /**
- * Shared shell for every auth-flow page (Login, Signup, Create Profile).
- * Owns the full viewport (h-dvh + overflow-hidden — never the browser's
- * own scrollbar) and the desktop split-screen brand panel, so each page
- * only supplies its own copy/fields and automatically gets the same
- * cohesive frame. If a page's content genuinely can't fit a short
- * viewport, the <main> column (not the page) is the single contained
- * scroll region — there is never more than one scrolling element at once.
+ * Shared shell for every sign-in and onboarding screen (Login, Signup,
+ * Forgot Password, Verify Email, Campus Verification, Create Profile).
+ *
+ * It carries the public website's look: the same hero canvas (soft
+ * blue/cyan glow over a masked 64px grid), Inter Tight headlines with the
+ * sheen/accent gradients, Plex Mono eyebrows, a glass card and pill buttons
+ * — in the app's light or dark appearance.
+ *
+ * Layout: on large screens a brand column (logo, headline, trust points and
+ * a real app screen) sits beside the form; on phones it is just the form
+ * with a compact header. The page owns the full viewport (h-dvh,
+ * overflow-hidden) and the form column is the single scroll region when the
+ * content is taller than the screen.
  */
 export default function AuthLayout({
   eyebrow,
@@ -36,102 +64,108 @@ export default function AuthLayout({
   subtitle,
   children,
   footer,
-  maxWidthClass = 'max-w-[400px]',
+  maxWidthClass = 'max-w-[420px]',
   brandHeading = (
     <>
-      Your campus.
+      <span className="au-sheen">Find your campus.</span>
       <br />
-      One place.
+      <span className="au-accent-text">Find your people.</span>
     </>
   ),
-  brandBody = 'Everything happening around your campus — feeds, notes, communities and people, all in one login.'
+  brandBody = 'The private network for your college — feeds, communities, chats and the people around you, in one verified place.'
 }) {
+  const { resolvedIsDark } = useTheme()
+  const reduced = useReducedMotion()
+  const v = reduced ? still : item
+
   return (
-    <div className="h-dvh min-h-dvh w-full overflow-hidden bg-bg dark:bg-[#09090f] flex flex-col lg:flex-row relative">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-28 left-1/2 -translate-x-1/2 lg:left-[26%] w-[420px] h-[420px] sm:w-[560px] sm:h-[560px] rounded-full bg-accent-tint dark:bg-blue-500/10 blur-3xl opacity-70" />
-        <div className="hidden lg:block absolute -bottom-40 right-[-120px] w-[440px] h-[440px] rounded-full bg-accent-glow/10 blur-3xl opacity-40" />
-      </div>
+    <div className="au au-shell h-dvh min-h-dvh w-full overflow-hidden flex flex-col lg:flex-row" data-auth-layout="">
+      <div className="au-bg" aria-hidden="true" />
+      <div className="au-grid" aria-hidden="true" />
 
-      <div className="hidden lg:flex lg:w-[44%] xl:w-[42%] flex-col justify-center px-14 xl:px-20 relative overflow-hidden bg-gradient-to-br from-indigo-600 via-blue-600 to-indigo-700 text-white flex-shrink-0">
-        <div className="absolute -top-24 -right-16 w-72 h-72 rounded-full bg-white/5" aria-hidden="true" />
-        <div className="absolute -bottom-28 -left-14 w-80 h-80 rounded-full bg-white/5" aria-hidden="true" />
-
-        {floaters.map((f) => (
-          <div
-            key={f.icon}
-            className="hidden xl:flex absolute w-11 h-11 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-sm animate-floatSlow"
-            style={{ top: f.top, left: f.left, animationDelay: `${f.delay}s` }}
-            aria-hidden="true"
-          >
-            <Icon name={f.icon} className="w-5 h-5 text-white/70" strokeWidth={1.5} />
-          </div>
-        ))}
-
+      <aside className="hidden lg:flex relative lg:w-[46%] xl:w-[48%] flex-shrink-0 flex-col px-12 xl:px-16 py-10 overflow-hidden border-r border-[color:var(--au-line)]">
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={reduced ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease }}
-          className="relative"
+          className="relative flex flex-col h-full"
         >
-          <Link to="/" className="inline-flex items-center" aria-label="Back to Campinity home">
-            <Logo className="w-8 h-8" withWordmark forceDark />
+          <Link to="/" className="inline-flex items-center self-start rounded-lg" aria-label="Back to Campinity home">
+            <Logo className="w-8 h-8" withWordmark />
           </Link>
-          <p className="mt-8 text-[2.15rem] xl:text-4xl font-display font-bold leading-tight">{brandHeading}</p>
-          <p className="mt-4 text-indigo-100/90 text-[15px] leading-relaxed max-w-sm">{brandBody}</p>
+
+          <div className="mt-[9vh] max-w-[440px] relative z-10">
+            <p className="au-eyebrow">Campinity · for students</p>
+            <p className="au-display mt-5 text-[2.6rem] xl:text-[3.1rem]">{brandHeading}</p>
+            <p className="mt-5 text-[15.5px] leading-relaxed au-muted max-w-[380px]">{brandBody}</p>
+            <ul className="mt-7 flex flex-wrap gap-2" aria-label="Why students trust Campinity">
+              {trust.map(({ icon: TrustIcon, label }) => (
+                <li key={label} className="au-chip">
+                  <TrustIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                  {label}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* A real app screen, peeking up from the bottom like on the website.
+              Only where there is room for it (wide and tall screens). */}
+          <div
+            className="hidden xl:block [@media(max-height:799px)]:!hidden absolute right-0 -bottom-[150px] w-[230px] pointer-events-none select-none"
+            aria-hidden="true"
+          >
+            <div className="au-phone-glow" />
+            <div className="au-phone">
+              <img src={resolvedIsDark ? '/marketing/screens/home-dark.webp' : '/marketing/screens/home.webp'} alt="" decoding="async" loading="lazy" />
+            </div>
+          </div>
         </motion.div>
-      </div>
+      </aside>
 
       <div className="relative z-10 flex-1 min-h-0 flex flex-col">
-        <header className="lg:hidden relative container-px pt-5 flex-shrink-0">
-          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
-            <Link to="/" className="inline-flex items-center" aria-label="Back to Campinity home">
-              <Logo className="w-7 h-7" withWordmark />
-            </Link>
-          </motion.div>
+        <header className="relative flex items-center justify-between gap-3 px-5 sm:px-8 pt-5 flex-shrink-0">
+          <Link to="/" className="inline-flex items-center rounded-lg lg:invisible" aria-label="Back to Campinity home">
+            <Logo className="w-7 h-7" withWordmark />
+          </Link>
+          <AuthThemeToggle />
         </header>
 
-        <main className="relative flex-1 min-h-0 flex items-center justify-center container-px py-4 sm:py-8 overflow-y-auto">
-          <motion.div variants={stagger} initial="hidden" animate="show" className={`w-full ${maxWidthClass}`}>
-            {(eyebrow || title) && (
-              <motion.div variants={item}>
-                {eyebrow && <p className="eyebrow mb-2.5 text-center">{eyebrow}</p>}
-                <h1 className="text-center font-display font-bold text-balance text-[1.6rem] leading-[1.15] sm:text-[1.75rem]">
-                  {title}
-                </h1>
-                {subtitle && (
-                  <p className="mt-2 text-center text-[13.5px] sm:text-[14.5px] text-ink-soft dark:text-gray-400 leading-relaxed text-balance">
-                    {subtitle}
-                  </p>
-                )}
-              </motion.div>
-            )}
+        <main className="au-scroll relative flex-1 min-h-0 overflow-y-auto">
+          <div className="min-h-full flex items-center justify-center px-5 sm:px-8 py-6 sm:py-10">
+            <motion.div variants={stagger} initial="hidden" animate="show" className={`w-full ${maxWidthClass}`}>
+              {(eyebrow || title) && (
+                <motion.div variants={v} className="text-center">
+                  {eyebrow && <p className="au-eyebrow mb-3">{eyebrow}</p>}
+                  <h1 className="au-title text-balance text-[1.75rem] sm:text-[2rem]">{title}</h1>
+                  {subtitle && (
+                    <p className="mt-2.5 text-[14px] sm:text-[15px] au-muted leading-relaxed text-balance">{subtitle}</p>
+                  )}
+                </motion.div>
+              )}
 
-            <motion.div
-              variants={item}
-              className="mt-6 sm:mt-7 rounded-xl3 border border-line dark:border-white/10 bg-surface dark:bg-[#11131a] shadow-card dark:shadow-none p-5 sm:p-7"
-            >
-              {children}
+              <motion.div variants={v} className="au-card mt-7 p-5 sm:p-7">
+                {children}
+              </motion.div>
+
+              {footer && (
+                <motion.div variants={v} className="mt-6 text-center text-[14px] au-muted">
+                  {footer}
+                </motion.div>
+              )}
+
+              <motion.p variants={v} className="mt-4 text-center text-[12px] au-faint">
+                By continuing you agree to Campinity&apos;s{' '}
+                <Link to="/legal/terms" className="underline decoration-[color:var(--au-line-strong)] underline-offset-2 hover:text-[color:var(--au-text)]">
+                  Terms
+                </Link>{' '}
+                and{' '}
+                <Link to="/legal/privacy" className="underline decoration-[color:var(--au-line-strong)] underline-offset-2 hover:text-[color:var(--au-text)]">
+                  Privacy Policy
+                </Link>
+                .
+              </motion.p>
             </motion.div>
-
-            {footer && (
-              <motion.div variants={item} className="mt-5 text-center text-[13.5px] text-ink-soft dark:text-gray-400">
-                {footer}
-              </motion.div>
-            )}
-
-            <motion.p variants={item} className="hidden xs:block mt-4 text-center text-2xs text-ink-faint dark:text-gray-500">
-              By continuing you agree to Campinity's{' '}
-              <a href="#" className="text-ink-soft hover:text-accent dark:text-gray-400 dark:hover:text-blue-400 transition-colors duration-200">
-                Terms
-              </a>{' '}
-              and{' '}
-              <a href="#" className="text-ink-soft hover:text-accent dark:text-gray-400 dark:hover:text-blue-400 transition-colors duration-200">
-                Privacy Policy
-              </a>
-              .
-            </motion.p>
-          </motion.div>
+          </div>
         </main>
       </div>
     </div>
