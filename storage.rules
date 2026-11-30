@@ -54,8 +54,18 @@ service firebase.storage {
     match /studentIds/{uid} {
       allow read, write, delete: if isOwner(uid);
     }
+    // HARDENED (2026-11-30, NOT deployed): ID PHOTOS only — JPEG/PNG/WebP
+    // under 6 MB (the Admin review screen previews images inline and refuses
+    // larger files), written once (no silent replacement of a submitted ID),
+    // deletable by the owner (src/verification cleans up an orphan photo if
+    // the review request can't be recorded).
     match /verificationDocuments/{uid}/{requestId}/{fileName} {
-      allow read, write: if isOwner(uid);
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && resource == null &&
+        request.resource.size > 0 && request.resource.size < 6 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update: if false;
+      allow delete: if isOwner(uid);
     }
 
     // achievementCertificates/{uid}/{submissionId}/{file} — Verified

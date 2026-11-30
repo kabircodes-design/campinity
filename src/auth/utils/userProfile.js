@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from '../../firebase/firebase'
 import { buildSearchIndexFields } from '../../firebase/profileService.js'
 
@@ -61,22 +61,6 @@ export async function setCampusVerification(uid, { verifiedCampus, verificationM
     })
   }
   await saveUserProfile(uid, { verifiedCampus, verificationMethod, verificationStatus })
-}
-
-/**
- * Logs a college-ID submission into verificationRequests for future
- * manual/admin review. Structure only — no review UI exists yet.
- */
-export async function createVerificationRequest({ uid, name, college, idCardUrl, verificationMethod }) {
-  await addDoc(collection(db, 'verificationRequests'), {
-    uid,
-    name: name || '',
-    college: college || '',
-    idCardUrl,
-    verificationMethod,
-    status: 'pending',
-    submittedAt: serverTimestamp()
-  })
 }
 
 /**

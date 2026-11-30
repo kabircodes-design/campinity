@@ -1067,8 +1067,28 @@ service cloud.firestore {
     // campus-verification step. Only the submitting user may create or
     // read their own request; no listing, no updates, no deletes from
     // the client (reviewed by an admin process later).
+    // HARDENED (2026-11-30, NOT deployed): a request can only be created in
+    // the exact shape the Campinity team's review queue reads
+    // (adminListVerificationRequests: status == 'pending' ORDER BY createdAt;
+    // the review screen opens documentPath) — see
+    // src/verification/idVerificationService.js. Previously any shape was
+    // accepted, so onboarding wrote requests the queue could never list
+    // (submittedAt, no documentPath), and a client could create a request
+    // already marked 'approved'. It still grants nothing: only the review
+    // (Admin SDK) sets users/{uid}.verifiedCampus.
     match /verificationRequests/{requestId} {
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid &&
+        request.resource.data.keys().hasOnly(['uid', 'collegeId', 'status', 'verificationMethod', 'documentPath', 'createdAt', 'reviewedAt', 'reviewedBy']) &&
+        request.resource.data.keys().hasAll(['uid', 'status', 'documentPath', 'createdAt']) &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.get('verificationMethod', 'college_id') == 'college_id' &&
+        request.resource.data.documentPath is string &&
+        request.resource.data.documentPath.matches('verificationDocuments/' + request.auth.uid + '/' + requestId + '/[^/]+') &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.get('reviewedAt', null) == null &&
+        request.resource.data.get('reviewedBy', null) == null &&
+        (request.resource.data.get('collegeId', null) == null ||
+          (request.resource.data.collegeId is string && request.resource.data.collegeId.size() <= 128));
       allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
       allow update, delete: if false;
     }

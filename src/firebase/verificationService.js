@@ -1,42 +1,11 @@
 import { collection, doc, getDocs, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
+import { getDownloadURL, ref } from 'firebase/storage'
 import { db, storage } from './firebase.js'
 
-/**
- * Uploads the ID document to Storage first, then creates the
- * Firestore request record referencing only the Storage PATH — never
- * a public download URL, matching the explicit privacy requirement
- * ("do not store public download URLs in a user profile" extends
- * here too: nothing about this document should be casually
- * shareable). getDownloadURL() is deliberately never called for this
- * upload — reviewing admins fetch it on demand via
- * getVerificationDocumentUrl() below, gated by the Storage rule's own
- * owner-or-admin check, not by whether a URL happens to be floating
- * around in a Firestore field.
- */
-export async function submitVerificationRequest({ uid, collegeId, file }) {
-  if (!uid) throw new Error('You need to be signed in.')
-  if (!file) throw new Error('Please choose your ID document.')
-
-  const requestRef = doc(collection(db, 'verificationRequests'))
-  const documentPath = `verificationDocuments/${uid}/${requestRef.id}/${Date.now()}-${file.name}`
-
-  await uploadBytes(ref(storage, documentPath), file)
-
-  await runTransaction(db, async (transaction) => {
-    transaction.set(requestRef, {
-      uid,
-      collegeId: collegeId || null,
-      status: 'pending',
-      documentPath,
-      createdAt: serverTimestamp(),
-      reviewedAt: null,
-      reviewedBy: null
-    })
-  })
-
-  return requestRef.id
-}
+// Submitting an ID: src/verification/idVerificationService.js
+// (submitIdVerification) — the one pipeline used by onboarding and the
+// in-app Verify page. The helpers below are the legacy client-side review
+// tools used by /verification-requests.
 
 /**
  * Admin-only in practice — see getPendingCollegeRequests' identical

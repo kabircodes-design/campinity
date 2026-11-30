@@ -92,8 +92,12 @@ export function resolveOnboardingRoute(profile) {
     return '/create-profile'
   }
 
+  // An ID already submitted ('pending') is waiting for the Campinity team's
+  // review — the user moves on to their profile instead of being sent back
+  // to the verification step (which used to force "Skip for now" and
+  // overwrite the submission's status).
   const status = profile?.verificationStatus
-  if (!status || status === 'not_started' || status === 'pending') {
+  if (!status || status === 'not_started') {
     return '/campus-verification'
   }
 

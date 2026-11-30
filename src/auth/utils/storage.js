@@ -8,9 +8,4 @@ export async function uploadProfileImage(uid, file) {
   return getDownloadURL(fileRef)
 }
 
-/** Uploads a college ID card image to studentIds/{uid} and returns its public download URL. */
-export async function uploadStudentId(uid, file) {
-  const fileRef = ref(storage, `studentIds/${uid}`)
-  await uploadBytes(fileRef, file)
-  return getDownloadURL(fileRef)
-} 
+// College ID photos: see src/verification/idVerificationService.js (private path, no download URL).
