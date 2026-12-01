@@ -147,6 +147,18 @@ export function resolveOnboardingRoute(profile) {
   return '/create-profile'
 }
 
+/**
+ * Where to go right after login, Google sign-in or email verification, given
+ * getOwnProfileForRouting()'s result. When the server couldn't be reached
+ * (confirmed: false) the user goes to /home: its guard waits for the
+ * server-confirmed profile (showing the offline / retry screen meanwhile) and
+ * then sends them to the right onboarding step — so nothing is ever routed on
+ * cached or missing data.
+ */
+export function resolvePostAuthRoute({ profile, confirmed }) {
+  return confirmed ? resolveOnboardingRoute(profile) : '/home'
+}
+
 export function isCampusVerified(profile) {
   return profile?.verifiedCampus === true
 }

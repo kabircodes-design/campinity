@@ -6,7 +6,7 @@ import AuthLayout from '../components/AuthLayout.jsx'
 import Button from '../components/Button.jsx'
 import AuthNotice from '../components/AuthNotice.jsx'
 import { auth } from '../../firebase/firebase.js'
-import { resolveOnboardingRoute } from '../components/ProtectedRoute.jsx'
+import { resolvePostAuthRoute } from '../components/ProtectedRoute.jsx'
 import { ensureUserDoc } from '../utils/userProfile.js'
 import {
   EMAIL_VERIFICATION_PROVIDER,
@@ -42,8 +42,14 @@ async function routeAfterVerified(navigate) {
   }
   // Fresh ID token so anything reading the email_verified claim sees it right away.
   await user.getIdToken(true).catch(() => {})
-  const profile = await ensureUserDoc(user).catch(() => null)
-  navigate(resolveOnboardingRoute(profile), { replace: true })
+  // ensureUserDoc reads the server copy. If that fails (e.g. offline), /home's
+  // guard waits for the server-confirmed profile and routes from it — never
+  // a guess (this used to fall back to the verification step for everyone).
+  const result = await ensureUserDoc(user).then(
+    (profile) => ({ profile, confirmed: true }),
+    () => ({ profile: null, confirmed: false })
+  )
+  navigate(resolvePostAuthRoute(result), { replace: true })
 }
 
 /** Re-reads the signed-in user from Firebase. Returns true only if Firebase says verified. */

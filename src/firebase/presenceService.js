@@ -29,6 +29,18 @@ export async function touchPresence(uid) {
   await setDoc(doc(db, 'users', uid), { lastActiveAt: serverTimestamp() }, { merge: true }).catch(() => {})
 }
 
+/**
+ * True for users/{uid} data holding ONLY what touchPresence() writes. Right
+ * after sign-in the SDK can serve this device's own acknowledged heartbeat
+ * ({ lastActiveAt } alone) as if it were the server document; a real profile
+ * always has more (uid, email, profileCompleted…). Routing must not trust it.
+ */
+export function isPresenceOnlyData(data) {
+  if (!data) return false
+  const keys = Object.keys(data)
+  return keys.length > 0 && keys.every((k) => k === 'lastActiveAt')
+}
+
 /** true/false/null (null = no presence data at all, e.g. never signed in since this feature shipped). */
 export function isOnline(profile) {
   const ms = profile?.lastActiveAt?.toMillis?.()

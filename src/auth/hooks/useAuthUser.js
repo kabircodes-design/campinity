@@ -191,8 +191,16 @@ export function useAuthUser() {
   // and every HEARTBEAT_INTERVAL_MS while a user is signed in and this
   // hook (i.e. any protected route) is mounted; only while the tab is
   // actually visible, so a backgrounded tab doesn't keep writing.
+  //
+  // It starts only once the SERVER profile is confirmed (profileSettled).
+  // The heartbeat is a merge write to users/{uid}; right after sign-in the
+  // SDK can briefly serve this device's own acknowledged write
+  // ({ lastActiveAt } alone) as if it were the server document, so a
+  // routing read in that window (login, Google sign-in, the guards) saw an
+  // "empty" profile — traced 2026-12-01: a pending user sent to
+  // /campus-verification instead of /create-profile.
   useEffect(() => {
-    if (!user?.uid) return undefined
+    if (!user?.uid || !profileSettled) return undefined
 
     touchPresence(user.uid)
     const interval = window.setInterval(() => {
@@ -208,7 +216,7 @@ export function useAuthUser() {
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [user?.uid])
+  }, [user?.uid, profileSettled])
 
   return { user, profile, loading, profileSettled, profileUnavailable: Boolean(user) && profileUnavailable && !profileSettled }
 }

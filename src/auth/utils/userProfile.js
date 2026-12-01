@@ -1,6 +1,7 @@
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { doc, getDoc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from '../../firebase/firebase'
 import { buildSearchIndexFields } from '../../firebase/profileService.js'
+import { isPresenceOnlyData } from '../../firebase/presenceService.js'
 
 /** Fetches the Firestore profile doc for a user. Returns null if it doesn't exist yet. */
 export async function getUserProfile(uid) {
@@ -64,14 +65,61 @@ export async function setCampusVerification(uid, { verifiedCampus, verificationM
 }
 
 /**
+ * The signed-in user's OWN profile, for deciding where to send them right
+ * after login, Google sign-in or email verification.
+ *
+ * Read from the server, never the local cache: right after sign-in the cached
+ * users/{uid} can be a partial document holding only this device's own
+ * pending write (the presence heartbeat's lastActiveAt), with no
+ * profileCompleted or verificationStatus — routing on it sent a user whose
+ * ID is pending to /campus-verification instead of /create-profile.
+ *
+ * Even a server read can briefly return that same heartbeat-only data (the
+ * SDK serves this device's acknowledged write as the server copy until the
+ * real document catches up), so such a result is re-read a few times. If the
+ * server still has nothing more after that, it is what the server holds and
+ * is returned as-is (same routing as before for such an account).
+ *
+ * Returns { profile, confirmed }. confirmed is false only when the server
+ * can't be reached; callers must then not route on (or create) the profile —
+ * see resolvePostAuthRoute() in ProtectedRoute.jsx. Other errors (e.g.
+ * permission-denied) are thrown as before.
+ */
+const ROUTING_REREAD_DELAYS_MS = [250, 500, 1000]
+
+export async function getOwnProfileForRouting(uid) {
+  try {
+    let data = null
+    for (let attempt = 0; ; attempt++) {
+      const snap = await getDocFromServer(doc(db, 'users', uid))
+      data = snap.exists() ? snap.data() : null
+      if (!isPresenceOnlyData(data) || attempt >= ROUTING_REREAD_DELAYS_MS.length) break
+      await new Promise((resolve) => setTimeout(resolve, ROUTING_REREAD_DELAYS_MS[attempt]))
+    }
+    return { profile: data, confirmed: true }
+  } catch (err) {
+    if (err?.code !== 'unavailable') throw err
+    return { profile: null, confirmed: false }
+  }
+}
+
+/**
  * Ensures a users/{uid} doc exists for a Google sign-in (which skips the
  * normal email/password signup path where the doc is usually created
  * first). Returns the existing profile, or null for a brand-new doc —
  * resolveOnboardingRoute() in ProtectedRoute.jsx treats null the same as
  * a fresh "not_started" doc, so callers don't need to special-case it.
+ *
+ * The doc is only created when the SERVER confirms it's missing: creating it
+ * merges verificationStatus/profileCompleted defaults, which must never
+ * overwrite an existing account. If the server can't be reached it throws
+ * (code 'unavailable') instead of guessing.
  */
 export async function ensureUserDoc(user) {
-  const existing = await getUserProfile(user.uid)
+  const { profile: existing, confirmed } = await getOwnProfileForRouting(user.uid)
+  if (!confirmed) {
+    throw Object.assign(new Error('We couldn’t reach Campinity to load your account. Check your connection and try again.'), { code: 'unavailable' })
+  }
   if (!existing) {
     await createInitialUserDoc(user.uid, user.email)
     return null

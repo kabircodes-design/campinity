@@ -12,8 +12,8 @@ import { useAuthForm } from '../hooks/useAuthForm.js'
 import { validateLoginForm } from '../validation/authValidation.js'
 import { sanitizeEmail, sanitizePassword } from '../utils/sanitize.js'
 import { auth, googleProvider } from '../../firebase/firebase.js'
-import { getUserProfile } from '../utils/userProfile.js'
-import { resolveOnboardingRoute } from '../components/ProtectedRoute.jsx'
+import { getOwnProfileForRouting } from '../utils/userProfile.js'
+import { resolvePostAuthRoute } from '../components/ProtectedRoute.jsx'
 import { getAuthErrorMessage, logAuthErrorForDebug } from '../utils/authErrorMessages.js'
 import { completeGoogleRedirect, routeAfterGoogleSignIn, signInWithGoogle } from '../utils/googleAuth.js'
 
@@ -80,8 +80,8 @@ export default function LoginPage() {
       return
     }
 
-    const profile = await getUserProfile(user.uid)
-    navigate(resolveOnboardingRoute(profile))
+    // Server copy, never the local cache (see getOwnProfileForRouting).
+    navigate(resolvePostAuthRoute(await getOwnProfileForRouting(user.uid)))
   })
 
   const handleGoogle = async () => {
