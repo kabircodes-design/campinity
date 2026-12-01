@@ -63,14 +63,13 @@ export function useRadarLocation(uid, enabled) {
       setCurrentPosition({ lat: latitude, lng: longitude, accuracy, capturedAt: Date.now() })
       setError('')
 
-      try {
-        lastWriteRef.current = await maybeUpdateMyLocation(uid, position.coords, lastWriteRef.current)
-      } catch (err) {
-        // A failed write shouldn't block the rest of Radar — the
-        // campus pool (radarService.js) doesn't depend on this at
-        // all; only the distance-badge enhancement is affected.
-        console.error('Failed to update Radar location:', err)
-      }
+      // Phase 2: the position is stored by the radarNearby Cloud Function
+      // (server-side, with movement-plausibility checks), not written from
+      // the device — a client write here would also trip radarNearby's
+      // one-update-per-5-seconds limit. maybeUpdateMyLocation is kept for
+      // the legacy path only.
+      void maybeUpdateMyLocation
+      lastWriteRef.current = { lat: latitude, lng: longitude, timestamp: Date.now() }
     }
 
     if (isNative) {

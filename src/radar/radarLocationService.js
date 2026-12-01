@@ -107,7 +107,37 @@ export async function disableRadarVisibility(uid) {
  * every returned result's distance comes from an actual haversineMeters
  * calculation against the real stored lat/lng.
  */
-export async function findNearbyUserLocations(currentUid, lat, lng, { pageSize = 40 } = {}) {
+/**
+ * Secure proximity (Phase 2) — what the deployed backend and rules require.
+ * radarLocations is owner-read-only in firestore.rules, so the direct
+ * geohash query below (reading other people's documents) is refused.
+ * The `radarNearby` Cloud Function stores this user's position server-side
+ * and returns only { uid, distanceMeters } (rounded to 50 m) for nearby,
+ * opted-in (users.radarVisible), verified, non-blocked students of the same
+ * college; nobody else's coordinates ever reach this device.
+ * radarNearby allows one lookup per user every 5 s: the answer is reused
+ * briefly so fast position updates don't trip that limit.
+ */
+let lastSecure = { at: 0, result: null }
+export async function findNearbyUserLocations(currentUid, lat, lng, { accuracy = null } = {}) {
+  if (!currentUid || lat == null || lng == null) return []
+  if (lastSecure.result && Date.now() - lastSecure.at < 6000) return lastSecure.result
+  const { getFunctions, httpsCallable } = await import('firebase/functions')
+  const result = await httpsCallable(getFunctions(), 'radarNearby')({ lat, lng, accuracy })
+  const nearby = Array.isArray(result.data?.nearby) ? result.data.nearby : []
+  const mapped = nearby
+    .filter((n) => n && n.uid && n.uid !== currentUid)
+    .map((n) => ({ uid: n.uid, distanceMeters: n.distanceMeters, accuracy }))
+    .sort((a, b) => a.distanceMeters - b.distanceMeters)
+  lastSecure = { at: Date.now(), result: mapped }
+  return mapped
+}
+
+/**
+ * The previous direct-read implementation, kept only for reference/tests of
+ * the old rules. Not used: the deployed rules refuse it.
+ */
+export async function findNearbyUserLocationsLegacy(currentUid, lat, lng, { pageSize = 40 } = {}) {
   const centerCell = geohashPrefixForQuery(lat, lng)
   const cellsToQuery = geohashNeighborhood(centerCell)
 

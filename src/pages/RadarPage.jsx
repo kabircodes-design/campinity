@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { ArrowLeft, Search, MapPin, AlertTriangle, Info, RefreshCw } from 'lucide-react'
-import { auth } from '../firebase/firebase.js'
+import { doc, setDoc } from 'firebase/firestore'
+import { auth, db } from '../firebase/firebase.js'
+import { disableRadarVisibility } from '../radar/radarLocationService.js'
 import { useProfile } from '../radar/useProfileOnce.js'
 import { useRadarPresence } from '../radar/useRadarPresence.js'
 import RadarScanner from '../radar/RadarScanner.jsx'
@@ -43,7 +45,21 @@ export default function RadarPage() {
   const currentUid = auth.currentUser?.uid
   const { profile: myProfile } = useProfile(currentUid)
 
-  const [radarEnabled, setRadarEnabled] = useState(true)
+  // Radar is OFF until the student turns it on (privacy; the deployed
+  // radarNearby function only includes users with radarVisible === true).
+  // The choice is saved on the profile, not just in this page's memory.
+  const [visibleOverride, setVisibleOverride] = useState(null)
+  const radarEnabled = visibleOverride ?? myProfile?.radarVisible === true
+  const setRadarEnabled = async (update) => {
+    const next = typeof update === 'function' ? update(radarEnabled) : Boolean(update)
+    setVisibleOverride(next)
+    try {
+      await setDoc(doc(db, 'users', currentUid), { radarVisible: next }, { merge: true })
+      if (!next) await disableRadarVisibility(currentUid).catch(() => {})
+    } catch {
+      setVisibleOverride(!next)
+    }
+  }
   const [selectedMatch, setSelectedMatch] = useState(null)
   const [activeFilters, setActiveFilters] = useState([])
 
@@ -173,7 +189,13 @@ export default function RadarPage() {
 
             <div className="px-4 lg:px-0 mt-2 lg:mt-0">
               {!radarEnabled ? (
-                <p className="text-center text-sm text-gray-400 py-16">Radar is hidden — you're not visible to others either.</p>
+                <div className="text-center py-16">
+                  <p className="text-sm text-gray-500">Radar is off — you aren’t visible to anyone.</p>
+                  <p className="mt-1 text-xs text-gray-400">Turn it on to see verified students from your college nearby (shown as an approximate distance, never your exact location).</p>
+                  <button type="button" onClick={() => setRadarEnabled(true)} className="mt-4 inline-flex items-center rounded-full bg-gray-900 px-4 py-2 text-xs font-semibold text-white">
+                    Turn on Radar
+                  </button>
+                </div>
               ) : loading ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                   {Array.from({ length: 6 }).map((_, i) => (
