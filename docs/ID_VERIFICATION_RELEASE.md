@@ -1,8 +1,8 @@
-# ID verification release candidate (`release/id-verification-main`)
+# ID verification release — Phase 1 final candidate (`release/phase1-final-hardening`)
 
-**Status:** release candidate. **Nothing is pushed, deployed or applied.** Every production step below needs the owner's separate approval.
+**Status:** final release candidate. **Not pushed, merged or deployed.** Every production step below needs the owner's separate approval.
 
-**Base:** production `main` at `f138f7c`.
+**Base:** production `main` at `f138f7c`. This branch is the already-pushed candidate `release/id-verification-main` (`b5f4eb5`, unchanged) plus the Phase 1 hardening commits.
 
 **Commits**, oldest first:
 
@@ -12,7 +12,10 @@
 | `7fe306d` | Unify college-ID verification. Fixes onboarding submissions that the review queue never showed, removes college-email verification, and hardens the rules (**not deployed**). | App + rules |
 | `9b84e67` | Fix the cold-load routing race: route decisions wait for the server-confirmed profile. | App |
 | `136efc7` | Migration script safety: skip verified users, duplicates, and files the review screen can't preview. | Owner-run script |
-| *(this file)* | Release notes, rules package and device test plan. | Docs |
+| `b5f4eb5` | Release notes, rules package and device test plan (original candidate). | Docs |
+| `43df8ff` | **Fresh-login routing fix.** A pending user is now sent to Create Profile after login, Google sign-in or email verification (server-first profile read; the presence heartbeat waits for the confirmed profile). | App + tests |
+| `7535640` | **"Take a photo"** (rear camera) next to the gallery, sharing one pipeline. **Damaged photos are refused** instead of uploaded. | App + tests |
+| *(this file)* | Phase 1 final results: tests, Samsung A15, real Admin app on the emulators. | Docs |
 
 **Not included** (separate branches): the legal pages, the consent foundation and its rule, `/auth/action`, the founder-identity wording and the ownership inventory.
 
@@ -29,6 +32,9 @@
 - **After submitting at onboarding,** "Continue" no longer overwrites the status with "skipped".
 - **Direct links and refreshes** no longer bounce people through onboarding (routing race fixed).
 - **If the profile can't be loaded,** a "We couldn't load your account" / "You're offline" screen offers Try again and Log out, instead of a wrong redirect. It clears itself when the profile arrives.
+- **Right after login** (email, Google, or "I've verified my email"), a user whose ID is pending goes to Create Profile — not back to the verification step. If the server can't be reached, the app waits on the offline/retry screen instead of guessing.
+- **"Take a photo"** opens the rear camera directly (Android app and phone browsers); "Choose a photo of your ID" still opens the gallery. If the camera is closed or camera permission is denied, a calm note explains how to allow it or use the gallery.
+- **A damaged photo** ("We couldn't open that photo — it may be damaged…") is refused before anything is uploaded.
 
 ## 2. Rules deployment package (needs separate approval)
 
@@ -125,9 +131,69 @@ Optionally, with approval, close it as superseded later.
 
 The original ID photo (`studentIds/<uid>`) is still stored. Its deletion falls under the pending 180-day verification-document retention decision.
 
-## 4. Samsung Galaxy A15: manual test checklist
+## 4. Test results (2026-12-01, this branch)
 
-**Not yet run.** Nothing below has passed on a real device until the owner runs it.
+All automated and device tests ran against **local Firebase emulators** (demo project `demo-campinity-e2e`). No production data, accounts or credentials were used. Network capture showed no request to any Firebase or Google Cloud backend; the only external hosts were Google Fonts and Google's public sign-in scripts.
+
+**Automated**
+
+| Suite | Result |
+|---|---|
+| Production build | Passes. No emulator wiring in the output. |
+| Unit suite (scratch Vitest harness, includes feature-branch tests) | 135 passed, 22 failed. The 22 are tests for features not in this release; they fail identically on the original candidate and on production `main`. **0 regressions.** |
+| Of which: login routing (`tests/login-routing.test.jsx`) | 17/17. 15 of these fail on the original candidate, as intended. |
+| Of which: camera, gallery and damaged photo (`tests/id-camera-capture.test.jsx`) | 11/11. 7 fail on the original candidate. |
+| Of which: routing race / ID verification | all pass |
+| Firestore + Storage rules (emulator) | 25/25 |
+| Migration script (emulator) | 9/9 |
+| Browser: cold-load routing | 12/12 |
+| Browser: ID verification flow | 27/27 |
+| Browser: login routing matrix (pending, switch, not started, skipped, completed, offline, Google sign-in via the Auth emulator, email-verification continuation) | 14/14 |
+| Browser: integration (queue logic, reject, resubmit, approve, account switching, Skip) | 16/16. The test that failed on the original candidate ("pending user lands on Create Profile") now passes. |
+| Browser: full sign-up/login journey | 37/37 |
+| **Real Admin app** (`/admin`) with the **Functions emulator** (Node 20) | 34/35 (see below) |
+
+**Real Admin app on the emulators** (Auth, Firestore, Storage, Functions; Node 20; development-only wiring, not committed):
+- PASS: first-time setup through the lock screen; session issued.
+- PASS: only a hash and salt stored; reload re-locks; wrong password refused.
+- PASS: queue opens and lists submissions; private photo preview; Approve; Reject with a reason.
+- PASS: student sees approved, or rejected with the form back; re-submission returns to the queue.
+- PASS: non-admin account and guessed password refused.
+- PASS: admin calls without a session, or with a forged one, refused; the admin password can't be replaced once set.
+- PASS: a student can't approve themselves (callable, own request, own profile flag, fake approved request — all denied) and can't read another student's photo.
+- PASS: all Functions calls went to the local emulator.
+- **FAIL, pre-existing, not in this release:** the legacy `platformAdmins` routes (`/verification-requests`, `/college-requests`, `/moderation`) deny real admins. `useIsAdmin`'s effect has `[]` dependencies, so it reads `auth.currentUser` once. The code is identical in production `main`; these routes aren't linked in the app; `/admin` is unaffected.
+
+**Samsung Galaxy A15, real device** (emulator-config debug build of this branch; the previous app build was restored afterwards):
+
+| Check | Result |
+|---|---|
+| Sign up, verify email, ID step shows gallery + **Take a photo** + Skip | PASS |
+| **Direct camera capture:** "Take a photo" opens the Samsung rear camera with no picker; shutter, OK; preview + submit | PASS |
+| Camera permission denied (Android dialog, "Don't allow") → calm note, no error, gallery usable | PASS (permission restored afterwards) |
+| Gallery upload (system photo picker) | PASS |
+| Large photo compression: 10.0 MB 4800×3600 → 2000×1500 JPEG, 0.88 MB | PASS |
+| Invalid file: damaged .jpg from the picker → "may be damaged", nothing uploaded | PASS |
+| Invalid file: PDF / GIF | The Android photo picker doesn't offer them. App-side rejection is covered by unit and browser tests. |
+| Upload interruption: Storage unreachable → stalled (Cancel offered) → connection back → completed by itself (8.8 s), one request | PASS |
+| Cancel: "Upload cancelled. Nothing was submitted.", no request; retry → one pending request | PASS |
+| Pending state: "under review", Continue, no Skip, no form | PASS |
+| Admin queue visibility (real Admin app, desktop) | PASS. During onboarding the request is listed as "Unknown user" (see known issues). |
+| Actual Admin **rejection** → phone shows "previous ID wasn't approved" + form | PASS |
+| Re-submission → back in the queue | PASS |
+| Actual Admin **approval** → phone: "You're already verified", "Verified Campus Member", Home banner gone | PASS |
+| Account switching: verified account → Log out → pending account with incomplete profile → **Create Profile** | PASS (the fixed issue, on the device) |
+| Offline: backend unreachable at cold start → "We couldn't load your account"; offline → "You're offline / Waiting for connection…"; back → continues by itself | PASS |
+| App restart (cold start) → the right page; splash dismissed | PASS |
+
+**Known issues (not blockers; separate follow-ups):**
+1. **"Unknown user" in the Admin queue** for IDs submitted during onboarding, before Create Profile. The deployed `adminListVerificationRequests` takes the name from the profile document, which has no name yet. The photo, uid and review all work. Fix needs a Functions change or saving the sign-up name; Functions are not deployed in this release.
+2. **Camera photos stay in the app's private storage.** Capacitor's capture writes `Android/data/com.campinity.app/files/Pictures/JPEG_*.jpg` and doesn't delete it. It isn't in the gallery and is removed on uninstall. Follow-up: delete after upload.
+3. **Admin access is password-only by design** (the "SIMPLIFIED ADMIN AUTH" block in `functions/functions/index.js`): no `platformAdmins` check and no login rate limit, and `checkAdminPasswordExists` still returns debug error details. Needs a separate, approved Functions change and deploy.
+4. **Legacy `platformAdmins` routes deny real admins** (above). Pre-existing; small client fix (`useIsAdmin` dependencies).
+5. **Test-environment note:** if the app's connection disappears silently mid-submit (seen only when adb's wireless tunnel dropped), the request is saved but the screen can stay on "Submitting for review…" until the app is reopened. A real network change raises Android connectivity events that the SDK reacts to; not reproduced outside the tunnel.
+
+## 4a. Samsung Galaxy A15: manual checklist (for re-running, e.g. after deployment)
 
 **Environment, choose one:**
 - **A. Local, recommended before release.** A debug build of this branch on the A15, pointed at the local Firebase emulators (`adb reverse`). No production data is touched.
@@ -143,7 +209,7 @@ The original ID photo (`studentIds/<uid>`) is still stored. Its deletion falls u
 |---|---|---|
 | 1 | Create a new account, verify the email, and arrive at "Verify you're a real student". | Only the ID-photo option appears; no college-email field. "Skip for now — verify later in the app" is visible. |
 | 2 | Tap the photo box and choose **Gallery / Files**, then the ID photo. | A preview thumbnail, the file name and size, and **Submit for review** becomes enabled. |
-| 3 | Tap the photo box and choose **Camera**, if offered. Take a photo. | The photo appears as the preview. *If no Camera option is offered, record that.* |
+| 3 | Tap **Take a photo**. Take a photo of the ID and confirm. | The rear camera opens directly. The photo appears as the preview. Denying camera permission shows a calm note; the gallery still works. |
 | 4 | Choose the **PDF**. | "Please upload a photo of your ID card, not a PDF." Submit stays disabled. |
 | 5 | Choose the **GIF**, or another unsupported type. | "That file isn't a supported photo…" |
 | 6 | Choose the **large (over 6 MB) photo** and submit. | It uploads; the phone resizes it first. Success as in step 8. |
@@ -163,8 +229,8 @@ The original ID photo (`studentIds/<uid>`) is still stored. Its deletion falls u
 
 ## 5. Approvals needed (each separate)
 
-1. Push `release/id-verification-main` to GitHub. A Vercel **preview** is built automatically.
-2. Merge or fast-forward it to `main`, which deploys the production website.
+1. Push `release/phase1-final-hardening` to GitHub. A Vercel **preview** is built automatically. (`release/id-verification-main` at `b5f4eb5` is already pushed and stays unchanged.)
+2. Fast-forward `main` to this branch's tip, which deploys the production website.
 3. Deploy `firestore.rules` and `storage.rules` (section 2), after step 2 is smoke-tested.
 4. Optional: close the stale legacy request (section 3).
 5. Build and distribute an Android build containing this release (signing and Play Console are out of scope here).
