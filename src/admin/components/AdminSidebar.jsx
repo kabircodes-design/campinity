@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { LayoutGrid, Flag, Image, GraduationCap, ShieldCheck, Gavel, PackageSearch, ShoppingBag, Bell, History, LogOut, Users, Award } from 'lucide-react'
+import { LayoutGrid, Flag, Image, GraduationCap, ShieldCheck, Gavel, PackageSearch, ShoppingBag, Bell, History, LogOut, Users, Award, Smartphone } from 'lucide-react'
 import { useAdminSession } from '../hooks/useAdminSession.jsx'
 import { adminLogout } from '../services/adminAuthService.js'
 
@@ -32,7 +32,10 @@ const NAV_GROUPS = [
   },
   {
     label: 'System',
-    items: [{ key: 'audit-log', label: 'Audit Log', icon: History }]
+    items: [
+      { key: 'audit-log', label: 'Audit Log', icon: History },
+      { key: 'devices', label: 'Admin Devices', icon: Smartphone }
+    ]
   }
 ]
 

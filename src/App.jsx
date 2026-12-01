@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import LandingPage from './pages/LandingPage.jsx'
 import ProtectedRoute, { AppNavigationLoader, PublicRoute, RootRoute } from './auth/components/ProtectedRoute.jsx'
 import AppShell from './components/AppShell.jsx'
@@ -14,6 +14,7 @@ const CampusVerificationPage = lazy(() => import('./auth/pages/CampusVerificatio
 const CreateProfilePage = lazy(() => import('./auth/pages/CreateProfilePage.jsx'))
 const HomePage = lazy(() => import('./pages/HomePage.jsx'))
 const AdminPage = lazy(() => import('./pages/AdminPage.jsx'))
+const LegalDocumentPage = lazy(() => import('./legal/LegalDocumentPage.jsx'))
 const MarketplacePage = lazy(() => import('./marketplace/MarketplacePage.jsx'))
 const CreateProductPage = lazy(() => import('./marketplace/CreateProductPage.jsx'))
 const ProductDetailPage = lazy(() => import('./marketplace/ProductDetailPage.jsx'))
@@ -55,10 +56,7 @@ const NotificationsPage = lazy(() => import('./pages/NotificationsPage.jsx'))
 const NotificationDetailPage = lazy(() => import('./pages/NotificationDetailPage.jsx'))
 const AddCollegePage = lazy(() => import('./pages/AddCollegePage.jsx'))
 const CollegePage = lazy(() => import('./pages/CollegePage.jsx'))
-const CollegeRequestsAdminPage = lazy(() => import('./pages/CollegeRequestsAdminPage.jsx'))
 const VerifyCollegePage = lazy(() => import('./pages/VerifyCollegePage.jsx'))
-const VerificationRequestsAdminPage = lazy(() => import('./pages/VerificationRequestsAdminPage.jsx'))
-const ModerationDashboardPage = lazy(() => import('./pages/ModerationDashboardPage.jsx'))
 const CommunityJoinRequestsPage = lazy(() => import('./pages/CommunityJoinRequestsPage.jsx'))
 const FollowersPage = lazy(() => import('./pages/FollowersPage.jsx'))
 const FollowingPage = lazy(() => import('./pages/FollowingPage.jsx'))
@@ -280,14 +278,10 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/college-requests"
-          element={
-            <ProtectedRoute stage="admin">
-              <CollegeRequestsAdminPage />
-            </ProtectedRoute>
-          }
-        />
+        {/* Legacy admin pages (privileged writes straight from the browser,
+            which the rules always deny) are retired: every admin action is
+            server-authorized in /admin. Old links land there. */}
+        <Route path="/college-requests" element={<Navigate to="/admin" replace />} />
         <Route
           path="/verify-college"
           element={
@@ -296,22 +290,8 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/verification-requests"
-          element={
-            <ProtectedRoute stage="admin">
-              <VerificationRequestsAdminPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/moderation"
-          element={
-            <ProtectedRoute stage="admin">
-              <ModerationDashboardPage />
-            </ProtectedRoute>
-          }
-        />
+        <Route path="/verification-requests" element={<Navigate to="/admin" replace />} />
+        <Route path="/moderation" element={<Navigate to="/admin" replace />} />
 
         <Route
           path="/leaderboard"
@@ -467,6 +447,12 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
+        {/* Public legal documents (drafts until the owner publishes them —
+            src/legal/legalMeta.js). Public on purpose: needed by the stores
+            and readable before sign-up. */}
+        <Route path="/legal" element={<Navigate to="/legal/terms" replace />} />
+        <Route path="/legal/:doc" element={<LegalDocumentPage />} />
 
         <Route path="*" element={<LandingPage />} />
       </Routes>

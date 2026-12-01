@@ -100,10 +100,12 @@ export default function AdminPhotoVerificationPage() {
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-gray-900">{req.displayName}</p>
                     {req.username && <p className="text-xs text-gray-400">@{req.username}</p>}
+                    {req.email && <p className="text-xs text-gray-400 truncate">{req.email}</p>}
                     {req.collegeName && <p className="mt-1 text-xs text-gray-500">{req.collegeName}</p>}
+                    {req.profileCompleted === false && <p className="mt-1 text-[11px] text-gray-400">Submitted during sign-up (profile not finished yet)</p>}
                   </div>
-                  <span className="flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold bg-amber-50 text-amber-600">
-                    Pending
+                  <span className={`flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${req.alreadyVerified ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'}`}>
+                    {req.alreadyVerified ? 'Already verified' : 'Pending'}
                   </span>
                 </div>
               </button>

@@ -18,7 +18,7 @@ export default function AdminToast({ toast, onDismiss }) {
   const isSuccess = toast.tone !== 'error'
 
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[9999] max-w-[90vw]">
+    <div className="fixed bottom-[calc(var(--app-safe-bottom)+1.5rem)] left-1/2 -translate-x-1/2 z-[9999] max-w-[90vw]">
       <div
         className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-white shadow-lg ${
           isSuccess ? 'bg-gray-900' : 'bg-red-600'

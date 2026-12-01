@@ -14,6 +14,7 @@ import AdminLostFoundPage from '../admin/pages/AdminLostFoundPage.jsx'
 import AdminMarketplacePage from '../admin/pages/AdminMarketplacePage.jsx'
 import AdminNotificationsPage from '../admin/pages/AdminNotificationsPage.jsx'
 import AdminAuditLogPage from '../admin/pages/AdminAuditLogPage.jsx'
+import AdminDevicesPage from '../admin/pages/AdminDevicesPage.jsx'
 
 const SECTION_COMPONENTS = {
   overview: AdminOverviewPage,
@@ -27,7 +28,8 @@ const SECTION_COMPONENTS = {
   'lost-found': AdminLostFoundPage,
   marketplace: AdminMarketplacePage,
   notifications: AdminNotificationsPage,
-  'audit-log': AdminAuditLogPage
+  'audit-log': AdminAuditLogPage,
+  devices: AdminDevicesPage
 }
 
 function AdminDashboard() {
