@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CheckCircle2, Clock3, ImagePlus, Loader2, RefreshCw, ShieldCheck, TriangleAlert, X } from 'lucide-react'
-import { ACCEPT_ATTRIBUTE, validateIdFile } from './idImage.js'
+import { Capacitor } from '@capacitor/core'
+import { Camera, CheckCircle2, Clock3, ImagePlus, Info, Loader2, RefreshCw, ShieldCheck, TriangleAlert, X } from 'lucide-react'
+import { ACCEPT_ATTRIBUTE, CAMERA_ACCEPT_ATTRIBUTE, validateIdFile } from './idImage.js'
 import { getMyVerificationState, submitIdVerification } from './idVerificationService.js'
 
 /**
@@ -47,6 +48,24 @@ const STYLES = {
   }
 }
 
+/**
+ * "Take a photo" opens the rear camera directly through a file input with
+ * capture="environment": in the Android app, Capacitor's WebView client turns
+ * that into the system camera (CAMERA permission + FileProvider are already
+ * declared); mobile browsers do the same. It's shown only where that works —
+ * the native app, or a touch-first browser — and desktop keeps the one
+ * gallery/file option. Camera photos go through the same pick() → validation
+ * → compression → upload path as gallery photos.
+ */
+function canCaptureDirectly() {
+  try {
+    if (Capacitor.isNativePlatform()) return true
+    return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
+  } catch {
+    return false
+  }
+}
+
 const fmtDate = (t) => (t?.toDate ? t.toDate().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null)
 
 export default function IdVerificationForm({ uid, collegeId = null, variant = 'app', renderActions, onStateChange }) {
@@ -62,6 +81,21 @@ export default function IdVerificationForm({ uid, collegeId = null, variant = 'a
   const taskRef = useRef(null)
   const mounted = useRef(true)
   const inputRef = useRef(null)
+  const cameraRef = useRef(null)
+  const [canCapture] = useState(canCaptureDirectly)
+  const [cameraNote, setCameraNote] = useState('')
+
+  // The camera closed without a photo: the user backed out, or camera
+  // permission was denied (Android reports both the same way). Never an
+  // error — the gallery option is right there.
+  useEffect(() => {
+    const el = cameraRef.current
+    if (!el) return undefined
+    const onCancel = () =>
+      setCameraNote('No photo was taken. If the camera didn’t open, allow camera access for Campinity in your phone’s settings — or choose a photo from your gallery instead.')
+    el.addEventListener('cancel', onCancel)
+    return () => el.removeEventListener('cancel', onCancel)
+  })
 
   // Set on every mount (React StrictMode mounts, unmounts and mounts again in
   // development — a guard only cleared on unmount would stay false forever).
@@ -98,6 +132,7 @@ export default function IdVerificationForm({ uid, collegeId = null, variant = 'a
     const f = e.target.files?.[0] || null
     e.target.value = ''
     setError('')
+    setCameraNote('')
     if (!f) return
     const problem = validateIdFile(f)
     if (problem) {
@@ -231,12 +266,27 @@ export default function IdVerificationForm({ uid, collegeId = null, variant = 'a
           )}
           <span className="min-w-0">
             <span className={`block text-sm font-semibold ${s.strong}`}>{file ? 'Change photo' : 'Choose a photo of your ID'}</span>
-            <span className={`block text-[12.5px] truncate ${s.faint}`}>{file ? `${file.name} · ${(file.size / (1024 * 1024)).toFixed(1)} MB` : 'JPG, PNG or WebP · camera or gallery'}</span>
+            <span className={`block text-[12.5px] truncate ${s.faint}`}>{file ? `${file.name} · ${(file.size / (1024 * 1024)).toFixed(1)} MB` : 'JPG, PNG or WebP · from your gallery'}</span>
           </span>
-          <Camera className={`w-4 h-4 ml-auto flex-shrink-0 ${s.faint}`} aria-hidden="true" />
         </label>
         <input ref={inputRef} id="id-photo" type="file" accept={ACCEPT_ATTRIBUTE} onChange={pick} disabled={uploading} className="sr-only" />
       </div>
+
+      {canCapture && (
+        <div>
+          <label htmlFor="id-camera" className={`${s.secondary} cursor-pointer ${uploading ? 'pointer-events-none opacity-50' : ''}`}>
+            <Camera className="w-4 h-4" aria-hidden="true" /> Take a photo
+          </label>
+          <input ref={cameraRef} id="id-camera" type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" onChange={pick} disabled={uploading} className="sr-only" />
+        </div>
+      )}
+
+      {cameraNote && !error && (
+        <p className={s.info} role="status">
+          <Info className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+          <span>{cameraNote}</span>
+        </p>
+      )}
 
       {uploading && (
         <div role="status" aria-live="polite" className="space-y-2">

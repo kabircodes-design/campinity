@@ -13,6 +13,12 @@
 
 export const ACCEPTED_ID_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
 export const ACCEPT_ATTRIBUTE = 'image/jpeg,image/png,image/webp,image/heic,image/heif'
+/**
+ * The camera input's accept value. It must be exactly "image/*": Capacitor's
+ * Android WebView client only opens the camera for capture + "image/*". The
+ * photo is still checked against ACCEPTED_ID_TYPES by validateIdFile().
+ */
+export const CAMERA_ACCEPT_ATTRIBUTE = 'image/*'
 /** Largest photo we accept from the device before compression. */
 export const MAX_INPUT_BYTES = 20 * 1024 * 1024
 /** Largest file we upload (storage.rules + Admin preview allow < 6 MB). */
@@ -79,6 +85,12 @@ export async function prepareIdPhoto(file) {
 
   // Couldn't decode/re-encode here (e.g. HEIC on a browser without HEIC support).
   const type = (file.type || '').toLowerCase()
+  // This browser CAN decode images, yet this JPG/PNG/WebP wouldn't open: the
+  // file is damaged or isn't really a photo. Never send it for review (found
+  // on a real phone: a corrupt .jpg would otherwise upload unchanged).
+  if (bitmap === null && typeof createImageBitmap === 'function' && UPLOADABLE_AS_IS.includes(type)) {
+    throw new IdPhotoError('unreadable', 'We couldn’t open that photo — it may be damaged. Please choose or take another photo of your ID card.')
+  }
   if (UPLOADABLE_AS_IS.includes(type) && file.size <= MAX_UPLOAD_BYTES) return { blob: file, contentType: type, compressed: false }
   if (!UPLOADABLE_AS_IS.includes(type)) throw new IdPhotoError('format', 'This photo format can’t be opened on this device. Please choose a JPG or PNG photo of your ID card.')
   throw new IdPhotoError('too-large', 'That photo is too large to upload (over 5 MB). Please choose a smaller photo.')
