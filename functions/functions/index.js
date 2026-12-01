@@ -49,6 +49,9 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https')
 const { onDocumentCreated } = require('firebase-functions/v2/firestore')
 const { setGlobalOptions } = require('firebase-functions/v2')
 const admin = require('firebase-admin')
+// Modular imports: the same objects as admin.firestore.* in production, and
+// (unlike the namespace) defined in the Functions emulator.
+const { FieldValue, Timestamp, FieldPath } = require('firebase-admin/firestore')
 const { moderateImage } = require('./moderation/openaiProvider.js')
 const { sendVerificationEmail } = require('./email/mailer.js')
 
@@ -139,7 +142,7 @@ async function handleModerateProfilePhoto(request) {
     decision: result.decision,
     provider: result.provider,
     providerVersion: result.providerVersion,
-    moderatedAt: admin.firestore.FieldValue.serverTimestamp()
+    moderatedAt: FieldValue.serverTimestamp()
     // Deliberately NOT storing result.categories or any raw provider
     // payload here — requirement 11, "do not store unnecessary raw
     // moderation data." The decision itself is the durable record;
@@ -255,212 +258,38 @@ exports.checkAdminStatus = onCall({ region: 'us-central1' }, async (request) => 
 })
 
 /**
- * Admin passcode system — a second, independent factor on top of
- * platformAdmins/{uid}, per explicit instruction: "the passcode is
- * the ADMIN PANEL LOCK, it is NOT a replacement for Firebase
- * authorization." Both functions below independently re-verify
- * platformAdmins/{uid} themselves — they never trust that the client
- * already passed ProtectedRoute's stage="admin" check, since a Cloud
- * Function must never assume a client-side guard was actually
- * enforced.
- *
- * Storage: adminConfig/passcode, a single Firestore document locked
- * to `allow read, write: if false` for every client (same pattern as
- * platformAdmins) — readable/writable only via these two functions'
- * Admin SDK access, which bypasses Firestore rules. The passcode
- * itself is never stored in plaintext: salted + hashed with Node's
- * built-in crypto.scryptSync, no new npm dependency needed, matching
- * "do not overengineer this."
- *
- * Session model, matching the explicit clarification exactly: no
- * server-side session token/expiry system at all. verifyAdminPasscode
- * simply returns { ok: true } on a correct passcode; the client keeps
- * an in-memory-only "unlocked" flag for the lifetime of that page
- * load (see useAdminSession.js) — never localStorage/sessionStorage,
- * so a refresh or new visit always re-locks, exactly as specified
- * ("do NOT automatically unlock because the browser previously
- * visited").
- */
-
-const PASSCODE_DOC_PATH = ['adminConfig', 'passcode']
-
-async function requirePlatformAdmin(uid) {
-  const snap = await db().collection('platformAdmins').doc(uid).get()
-  if (!snap.exists) {
-    throw new HttpsError('permission-denied', 'Admin authorization required.')
-  }
-}
-
-function hashPasscode(passcode, salt) {
-  // scryptSync is part of Node's built-in crypto module — no new
-  // dependency. 64-byte derived key is generous for a passcode
-  // (bcrypt/scrypt-class strength), not the bare minimum.
-  const crypto = require('crypto')
-  return crypto.scryptSync(passcode, salt, 64).toString('hex')
-}
-
-/**
- * setAdminPasscode — creates the passcode the FIRST time (when no
- * adminConfig/passcode document exists yet), or resets it if one
- * already exists AND the caller is a platformAdmin (so an existing
- * admin can rotate the passcode later; this is not exposed in the
- * V1 UI per "keep it simple," but the function itself supports it
- * safely since it's already gated by requirePlatformAdmin either way).
- */
-exports.setAdminPasscode = onCall({ region: 'us-central1' }, async (request) => {
-  const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-  await requirePlatformAdmin(uid)
-
-  const { passcode } = request.data || {}
-  if (!passcode || typeof passcode !== 'string' || passcode.length < 6) {
-    throw new HttpsError('invalid-argument', 'Passcode must be at least 6 characters.')
-  }
-
-  try {
-    const crypto = require('crypto')
-    const salt = crypto.randomBytes(16).toString('hex')
-    const hash = hashPasscode(passcode, salt)
-
-    await db().collection(PASSCODE_DOC_PATH[0]).doc(PASSCODE_DOC_PATH[1]).set({
-      hash,
-      salt,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedBy: uid
-    })
-
-    return { ok: true }
-  } catch (err) {
-    console.error('[setAdminPasscode] unexpected error', { uid, message: err?.message, code: err?.code })
-    throw new HttpsError('internal', 'Could not save the passcode. Please try again.')
-  }
-})
-
-/**
- * checkAdminPasscodeExists — lets the client know whether to show the
- * first-time "Set up your admin passcode" screen or the normal
- * "Enter your admin passcode" lock screen, without ever revealing
- * anything about the passcode itself.
- */
-exports.checkAdminPasscodeExists = onCall({ region: 'us-central1' }, async (request) => {
-  const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-  await requirePlatformAdmin(uid)
-
-  try {
-    const snap = await db().collection(PASSCODE_DOC_PATH[0]).doc(PASSCODE_DOC_PATH[1]).get()
-    return { exists: snap.exists }
-  } catch (err) {
-    console.error('[checkAdminPasscodeExists] unexpected error', { uid, message: err?.message, code: err?.code })
-    // Fail toward showing the lock screen (exists: true) rather than
-    // the setup screen — if this check itself is broken, offering a
-    // fresh passcode-creation screen would silently let anyone who
-    // reaches this point overwrite a real, working passcode without
-    // ever proving they knew the old one.
-    return { exists: true }
-  }
-})
-
-/**
- * verifyAdminPasscode — the actual unlock check. No rate-limiting
- * state machine (per "add reasonable brute-force protection... if it
- * can be implemented without making the system unnecessarily
- * complex" — a full attempt-counter/lockout system was judged to
- * cross that line for a V1 that's already gated behind a real
- * Firebase-authenticated platformAdmin account; the passcode is a
- * second factor for an already-authorized identity, not a public
- * login form). Cloud Functions' own per-user invocation limits and
- * the fact this is unreachable without already being a signed-in
- * platformAdmin provide meaningful practical friction without adding
- * new moving parts.
- */
-exports.verifyAdminPasscode = onCall({ region: 'us-central1' }, async (request) => {
-  const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-  await requirePlatformAdmin(uid)
-
-  const { passcode } = request.data || {}
-  if (!passcode || typeof passcode !== 'string') {
-    throw new HttpsError('invalid-argument', 'Missing passcode.')
-  }
-
-  try {
-    const snap = await db().collection(PASSCODE_DOC_PATH[0]).doc(PASSCODE_DOC_PATH[1]).get()
-    if (!snap.exists) {
-      throw new HttpsError('failed-precondition', 'No passcode has been set up yet.')
-    }
-    const { hash, salt } = snap.data()
-    const attemptHash = hashPasscode(passcode, salt)
-
-    // Constant-time comparison — avoids leaking timing information
-    // about how many leading characters matched.
-    const crypto = require('crypto')
-    const a = Buffer.from(hash, 'hex')
-    const b = Buffer.from(attemptHash, 'hex')
-    const match = a.length === b.length && crypto.timingSafeEqual(a, b)
-
-    return { ok: match }
-  } catch (err) {
-    if (err instanceof HttpsError) throw err
-    console.error('[verifyAdminPasscode] unexpected error', { uid, message: err?.message, code: err?.code })
-    throw new HttpsError('internal', 'Could not verify the passcode. Please try again.')
-  }
-})
-
-/**
  * =====================================================================
- * SIMPLIFIED ADMIN AUTH — replaces the platformAdmins/checkAdminStatus/
- * useIsAdmin chain for /admin access, per explicit architectural
- * pivot. The admin password is now the ONLY gate on the admin login
- * screen itself — no Firebase-role prerequisite to even reach it.
+ * ADMIN AUTHENTICATION — device-bound sessions + owner allowlist.
  *
- * HONEST TRADE-OFF, stated plainly rather than silently accepted:
- * because setAdminPassword (first-time setup) has no platformAdmins
- * prerequisite anymore, ANY authenticated Campinity user who visits
- * /admin before you personally set the password could set it first
- * and lock you out. This is the direct, necessary consequence of
- * removing the platformAdmins prerequisite, which was explicitly
- * requested ("a normal user should be able to open /admin... they
- * should NOT need platformAdmins UID setup"). The mitigation is
- * operational, not architectural: set the password yourself
- * immediately after deploying this, before telling anyone (including
- * trusted friends) that /admin exists — matching "I will personally
- * create the password the first time" exactly.
+ * Ported from the admin backend that production runs (adminDevice.js) and
+ * hardened in Phase 2. Every privileged admin function calls
+ * requireValidAdminSession(sessionToken, request), which verifies, on the
+ * server, on every call:
+ *   1. the caller's Firebase uid is listed in platformAdmins/{uid} — the
+ *      owner allowlist, written only with the owner's Google Cloud
+ *      credentials (clients can't read or write it);
+ *   2. a server-stored session created by that same uid, not idle for
+ *      30 min and not older than 8 h;
+ *   3. an ACTIVE enrolled device, and a fresh signature from that device's
+ *      private key over this exact request (timestamp ±2 min, single-use
+ *      nonce).
+ * Enrollment and sign-in additionally need the admin password (scrypt) and,
+ * for a new device, a one-time enrollment code issued by the owner. Failed
+ * steps are rate-limited per account (5 in 15 min → locked 15 min).
  *
- * Storage: adminSession/config (password hash+salt) and
- * adminSession/tokens/{token} (active sessions), both locked to
- * `allow read, write: if false` in firestore.rules — only these
- * Cloud Functions (Admin SDK, bypasses rules) ever touch them.
+ * Client-side flags (useIsAdmin / checkAdminStatus) only decide which UI to
+ * show. They never grant anything: there is no client write path for
+ * privileged data (Firestore/Storage rules deny it) and no admin function
+ * that skips requireValidAdminSession.
  *
- * Session model: on successful password verification, a random
- * opaque token is generated and stored server-side with a 4-hour
- * expiry. The client holds this token in memory only (see
- * useAdminSession.js) — never localStorage, per explicit instruction
- * ("do not automatically trust a previous localStorage flag"). Every
- * privileged admin action (adminResolveReport below, and any future
- * ones) takes this token as a parameter and independently verifies
- * it server-side before performing the actual Firestore write via
- * the Admin SDK — this is what makes "normal users cannot perform
- * admin operations merely by knowing the frontend route" true even
- * though platformAdmins is no longer checked: the token itself, not
- * a client-side flag, is what a real admin action now requires.
+ * Removed in Phase 2: the password-only adminLogin (a session from the
+ * password alone), and the legacy passcode functions (setAdminPasscode,
+ * checkAdminPasscodeExists, verifyAdminPasscode).
  * =====================================================================
  */
-
-const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000 // 4 hours
 
 function adminConfigDoc() {
   return db().collection('adminSession').doc('config')
-}
-
-function adminTokenDoc(token) {
-  return db().collection('adminSession').doc('tokens').collection('items').doc(token)
 }
 
 async function hashSecret(value, salt) {
@@ -471,178 +300,92 @@ async function hashSecret(value, salt) {
   return derivedKey.toString('hex')
 }
 
-/**
- * Verifies a session token passed from the client, throwing if it's
- * missing, unknown, or expired. Used by every privileged admin action
- * function — the actual, real security boundary for this new
- * architecture, replacing platformAdmins' role for this feature.
- */
-async function requireValidAdminSession(sessionToken) {
-  if (!sessionToken || typeof sessionToken !== 'string') {
-    throw new HttpsError('unauthenticated', 'Admin session required.')
+/** Owner allowlist (server-side). */
+async function isPlatformAdmin(uid) {
+  if (!uid) return false
+  const snap = await db().collection('platformAdmins').doc(uid).get()
+  return snap.exists
+}
+
+let deviceAuthInstance = null
+function deviceAuth() {
+  if (!deviceAuthInstance) {
+    const { makeAdminDeviceAuth } = require('./adminDevice.js')
+    deviceAuthInstance = makeAdminDeviceAuth({ db, admin, HttpsError, logAdminAction, hashSecret, adminConfigDoc })
   }
-  const snap = await adminTokenDoc(sessionToken).get()
-  if (!snap.exists) {
-    throw new HttpsError('unauthenticated', 'Admin session is invalid. Please log in again.')
-  }
-  const data = snap.data()
-  if (!data.expiresAt || data.expiresAt.toMillis() < Date.now()) {
-    await adminTokenDoc(sessionToken).delete().catch(() => {})
-    throw new HttpsError('unauthenticated', 'Admin session has expired. Please log in again.')
-  }
-  // Returned (not just validated) so every privileged action below can
-  // attribute itself to a real Firebase uid in the audit log — the
-  // session doc's own createdByUid, set once at adminLogin time — the
-  // two existing callers (adminResolveReport/adminListReports) simply
-  // don't use the return value, unaffected by this change.
-  return data
+  return deviceAuthInstance
+}
+
+/** The gate every privileged admin function calls (see above). */
+async function requireValidAdminSession(sessionToken, request) {
+  return deviceAuth().requireValidAdminSession(sessionToken, request)
 }
 
 /**
- * checkAdminPasswordExists — any authenticated Campinity user may
- * call this (no platformAdmins check), matching "a normal user should
- * be able to open /admin." Only reveals whether setup has happened,
- * never anything about the password itself.
+ * Wraps an admin auth endpoint so an unexpected error never reaches the
+ * client with internal details (stack, Firestore codes, paths) — only a
+ * generic message; the details stay in the server log.
  */
-exports.checkAdminPasswordExists = onCall({ region: 'us-central1' }, async (request) => {
-  if (!request.auth?.uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-  try {
-    const snap = await adminConfigDoc().get()
-    return { exists: snap.exists }
-  } catch (err) {
-    console.error('[checkAdminPasswordExists] unexpected error', { message: err?.message, code: err?.code })
-    // TEMPORARY DEBUG: the real error was previously visible only in
-    // server-side logs (console.error above), never reaching the
-    // browser — the client only ever saw a generic 'internal'
-    // message. Including the real code/message directly in what's
-    // thrown here so it surfaces in the browser console via
-    // AdminLockScreen.jsx's existing error logging. Revert to a
-    // generic message once the root cause is found and fixed.
-    throw new HttpsError('internal', `DEBUG [checkAdminPasswordExists]: ${err?.code || 'no-code'} — ${err?.message || 'no message'}`)
-  }
-})
+function adminAuthCall(name, handler) {
+  return onCall({ region: 'us-central1' }, async (request) => {
+    try {
+      return await handler(request)
+    } catch (err) {
+      if (err instanceof HttpsError) throw err
+      console.error(`[${name}] unexpected error`, { uid: request.auth?.uid || null, code: err?.code, message: err?.message })
+      throw new HttpsError('internal', 'Something went wrong. Please try again.')
+    }
+  })
+}
 
 /**
- * setAdminPassword — first-time setup ONLY. Refuses if a password
- * already exists (returns failed-precondition), so this can never be
- * used to silently overwrite a real admin's password without a
- * separate, explicit reset mechanism (not built in this pass — not
- * requested, and adding one now would be exactly the
- * over-engineering the brief warns against).
+ * checkAdminPasswordExists — whether first-time setup has happened.
+ * Allowlisted accounts only; everyone else is told they aren't authorized.
  */
-exports.setAdminPassword = onCall({ region: 'us-central1' }, async (request) => {
-  console.log('[setAdminPassword][1] callable entered')
+exports.checkAdminPasswordExists = adminAuthCall('checkAdminPasswordExists', async (request) => {
   const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-  console.log('[setAdminPassword][2] auth verified', { uid })
-
-  const { password } = request.data || {}
-  if (!password || typeof password !== 'string' || password.length < 8) {
-    throw new HttpsError('invalid-argument', 'Password must be at least 8 characters.')
-  }
-  console.log('[setAdminPassword][5] password validation started/passed')
-
-  try {
-    const existing = await adminConfigDoc().get()
-    console.log('[setAdminPassword][3] existing-password check completed', { alreadyExists: existing.exists })
-    if (existing.exists) {
-      throw new HttpsError('failed-precondition', 'An admin password is already set.')
-    }
-
-    const crypto = require('crypto')
-    const salt = crypto.randomBytes(16).toString('hex')
-    const hash = await hashSecret(password, salt)
-    console.log('[setAdminPassword][6] password hash completed')
-
-    console.log('[setAdminPassword][7] Firestore write started')
-    await adminConfigDoc().set({
-      hash,
-      salt,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      createdByUid: uid
-    })
-    console.log('[setAdminPassword][8] Firestore write completed')
-
-    console.log('[setAdminPassword][9] returning success')
-    return { ok: true }
-  } catch (err) {
-    if (err instanceof HttpsError) throw err
-    console.error('[setAdminPassword] unexpected error', {
-      uid,
-      name: err?.name,
-      code: err?.code,
-      message: err?.message,
-      stack: err?.stack
-    })
-    throw new HttpsError('internal', 'Could not set the admin password. Please try again.')
-  }
+  if (!uid) throw new HttpsError('unauthenticated', 'You need to be signed in.')
+  if (!(await isPlatformAdmin(uid))) throw new HttpsError('permission-denied', 'This account is not authorized for admin access.')
+  const snap = await adminConfigDoc().get()
+  return { exists: snap.exists }
 })
 
 /**
- * adminLogin — verifies the password and, on success, issues a
- * short-lived session token. This token, not any Firebase role, is
- * what every subsequent privileged admin action actually requires.
+ * setAdminPassword — first-time setup only, and only for an allowlisted
+ * account. create() is atomic: it can never overwrite an existing password
+ * (rotation is owner-only: functions/scripts/adminPasswordRotation.cjs).
  */
-exports.adminLogin = onCall({ region: 'us-central1' }, async (request) => {
+exports.setAdminPassword = adminAuthCall('setAdminPassword', async (request) => {
   const uid = request.auth?.uid
-  if (!uid) {
-    throw new HttpsError('unauthenticated', 'You need to be signed in.')
-  }
-
+  if (!uid) throw new HttpsError('unauthenticated', 'You need to be signed in.')
+  if (!(await isPlatformAdmin(uid))) throw new HttpsError('permission-denied', 'This account is not authorized for admin access.')
   const { password } = request.data || {}
-  if (!password || typeof password !== 'string') {
-    throw new HttpsError('invalid-argument', 'Missing password.')
+  if (!password || typeof password !== 'string' || password.length < 12 || password.length > 200) {
+    throw new HttpsError('invalid-argument', 'Use an admin password of at least 12 characters.')
   }
-
+  const crypto = require('crypto')
+  const salt = crypto.randomBytes(16).toString('hex')
+  const hash = await hashSecret(password, salt)
   try {
-    const configSnap = await adminConfigDoc().get()
-    if (!configSnap.exists) {
-      throw new HttpsError('failed-precondition', 'No admin password has been set up yet.')
-    }
-    const { hash, salt } = configSnap.data()
-    const attemptHash = await hashSecret(password, salt)
-
-    const crypto = require('crypto')
-    const a = Buffer.from(hash, 'hex')
-    const b = Buffer.from(attemptHash, 'hex')
-    const match = a.length === b.length && crypto.timingSafeEqual(a, b)
-
-    if (!match) {
-      return { ok: false }
-    }
-
-    const sessionToken = crypto.randomBytes(32).toString('hex')
-    const expiresAt = new Date(Date.now() + ADMIN_SESSION_TTL_MS)
-    await adminTokenDoc(sessionToken).set({
-      createdByUid: uid,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt)
-    })
-
-    return { ok: true, sessionToken }
+    await adminConfigDoc().create({ hash, salt, createdAt: FieldValue.serverTimestamp(), createdByUid: uid })
   } catch (err) {
-    if (err instanceof HttpsError) throw err
-    console.error('[adminLogin] unexpected error', { uid, message: err?.message, code: err?.code })
-    throw new HttpsError('internal', 'Could not verify the password. Please try again.')
+    if (err && (err.code === 6 || /ALREADY_EXISTS/i.test(String(err.message)))) throw new HttpsError('failed-precondition', 'An admin password is already set.')
+    throw err
   }
-})
-
-/**
- * adminLogout — explicit session invalidation, used by the dashboard's
- * "Lock Panel"/"Sign Out" action so a shared/borrowed browser can't
- * keep using an old in-memory token after the admin intends to leave.
- */
-exports.adminLogout = onCall({ region: 'us-central1' }, async (request) => {
-  const { sessionToken } = request.data || {}
-  if (sessionToken && typeof sessionToken === 'string') {
-    await adminTokenDoc(sessionToken).delete().catch(() => {})
-  }
+  await logAdminAction({ adminUid: uid, action: 'admin_password_created', targetType: 'adminSession' }).catch(() => {})
   return { ok: true }
 })
+
+// Device-bound sign-in (adminDevice.js): start → device signs the challenge → finish.
+exports.adminLogin = adminAuthCall('adminLogin', (request) => deviceAuth().login(request))
+exports.adminLoginFinish = adminAuthCall('adminLoginFinish', (request) => deviceAuth().loginFinish(request))
+exports.adminLogout = adminAuthCall('adminLogout', (request) => deviceAuth().logout(request))
+exports.adminGetCapabilities = adminAuthCall('adminGetCapabilities', () => deviceAuth().getCapabilities())
+exports.adminEnrollDeviceStart = adminAuthCall('adminEnrollDeviceStart', (request) => deviceAuth().enrollStart(request))
+exports.adminEnrollDeviceFinish = adminAuthCall('adminEnrollDeviceFinish', (request) => deviceAuth().enrollFinish(request))
+exports.adminListDevices = adminAuthCall('adminListDevices', (request) => deviceAuth().listDevices(request))
+exports.adminRevokeDevice = adminAuthCall('adminRevokeDevice', (request) => deviceAuth().revokeDevice(request))
+exports.adminCreateEnrollmentCode = adminAuthCall('adminCreateEnrollmentCode', (request) => deviceAuth().createEnrollmentCode(request))
 
 /**
  * adminResolveReport — the first real privileged admin action built
@@ -660,7 +403,7 @@ exports.adminLogout = onCall({ region: 'us-central1' }, async (request) => {
  */
 exports.adminResolveReport = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, reportId, status, moderationAction } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
 
   if (!reportId || !['resolved', 'dismissed'].includes(status)) {
     throw new HttpsError('invalid-argument', 'Missing reportId or invalid status.')
@@ -678,7 +421,7 @@ exports.adminResolveReport = onCall({ region: 'us-central1' }, async (request) =
 
     await reportRef.update({
       status,
-      reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+      reviewedAt: FieldValue.serverTimestamp(),
       moderationAction: moderationAction || status,
       reviewedByAdminSession: true // marks this as reviewed via the admin-session path, not a platformAdmins uid, for audit clarity
     })
@@ -705,7 +448,7 @@ exports.adminResolveReport = onCall({ region: 'us-central1' }, async (request) =
  */
 exports.adminListReports = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, status, pageSize } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
 
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
 
@@ -766,7 +509,7 @@ async function logAdminAction({ adminUid, action, targetType, targetId, targetUi
       reportId: null,
       reason: reason || null,
       viaAdminSession: true,
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     })
   } catch (err) {
     // Never let a failed audit-log write undo or block the real admin
@@ -811,8 +554,8 @@ async function applyVerifiedCampusReputationBonus(uid) {
     await progressRef.set(
       {
         verifiedCampus: true,
-        reputationScore: admin.firestore.FieldValue.increment(REPUTATION_VERIFIED_CAMPUS_BONUS),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        reputationScore: FieldValue.increment(REPUTATION_VERIFIED_CAMPUS_BONUS),
+        updatedAt: FieldValue.serverTimestamp()
       },
       { merge: true }
     )
@@ -823,7 +566,7 @@ async function applyVerifiedCampusReputationBonus(uid) {
       reputationAwarded: REPUTATION_VERIFIED_CAMPUS_BONUS,
       dedupeKey,
       metadata: {},
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     })
   } catch (err) {
     // Non-fatal — verification itself must still succeed even if this
@@ -856,8 +599,8 @@ async function applyModerationReputationPenalty(uid, status) {
 
     await db().collection('userProgress').doc(uid).set(
       {
-        reputationScore: admin.firestore.FieldValue.increment(delta),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        reputationScore: FieldValue.increment(delta),
+        updatedAt: FieldValue.serverTimestamp()
       },
       { merge: true }
     )
@@ -868,7 +611,7 @@ async function applyModerationReputationPenalty(uid, status) {
       reputationAwarded: delta,
       dedupeKey,
       metadata: { status },
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     })
   } catch (err) {
     console.error('[applyModerationReputationPenalty] failed', { uid, status, message: err?.message })
@@ -893,7 +636,7 @@ async function applyModerationReputationPenalty(uid, status) {
  */
 exports.adminGetOverviewCounts = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
 
   const countOf = async (path, field, value) => {
     let ref = db().collection(path)
@@ -905,7 +648,7 @@ exports.adminGetOverviewCounts = onCall({ region: 'us-central1' }, async (reques
   const countSince = async (path, field, sinceDate) => {
     const snap = await db()
       .collection(path)
-      .where(field, '>=', admin.firestore.Timestamp.fromDate(sinceDate))
+      .where(field, '>=', Timestamp.fromDate(sinceDate))
       .count()
       .get()
     return snap.data().count
@@ -970,7 +713,7 @@ exports.adminGetOverviewCounts = onCall({ region: 'us-central1' }, async (reques
  */
 exports.adminListVerificationRequests = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
 
   try {
@@ -981,65 +724,47 @@ exports.adminListVerificationRequests = onCall({ region: 'us-central1' }, async 
       .limit(limitCount)
       .get()
 
-    const staleRequestIds = []
-    const requests = (
-      await Promise.all(
-        snap.docs.map(async (d) => {
-          const data = d.data()
-          const [userSnap, collegeSnap] = await Promise.all([
-            db().collection('users').doc(data.uid).get().catch(() => null),
-            data.collegeId ? db().collection('colleges').doc(data.collegeId).get().catch(() => null) : Promise.resolve(null)
-          ])
-          const userData = userSnap && userSnap.exists ? userSnap.data() : null
-
-          if (userData?.verifiedCampus === true) {
-            staleRequestIds.push(d.id)
-            return null
-          }
-
-          return {
-            id: d.id,
-            uid: data.uid,
-            collegeId: data.collegeId || null,
-            documentPath: data.documentPath,
-            createdAt: data.createdAt,
-            displayName: userData?.displayName || userData?.fullName || 'Unknown user',
-            username: userData?.username || '',
-            collegeName: collegeSnap && collegeSnap.exists ? collegeSnap.data().name : ''
-          }
-        })
-      )
-    ).filter(Boolean)
-
-    if (staleRequestIds.length > 0) {
-      const batch = db().batch()
-      staleRequestIds.forEach((id) => {
-        batch.update(db().collection('verificationRequests').doc(id), {
-          status: 'approved',
-          reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
-          reviewedByAdminSession: true,
-          autoResolvedReason: 'user_already_verified'
-        })
+    const rows = await Promise.all(
+      snap.docs.map(async (d) => {
+        const data = d.data()
+        const [userSnap, collegeSnap] = await Promise.all([
+          db().collection('users').doc(data.uid).get().catch(() => null),
+          data.collegeId ? db().collection('colleges').doc(data.collegeId).get().catch(() => null) : Promise.resolve(null)
+        ])
+        return { d, data, userData: userSnap && userSnap.exists ? userSnap.data() : null, collegeSnap }
       })
-      await batch.commit().catch((err) => {
-        // Never let this cleanup write block the actual list response —
-        // the request was already excluded above either way, so the
-        // admin sees a correct queue this load even if the correction
-        // write itself retries on a later one.
-        console.error('[adminListVerificationRequests] stale-request cleanup failed', { message: err?.message })
-      })
-      await Promise.all(
-        staleRequestIds.map((id) =>
-          logAdminAction({
-            adminUid: session.createdByUid,
-            action: 'verification_auto_resolved',
-            targetType: 'verificationRequest',
-            targetId: id,
-            reason: 'user_already_verified'
-          })
-        )
-      )
+    )
+
+    // Students who submit their ID during onboarding have no name on their
+    // profile yet (Create Profile comes later): fall back to the name and
+    // email they signed up with (Firebase Auth), so the reviewer never sees
+    // "Unknown user" for them.
+    const needAuth = [...new Set(rows.filter((r) => !(r.userData?.displayName || r.userData?.fullName)).map((r) => r.data.uid).filter(Boolean))]
+    const authByUid = new Map()
+    if (needAuth.length) {
+      const res = await admin.auth().getUsers(needAuth.slice(0, 100).map((uid) => ({ uid }))).catch(() => ({ users: [] }))
+      for (const u of res.users || []) authByUid.set(u.uid, { displayName: u.displayName || '', email: u.email || '' })
     }
+
+    // READ-ONLY: listing never changes a verification record. A request from
+    // a student who is already verified is returned flagged (alreadyVerified)
+    // and resolved only by an explicit review (as the deployed backend does).
+    const requests = rows.map(({ d, data, userData, collegeSnap }) => {
+      const fromAuth = authByUid.get(data.uid) || {}
+      return {
+        id: d.id,
+        uid: data.uid,
+        collegeId: data.collegeId || null,
+        documentPath: data.documentPath,
+        createdAt: data.createdAt,
+        displayName: userData?.displayName || userData?.fullName || fromAuth.displayName || fromAuth.email || 'Unknown user',
+        email: userData?.email || fromAuth.email || '',
+        profileCompleted: userData?.profileCompleted === true,
+        alreadyVerified: userData?.verifiedCampus === true,
+        username: userData?.username || '',
+        collegeName: collegeSnap && collegeSnap.exists ? collegeSnap.data().name : ''
+      }
+    })
 
     return { requests }
   } catch (err) {
@@ -1079,7 +804,7 @@ exports.adminListVerificationRequests = onCall({ region: 'us-central1' }, async 
  */
 exports.adminGetVerificationDocumentUrl = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, documentPath } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   if (!documentPath || typeof documentPath !== 'string') {
     throw new HttpsError('invalid-argument', 'Missing document path.')
   }
@@ -1111,7 +836,7 @@ exports.adminGetVerificationDocumentUrl = onCall({ region: 'us-central1' }, asyn
 
 exports.adminReviewVerificationRequest = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, requestId, decision, reason } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   if (!requestId || !['approved', 'rejected'].includes(decision)) {
     throw new HttpsError('invalid-argument', 'Missing requestId or invalid decision.')
   }
@@ -1139,7 +864,7 @@ exports.adminReviewVerificationRequest = onCall({ region: 'us-central1' }, async
       }
       const update = {
         status: decision,
-        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+        reviewedAt: FieldValue.serverTimestamp(),
         reviewedByAdminSession: true
       }
       if (decision === 'rejected' && trimmedReason) update.rejectionReason = trimmedReason
@@ -1196,7 +921,7 @@ async function sendSystemNotification(uid, data) {
       actorName: 'Campinity',
       actorAvatar: '',
       read: false,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
       ...data
     })
   } catch (err) {
@@ -1206,7 +931,7 @@ async function sendSystemNotification(uid, data) {
 
 exports.adminListAchievementSubmissions = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, status, pageSize } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
   const statusFilter = ['pending', 'approved', 'rejected'].includes(status) ? status : 'pending'
 
@@ -1258,7 +983,7 @@ exports.adminListAchievementSubmissions = onCall({ region: 'us-central1' }, asyn
 
 exports.adminReviewAchievementSubmission = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, uid, submissionId, decision, reason } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   if (!uid || !submissionId || !['approved', 'rejected'].includes(decision)) {
     throw new HttpsError('invalid-argument', 'Missing uid/submissionId or invalid decision.')
   }
@@ -1291,17 +1016,17 @@ exports.adminReviewAchievementSubmission = onCall({ region: 'us-central1' }, asy
           year: data.year || null,
           description: data.description || '',
           verified: true,
-          verifiedAt: admin.firestore.FieldValue.serverTimestamp(),
+          verifiedAt: FieldValue.serverTimestamp(),
           verifiedBy: session.createdByUid,
           relatedSubmissionId: submissionId,
-          earnedAt: admin.firestore.FieldValue.serverTimestamp(),
+          earnedAt: FieldValue.serverTimestamp(),
           seen: false
         })
       }
 
       const update = {
         status: decision,
-        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+        reviewedAt: FieldValue.serverTimestamp(),
         reviewedByAdminSession: true
       }
       if (decision === 'rejected' && trimmedReason) update.rejectionReason = trimmedReason
@@ -1370,7 +1095,7 @@ function parseLocationServer(location) {
 
 exports.adminListCollegeRequests = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
 
   try {
@@ -1384,7 +1109,7 @@ exports.adminListCollegeRequests = onCall({ region: 'us-central1' }, async (requ
 
 exports.adminReviewCollegeRequest = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, requestId, decision } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   if (!requestId || !['approved', 'rejected'].includes(decision)) {
     throw new HttpsError('invalid-argument', 'Missing requestId or invalid decision.')
   }
@@ -1449,7 +1174,7 @@ exports.adminReviewCollegeRequest = onCall({ region: 'us-central1' }, async (req
  */
 exports.adminSetUserVerification = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, uid, verified } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   if (!uid || typeof verified !== 'boolean') {
     throw new HttpsError('invalid-argument', 'Missing uid or verified flag.')
   }
@@ -1486,7 +1211,7 @@ exports.adminSetUserVerification = onCall({ region: 'us-central1' }, async (requ
         pendingDocs.forEach((d) => {
           batch.update(d.ref, {
             status: 'approved',
-            reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+            reviewedAt: FieldValue.serverTimestamp(),
             reviewedByAdminSession: true,
             autoResolvedReason: 'verified_via_user_search'
           })
@@ -1522,7 +1247,7 @@ exports.adminSetUserVerification = onCall({ region: 'us-central1' }, async (requ
  */
 exports.adminModerateContent = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, reportId, moderationAction, targetType, targetId, targetOwnerUid, parentPostId } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   const VALID_ACTIONS = ['resolved', 'dismissed', 'content_removed', 'restricted', 'suspended']
   if (!reportId || !VALID_ACTIONS.includes(moderationAction)) {
     throw new HttpsError('invalid-argument', 'Missing reportId or invalid action.')
@@ -1558,7 +1283,7 @@ exports.adminModerateContent = onCall({ region: 'us-central1' }, async (request)
 
     await reportRef.update({
       status: 'resolved',
-      reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+      reviewedAt: FieldValue.serverTimestamp(),
       moderationAction,
       reviewedByAdminSession: true
     })
@@ -1592,7 +1317,7 @@ exports.adminModerateContent = onCall({ region: 'us-central1' }, async (request)
  */
 exports.adminListLostFound = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, status, pageSize } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
 
   try {
@@ -1611,7 +1336,7 @@ exports.adminListLostFound = onCall({ region: 'us-central1' }, async (request) =
 
 exports.adminModerateLostFoundItem = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, itemId, action } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   if (!itemId || !['remove', 'restore'].includes(action)) {
     throw new HttpsError('invalid-argument', 'Missing itemId or invalid action.')
   }
@@ -1623,7 +1348,7 @@ exports.adminModerateLostFoundItem = onCall({ region: 'us-central1' }, async (re
 
     await ref.update({
       status: action === 'remove' ? 'removed' : 'active',
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      updatedAt: FieldValue.serverTimestamp()
     })
 
     await logAdminAction({
@@ -1652,7 +1377,7 @@ exports.adminModerateLostFoundItem = onCall({ region: 'us-central1' }, async (re
  */
 exports.adminListMarketplaceProducts = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
 
   try {
@@ -1666,7 +1391,7 @@ exports.adminListMarketplaceProducts = onCall({ region: 'us-central1' }, async (
 
 exports.adminModerateProduct = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, productId, action } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   if (!productId || !['hide', 'unhide'].includes(action)) {
     throw new HttpsError('invalid-argument', 'Missing productId or invalid action.')
   }
@@ -1704,7 +1429,7 @@ exports.adminModerateProduct = onCall({ region: 'us-central1' }, async (request)
  */
 exports.adminSetUserModerationStatus = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, uid, status } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   const VALID_STATUSES = ['active', 'restricted', 'suspended']
   if (!uid || !VALID_STATUSES.includes(status)) {
     throw new HttpsError('invalid-argument', 'Missing uid or invalid status.')
@@ -1719,7 +1444,7 @@ exports.adminSetUserModerationStatus = onCall({ region: 'us-central1' }, async (
     // restricted" — matches how verifiedCampus/hidden fields elsewhere
     // in this admin panel use absence-of-field as the "normal" state.
     await userRef.update({
-      moderationStatus: status === 'active' ? admin.firestore.FieldValue.delete() : status
+      moderationStatus: status === 'active' ? FieldValue.delete() : status
     })
 
     if (status === 'restricted' || status === 'suspended') {
@@ -1756,7 +1481,7 @@ exports.adminSetUserModerationStatus = onCall({ region: 'us-central1' }, async (
  */
 exports.adminListCommunities = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 30, 1), 100)
 
   try {
@@ -1771,7 +1496,7 @@ exports.adminListCommunities = onCall({ region: 'us-central1' }, async (request)
 /** Members of one community, newest first, enriched with displayName/username the same way adminListVerificationRequests enriches its queue. */
 exports.adminListCommunityMembers = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, communityId, pageSize } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   if (!communityId) throw new HttpsError('invalid-argument', 'Missing communityId.')
   const limitCount = Math.min(Math.max(Number(pageSize) || 50, 1), 200)
 
@@ -1806,7 +1531,7 @@ exports.adminListCommunityMembers = onCall({ region: 'us-central1' }, async (req
 
 exports.adminModerateCommunityMember = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, communityId, targetUid, action } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   const VALID_ACTIONS = ['remove', 'ban', 'unban']
   if (!communityId || !targetUid || !VALID_ACTIONS.includes(action)) {
     throw new HttpsError('invalid-argument', 'Missing communityId/targetUid or invalid action.')
@@ -1835,11 +1560,11 @@ exports.adminModerateCommunityMember = onCall({ region: 'us-central1' }, async (
         const memberSnap = await tx.get(memberRef)
         if (memberSnap.exists) {
           tx.delete(memberRef)
-          tx.update(communityRef, { membersCount: admin.firestore.FieldValue.increment(-1) })
+          tx.update(communityRef, { membersCount: FieldValue.increment(-1) })
           const admins = community.admins || []
           const moderators = community.moderators || []
-          if (admins.includes(targetUid)) tx.update(communityRef, { admins: admin.firestore.FieldValue.arrayRemove(targetUid) })
-          if (moderators.includes(targetUid)) tx.update(communityRef, { moderators: admin.firestore.FieldValue.arrayRemove(targetUid) })
+          if (admins.includes(targetUid)) tx.update(communityRef, { admins: FieldValue.arrayRemove(targetUid) })
+          if (moderators.includes(targetUid)) tx.update(communityRef, { moderators: FieldValue.arrayRemove(targetUid) })
         }
 
         if (action === 'ban') {
@@ -1847,7 +1572,7 @@ exports.adminModerateCommunityMember = onCall({ region: 'us-central1' }, async (
             communityId,
             uid: targetUid,
             bannedBy: session.createdByUid,
-            bannedAt: admin.firestore.FieldValue.serverTimestamp()
+            bannedAt: FieldValue.serverTimestamp()
           })
         }
       })
@@ -1898,7 +1623,7 @@ exports.adminModerateCommunityMember = onCall({ region: 'us-central1' }, async (
  */
 exports.adminSendNotification = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, message, targetUsername, collegeId, title, pinned, priority, expiresAt } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   const trimmed = (message || '').trim()
   if (!trimmed) throw new HttpsError('invalid-argument', 'Message is required.')
   if (trimmed.length > 280) throw new HttpsError('invalid-argument', 'Message must be 280 characters or fewer.')
@@ -1933,7 +1658,7 @@ exports.adminSendNotification = onCall({ region: 'us-central1' }, async (request
           communityName: 'Campinity',
           message: trimmed,
           read: false,
-          createdAt: admin.firestore.FieldValue.serverTimestamp()
+          createdAt: FieldValue.serverTimestamp()
         })
       })
       await batch.commit()
@@ -1941,7 +1666,7 @@ exports.adminSendNotification = onCall({ region: 'us-central1' }, async (request
 
     let announcementId = null
     if (isBroadcast) {
-      const expiresAtTimestamp = expiresAt ? admin.firestore.Timestamp.fromMillis(Number(expiresAt)) : null
+      const expiresAtTimestamp = expiresAt ? Timestamp.fromMillis(Number(expiresAt)) : null
       const announcementRef = await db().collection('announcements').add({
         title: (title || '').trim().slice(0, 120) || null,
         body: trimmed,
@@ -1951,8 +1676,8 @@ exports.adminSendNotification = onCall({ region: 'us-central1' }, async (request
         priority: normalizedPriority,
         visibility: 'public',
         expiresAt: expiresAtTimestamp,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
       })
       announcementId = announcementRef.id
     }
@@ -1976,14 +1701,14 @@ exports.adminSendNotification = onCall({ region: 'us-central1' }, async (request
 /** Toggle pin on a campus announcement — same admin-session pattern as every other admin write here. */
 exports.adminSetAnnouncementPinned = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, announcementId, pinned } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   if (!announcementId) throw new HttpsError('invalid-argument', 'Missing announcementId.')
 
   try {
     const ref = db().collection('announcements').doc(announcementId)
     const snap = await ref.get()
     if (!snap.exists) throw new HttpsError('not-found', 'This announcement no longer exists.')
-    await ref.update({ pinned: Boolean(pinned), updatedAt: admin.firestore.FieldValue.serverTimestamp() })
+    await ref.update({ pinned: Boolean(pinned), updatedAt: FieldValue.serverTimestamp() })
     await logAdminAction({
       adminUid: session.createdByUid,
       action: pinned ? 'announcement_pinned' : 'announcement_unpinned',
@@ -2001,7 +1726,7 @@ exports.adminSetAnnouncementPinned = onCall({ region: 'us-central1' }, async (re
 /** Remove a campus announcement — the notifications already sent are unaffected, only the persisted "Campus Notice" record is deleted. */
 exports.adminDeleteAnnouncement = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, announcementId } = request.data || {}
-  const session = await requireValidAdminSession(sessionToken)
+  const session = await requireValidAdminSession(sessionToken, request)
   if (!announcementId) throw new HttpsError('invalid-argument', 'Missing announcementId.')
 
   try {
@@ -2023,7 +1748,7 @@ exports.adminDeleteAnnouncement = onCall({ region: 'us-central1' }, async (reque
 /** adminListAuditLog — read side of logAdminAction() above, the actual "Audit Log" admin section. */
 exports.adminListAuditLog = onCall({ region: 'us-central1' }, async (request) => {
   const { sessionToken, pageSize } = request.data || {}
-  await requireValidAdminSession(sessionToken)
+  await requireValidAdminSession(sessionToken, request)
   const limitCount = Math.min(Math.max(Number(pageSize) || 50, 1), 200)
 
   try {
@@ -2121,7 +1846,7 @@ async function enforceEmailVerificationRateLimit(uid) {
     const windowExpired = !data?.windowStart || now - data.windowStart.toMillis() > EMAIL_VERIFICATION_RATE_LIMIT_WINDOW_MS
 
     if (windowExpired) {
-      transaction.set(rateRef, { windowStart: admin.firestore.Timestamp.fromMillis(now), count: 1 })
+      transaction.set(rateRef, { windowStart: Timestamp.fromMillis(now), count: 1 })
       return
     }
 
@@ -2129,7 +1854,7 @@ async function enforceEmailVerificationRateLimit(uid) {
       throw new HttpsError('resource-exhausted', 'Too many verification emails requested. Please wait a few minutes and try again.')
     }
 
-    transaction.update(rateRef, { count: admin.firestore.FieldValue.increment(1) })
+    transaction.update(rateRef, { count: FieldValue.increment(1) })
   })
 }
 
@@ -2161,7 +1886,7 @@ async function issueEmailVerificationToken(uid, email) {
     throw new HttpsError('unavailable', 'Could not send the verification email. Please try again shortly.')
   }
 
-  const expiresAt = admin.firestore.Timestamp.fromMillis(Date.now() + EMAIL_VERIFICATION_TOKEN_TTL_MS)
+  const expiresAt = Timestamp.fromMillis(Date.now() + EMAIL_VERIFICATION_TOKEN_TTL_MS)
   const activeRef = emailVerificationActiveTokenDoc(uid)
 
   try {
@@ -2172,14 +1897,14 @@ async function issueEmailVerificationToken(uid, email) {
       if (previousTokenHash && previousTokenHash !== tokenHash) {
         transaction.update(emailVerificationTokens().doc(previousTokenHash), {
           status: 'invalidated',
-          invalidatedAt: admin.firestore.FieldValue.serverTimestamp()
+          invalidatedAt: FieldValue.serverTimestamp()
         })
       }
 
       transaction.set(emailVerificationTokens().doc(tokenHash), {
         uid,
         email,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
         expiresAt,
         status: 'active'
       })
@@ -2230,7 +1955,7 @@ async function claimEmailVerificationToken(tokenRef) {
       // Stale claim from a crashed/failed previous attempt — safe to retry.
     }
 
-    transaction.update(tokenRef, { status: 'claiming', claimedAt: admin.firestore.FieldValue.serverTimestamp() })
+    transaction.update(tokenRef, { status: 'claiming', claimedAt: FieldValue.serverTimestamp() })
     return { uid: data.uid, email: data.email }
   })
 }
@@ -2354,12 +2079,12 @@ exports.verifyEmailVerificationToken = onCall({ region: 'us-central1' }, async (
     }
 
     await admin.auth().updateUser(claim.uid, { emailVerified: true })
-    await tokenRef.update({ status: 'verified', verifiedAt: admin.firestore.FieldValue.serverTimestamp() })
+    await tokenRef.update({ status: 'verified', verifiedAt: FieldValue.serverTimestamp() })
     return { ok: true }
   } catch (err) {
     // Roll the claim back so a legitimate retry can still complete —
     // see this function's own doc comment and Task 9.
-    await tokenRef.update({ status: 'active', claimedAt: admin.firestore.FieldValue.delete() }).catch((rollbackErr) => {
+    await tokenRef.update({ status: 'active', claimedAt: FieldValue.delete() }).catch((rollbackErr) => {
       console.error('[verifyEmailVerificationToken] rollback failed', { uid: claim.uid, message: rollbackErr?.message })
     })
 
@@ -2620,7 +2345,7 @@ exports.sendPushForNotification = onDocumentCreated(
         staleDeviceIds.forEach((id) => {
           batch.update(db().collection('users').doc(uid).collection('devices').doc(id), {
             enabled: false,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            updatedAt: FieldValue.serverTimestamp()
           })
         })
         await batch.commit().catch((err) => {
@@ -2633,7 +2358,7 @@ exports.sendPushForNotification = onDocumentCreated(
       // never for a genuinely transient failure, see the catch below).
       await notifRef.update({
         pushSent: true,
-        pushSentAt: admin.firestore.FieldValue.serverTimestamp(),
+        pushSentAt: FieldValue.serverTimestamp(),
         pushSuccessCount: response.successCount,
         pushFailureCount: response.failureCount
       })
@@ -2776,3 +2501,13 @@ exports.createGroupCallPushNotifications = onDocumentCreated(
     )
   }
 )
+
+// ---------------------------------------------------------------------
+// Secure Radar proximity (radar.js) — the version production runs. The
+// caller sends only their own position; the server stores it and returns
+// { uid, distanceMeters } (rounded to 50 m) for opted-in, verified,
+// non-blocked students of the same college. radarLocations is owner-read-
+// only in firestore.rules, so no client can read anyone else's coordinates.
+// ---------------------------------------------------------------------
+const { makeRadarNearbyHandler } = require('./radar.js')
+exports.radarNearby = onCall({ region: 'us-central1' }, (request) => makeRadarNearbyHandler({ db: db(), FieldValue, HttpsError })(request))
