@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { Camera, CheckCircle2, Clock3, ImagePlus, Info, Loader2, RefreshCw, ShieldCheck, TriangleAlert, X } from 'lucide-react'
 import { ACCEPT_ATTRIBUTE, CAMERA_ACCEPT_ATTRIBUTE, validateIdFile } from './idImage.js'
-import { getMyVerificationState, submitIdVerification } from './idVerificationService.js'
+import { confirmPendingSubmission, getMyVerificationState, submitIdVerification } from './idVerificationService.js'
+import { clearCapturedIdPhotos } from './captureCleanup.js'
 
 /**
  * The ONE college-ID verification form, used by onboarding (variant "auth",
@@ -84,6 +85,47 @@ export default function IdVerificationForm({ uid, collegeId = null, variant = 'a
   const cameraRef = useRef(null)
   const [canCapture] = useState(canCaptureDirectly)
   const [cameraNote, setCameraNote] = useState('')
+  // The photo is uploaded but the request wasn't confirmed (connection
+  // dropped): wait for it instead of offering a second upload.
+  const [awaiting, setAwaiting] = useState('')
+  const [checking, setChecking] = useState(false)
+
+  const markSubmitted = (requestId, fresh) => {
+    setAwaiting('')
+    setJustSubmitted(fresh)
+    setState((st) => ({ ...(st || {}), pending: { id: requestId, createdAt: null } }))
+    setPhase('pending')
+    clearCapturedIdPhotos() // the photo is on the server now; remove the phone copy
+  }
+
+  const checkAgain = async () => {
+    if (checking || !uid) return
+    setChecking(true)
+    try {
+      const r = await confirmPendingSubmission(uid)
+      if (!mounted.current) return
+      if (r.status === 'confirmed') markSubmitted(r.requestId, true)
+      else if (r.status === 'missing') {
+        setAwaiting('')
+        setError('We couldn’t confirm your submission. Please submit your ID again.')
+      }
+    } finally {
+      if (mounted.current) setChecking(false)
+    }
+  }
+
+  // Re-check by itself when the connection comes back, and every 15 s.
+  useEffect(() => {
+    if (!awaiting) return undefined
+    const onOnline = () => checkAgain()
+    window.addEventListener('online', onOnline)
+    const t = window.setInterval(checkAgain, 15000)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.clearInterval(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awaiting])
 
   // The camera closed without a photo: the user backed out, or camera
   // permission was denied (Android reports both the same way). Never an
@@ -164,13 +206,16 @@ export default function IdVerificationForm({ uid, collegeId = null, variant = 'a
         onTask: (t) => (taskRef.current = t)
       })
       if (!mounted.current) return
-      setJustSubmitted(!res.alreadyPending)
-      setState((st) => ({ ...(st || {}), pending: { id: res.requestId, createdAt: null } }))
-      setPhase('pending')
+      markSubmitted(res.requestId, !res.alreadyPending)
     } catch (err) {
       if (!mounted.current) return
       if (err?.code === 'already-verified') {
         setPhase('verified')
+        return
+      }
+      if (err?.code === 'unconfirmed') {
+        setAwaiting(err.message)
+        setPhase('form')
         return
       }
       setError(err?.message || 'We couldn’t submit your ID. Please try again.')
@@ -304,7 +349,20 @@ export default function IdVerificationForm({ uid, collegeId = null, variant = 'a
         </p>
       )}
 
-      <button type="submit" className={s.primary} disabled={!file || uploading} aria-busy={uploading}>
+      {awaiting && (
+        <div className="space-y-3" data-verification-awaiting="">
+          <p className={s.info} role="status">
+            <Clock3 className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+            <span>{awaiting}</span>
+          </p>
+          <button type="button" className={s.secondary} onClick={checkAgain} disabled={checking}>
+            {checking ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
+            {checking ? 'Checking…' : 'Check again'}
+          </button>
+        </div>
+      )}
+
+      <button type="submit" className={s.primary} disabled={!file || uploading || Boolean(awaiting)} aria-busy={uploading}>
         {uploading ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
         {uploading ? 'Submitting…' : 'Submit for review'}
       </button>

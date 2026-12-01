@@ -9,7 +9,10 @@ vi.setConfig({ testTimeout: 30000 })
 const SRC = vi.hoisted(() => process.env.SRC_DIR)
 const m = vi.hoisted(() => ({ native: false, coarse: false, submits: [], release: null }))
 
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => m.native } }))
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => m.native, isPluginAvailable: () => false },
+  registerPlugin: () => ({ clearCapturedPhotos: async () => ({ deleted: 0 }) }) // capture cleanup (Phase 2)
+}))
 vi.mock(`${SRC}/verification/idVerificationService.js`, () => ({
   getMyVerificationState: async () => ({ verified: false, pending: null, lastRejected: null }),
   submitIdVerification: (args) => {

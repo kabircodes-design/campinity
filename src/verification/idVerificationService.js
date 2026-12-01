@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocFromServer, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { deleteObject, ref, uploadBytesResumable } from 'firebase/storage'
 import { auth, db, storage } from '../firebase/firebase.js'
 import { IdPhotoError, prepareIdPhoto } from './idImage.js'
@@ -65,6 +65,56 @@ export class VerificationError extends Error {
 
 const inFlight = new Map()
 
+/**
+ * The request write after the upload normally confirms in well under a
+ * second. If the connection dies silently (seen on a real phone), Firestore
+ * keeps the write queued but its promise may not settle for a long time, so
+ * the screen used to sit on "Submitting for review…" indefinitely. After
+ * REQUEST_CONFIRM_MS the submission is reported as 'unconfirmed' instead —
+ * the queued write is kept (it still lands when the connection returns) and
+ * the uploaded photo is NOT deleted. The request id is remembered per
+ * account so a retry confirms that same request and never creates a second.
+ */
+export const REQUEST_CONFIRM_MS = 20000
+const unconfirmed = new Map() // uid -> { requestRef, write: Promise<'ok'|'failed'> }
+
+const within = (promise, ms) =>
+  Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve('timeout'), ms))])
+
+function unconfirmedError() {
+  return new VerificationError(
+    'unconfirmed',
+    'Your photo is uploaded, but the connection dropped before we could confirm your submission. We’ll check again when you’re back online — you don’t need to upload it again.'
+  )
+}
+
+/**
+ * Confirms an earlier submission whose request write wasn't acknowledged.
+ * { status: 'none' } (nothing outstanding) | { status: 'confirmed', requestId }
+ * | { status: 'missing' } (the server confirms it never landed) | { status: 'waiting' }.
+ */
+export async function confirmPendingSubmission(uid) {
+  const prev = unconfirmed.get(uid)
+  if (!prev) return { status: 'none' }
+  if ((await within(prev.write, 1500)) === 'ok') {
+    unconfirmed.delete(uid)
+    return { status: 'confirmed', requestId: prev.requestRef.id }
+  }
+  const snap = await within(getDocFromServer(prev.requestRef).catch(() => 'timeout'), 8000)
+  if (snap === 'timeout') return { status: 'waiting' }
+  if (snap.exists()) {
+    unconfirmed.delete(uid)
+    return { status: 'confirmed', requestId: prev.requestRef.id }
+  }
+  // Online, and the server doesn't have it yet: give the queued write a moment to flush.
+  if ((await within(prev.write, 5000)) === 'ok') {
+    unconfirmed.delete(uid)
+    return { status: 'confirmed', requestId: prev.requestRef.id }
+  }
+  unconfirmed.delete(uid)
+  return { status: 'missing' }
+}
+
 function friendly(err) {
   if (err instanceof IdPhotoError || err instanceof VerificationError) return err
   const code = err?.code || ''
@@ -92,6 +142,12 @@ export function submitIdVerification({ uid, collegeId = null, file, onProgress, 
   if (inFlight.has(uid)) return inFlight.get(uid)
 
   const run = (async () => {
+    // A previous attempt whose request write wasn't confirmed: settle THAT one
+    // first — never start a second request while it may still land.
+    const prior = await confirmPendingSubmission(uid)
+    if (prior.status === 'confirmed') return { requestId: prior.requestId, alreadyPending: true }
+    if (prior.status === 'waiting') throw unconfirmedError()
+
     const state = await getMyVerificationState(uid)
     if (state.verified) throw new VerificationError('already-verified', 'Your account is already verified.')
     if (state.pending) return { requestId: state.pending.id, alreadyPending: true }
@@ -109,25 +165,36 @@ export function submitIdVerification({ uid, collegeId = null, file, onProgress, 
     })
     onProgress?.(1)
 
-    try {
-      await setDoc(requestRef, {
-        uid,
-        collegeId: typeof collegeId === 'string' && collegeId ? collegeId : null,
-        status: 'pending',
-        verificationMethod: 'college_id',
-        documentPath,
-        createdAt: serverTimestamp(),
-        reviewedAt: null,
-        reviewedBy: null
-      })
-    } catch (err) {
-      await deleteObject(fileRef).catch(() => {})
-      throw err
+    const write = setDoc(requestRef, {
+      uid,
+      collegeId: typeof collegeId === 'string' && collegeId ? collegeId : null,
+      status: 'pending',
+      verificationMethod: 'college_id',
+      documentPath,
+      createdAt: serverTimestamp(),
+      reviewedAt: null,
+      reviewedBy: null
+    }).then(
+      () => 'ok',
+      async (err) => {
+        // Rejected by the server: the photo would be an orphan — remove it.
+        await deleteObject(fileRef).catch(() => {})
+        unconfirmed.delete(uid)
+        throw err
+      }
+    )
+    const outcome = await within(write, REQUEST_CONFIRM_MS)
+    if (outcome === 'timeout') {
+      // Still queued: keep it (it lands when the connection returns) and keep
+      // the photo; a retry confirms THIS request instead of creating another.
+      unconfirmed.set(uid, { requestRef, write: write.catch(() => 'failed') })
+      throw unconfirmedError()
     }
 
     // Routing/UI hint on the profile (never trusted for access — only
-    // verifiedCampus is). A failure here doesn't undo the submission.
-    await setDoc(doc(db, 'users', uid), { verificationMethod: 'college_id', verificationStatus: 'pending' }, { merge: true }).catch(() => {})
+    // verifiedCampus is). A failure here doesn't undo the submission, and it
+    // is never waited on (a silent connection drop must not hang the screen).
+    setDoc(doc(db, 'users', uid), { verificationMethod: 'college_id', verificationStatus: 'pending' }, { merge: true }).catch(() => {})
     return { requestId: requestRef.id, alreadyPending: false }
   })()
     .catch((err) => {
