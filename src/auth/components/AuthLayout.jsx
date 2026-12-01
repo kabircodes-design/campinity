@@ -4,6 +4,7 @@ import { Moon, ShieldCheck, Sparkles, Sun, Trash2 } from 'lucide-react'
 import Logo from '../../components/Logo.jsx'
 import { useTheme } from '../../theme/useTheme.js'
 import { useReducedMotion } from '../../hooks/useReducedMotion.js'
+import { PRIVACY_STATUS, TERMS_STATUS, isDraft } from '../../legal/legalMeta.js'
 import '../auth.css'
 
 const ease = [0.16, 1, 0.3, 1]
@@ -76,6 +77,7 @@ export default function AuthLayout({
 }) {
   const { resolvedIsDark } = useTheme()
   const reduced = useReducedMotion()
+  const legalDraft = isDraft(TERMS_STATUS) || isDraft(PRIVACY_STATUS)
   const v = reduced ? still : item
 
   return (
@@ -153,8 +155,12 @@ export default function AuthLayout({
                 </motion.div>
               )}
 
-              <motion.p variants={v} className="mt-4 text-center text-[12px] au-faint">
-                By continuing you agree to Campinity&apos;s{' '}
+              {/* Truthful while the documents are drafts: nobody "agrees" to a
+                  document that isn't in effect. Acceptance, once the Terms are
+                  published, is captured by the explicit controls on sign-up
+                  (src/legal/ConsentControls.jsx), not by this line. */}
+              <motion.p variants={v} className="mt-4 text-center text-[12px] au-faint" data-legal-links="">
+                Read our {legalDraft ? 'draft ' : ''}
                 <Link to="/legal/terms" className="underline decoration-[color:var(--au-line-strong)] underline-offset-2 hover:text-[color:var(--au-text)]">
                   Terms
                 </Link>{' '}

@@ -9,8 +9,8 @@ const socials = [
 ]
 
 const legal = [
-  { label: 'Privacy Policy', href: '#' },
-  { label: 'Terms', href: '#' }
+  { label: 'Terms (draft)', href: '/legal/terms' },
+  { label: 'Privacy Policy (draft)', href: '/legal/privacy' }
 ]
 
 /**
@@ -51,7 +51,7 @@ export default function Footer() {
             </p>
             <ul className="space-y-3 text-[13.5px]">
               <li className="theme-text-secondary">
-                Founder — <span className="theme-text-primary font-medium">Kabir Saiyed</span>
+                Founder, owner &amp; operator — <span className="theme-text-primary font-medium">Kabir Saiyed</span>
               </li>
               <li>
                 <a

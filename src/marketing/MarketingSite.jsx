@@ -182,7 +182,7 @@ function Privacy() {
     { icon: EyeOff, title: 'No ads, no trackers', body: 'We don’t show ads, use advertising IDs or sell your data.' },
     { icon: Link2, title: 'Private media stays private', body: 'Chat photos, files and stories open through links that expire within minutes.' },
     { icon: ShieldCheck, title: 'Blocks that mean it', body: 'Blocked people can’t message you, see your stories or notify you — in either direction.' },
-    { icon: Trash2, title: 'Leave anytime', body: 'Delete your account from Settings and your data goes with it.', link: { to: '/legal/delete-account', label: 'What gets deleted' } }
+    { icon: Trash2, title: 'Leave anytime', body: 'Delete your account from Settings and your data goes with it.', link: { to: '/legal/privacy#account-deletion', label: 'What gets deleted' } }
   ]
   return (
     <section className="mk-section" aria-labelledby="privacy-title">
@@ -282,8 +282,8 @@ function Footer() {
   const year = new Date().getFullYear()
   const cols = [
     { title: 'Product', links: [{ href: '#campus', label: 'Campus' }, { href: '#chats', label: 'Chats and calls' }, { href: '#stories', label: 'Stories' }, { href: '#communities', label: 'Communities' }, { href: '#get-the-app', label: 'Get the App' }] },
-    { title: 'Campinity', links: [{ to: '/login', label: 'Log in' }, { to: '/signup', label: 'Create an account' }, { to: '/legal/guidelines', label: 'Community guidelines' }] },
-    { title: 'Legal', links: [{ to: '/legal/privacy', label: 'Privacy Policy' }, { to: '/legal/terms', label: 'Terms' }, { to: '/legal/delete-account', label: 'Delete your account' }] }
+    { title: 'Campinity', links: [{ to: '/login', label: 'Log in' }, { to: '/signup', label: 'Create an account' }, { to: '/legal/terms#prohibited', label: 'Community rules' }] },
+    { title: 'Legal', links: [{ to: '/legal/terms', label: 'Terms (draft)' }, { to: '/legal/privacy', label: 'Privacy Policy (draft)' }, { to: '/legal/privacy#account-deletion', label: 'Delete your account' }] }
   ]
   return (
     <footer className="mk-footer">
@@ -292,7 +292,7 @@ function Footer() {
           <Brand />
           <p className="mt-5 max-w-[280px] text-[14px] leading-relaxed mk-muted">Find your campus. Find your people. The social space for verified college students.</p>
           <ul className="mt-6 space-y-2 text-[13.5px]" aria-label="Contact">
-            <li className="mk-muted">Founder — <span className="mk-strong">Kabir Saiyed</span></li>
+            <li className="mk-muted">Founder, owner &amp; operator — <span className="mk-strong">Kabir Saiyed</span></li>
             <li><a href="https://wa.me/917387097365" rel="noopener noreferrer" target="_blank">WhatsApp +91 7387097365</a></li>
             {SUPPORT_EMAIL && <li><a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></li>}
           </ul>
